@@ -137,7 +137,8 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
   ) {
     return jsonResponse(
       {
-        error: "Random stranger chat and video are unavailable. Explore moderated communities instead.",
+        error:
+          "Random stranger chat and video are unavailable. Explore moderated communities instead.",
         code: "SAFE_MODE_DISABLED",
       },
       410,
@@ -162,7 +163,8 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
   if (isPaymentMutation) {
     return jsonResponse(
       {
-        error: "Payments and wallet changes are temporarily paused. Your money and balance will not be changed.",
+        error:
+          "Payments and wallet changes are temporarily paused. Your money and balance will not be changed.",
         code: "PAYMENTS_NOT_READY",
       },
       503,
