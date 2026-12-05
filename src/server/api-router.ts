@@ -1588,7 +1588,7 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       const body = await readJson<{ passcode?: string }>(request).catch(() => ({
         passcode: undefined,
       }));
-      const updated = serverStore.claimAdmin(currentUser, body.passcode, true);
+      const updated = serverStore.claimAdmin(currentUser, body.passcode);
       return jsonResponse({ user: updated });
     }
 
