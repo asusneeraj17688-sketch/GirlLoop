@@ -443,13 +443,22 @@ export function getSupabaseAdminClient(): SupabaseClient {
 
 export async function checkPersistentAuthStorage(): Promise<void> {
   const client = getSupabaseAdminClient();
-  const [accounts, sessions] = await Promise.all([
-    client.from("girlloop_app_accounts").select("app_user_id", { head: true }).limit(1),
-    client.from("girlloop_app_sessions").select("app_user_id", { head: true }).limit(1),
-  ]);
-  const error = accounts.error ?? sessions.error;
-  if (error) {
-    throwDatabaseError(error, "The persistent account store is unavailable.");
+  const requiredTables = [
+    "girlloop_app_accounts",
+    "girlloop_app_sessions",
+    "girlloop_notifications",
+    "girlloop_notification_outbox",
+    "girlloop_api_rate_limits",
+  ];
+  const checks = await Promise.all(
+    requiredTables.map((table) => client.from(table).select("*", { head: true }).limit(1)),
+  );
+  const failedCheck = checks.find((check) => check.error);
+  if (failedCheck?.error) {
+    throwDatabaseError(
+      failedCheck.error,
+      "A required production database table is missing or unavailable.",
+    );
   }
 }
 
