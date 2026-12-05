@@ -1,6 +1,10 @@
 import { vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
 
+vi.mock("@/server/api-rate-limit", () => ({
+  consumeApiRateLimit: vi.fn(async () => ({ allowed: true, retryAfterSeconds: 60 })),
+}));
+
 vi.mock("@/server/supabase-admin", () => ({
   assertAccountNotBanned: vi.fn(async () => undefined),
   isPersistentAuthConfigured: vi.fn(() => false),
