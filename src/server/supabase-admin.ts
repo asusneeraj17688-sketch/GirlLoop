@@ -1,5 +1,5 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import type { WalletTransaction } from "../lib/types";
+import type { WalletCreditRequest, WalletTransaction } from "../lib/types";
 import { AppError } from "./store";
 
 type DbWalletAccount = {
@@ -40,19 +40,6 @@ type DbWalletLedger = {
   created_at: string;
 };
 
-export type WalletCreditRequest = {
-  id: string;
-  userEmail: string;
-  userId: string;
-  username: string;
-  amountInr: number;
-  reason: string;
-  status: "pending" | "approved" | "rejected";
-  adminNote: string;
-  reviewedByEmail: string | null;
-  reviewedAt: string | null;
-  createdAt: string;
-};
 
 export type WalletOverviewData = {
   balanceInr: number;
