@@ -387,7 +387,12 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       } else {
         try {
           await checkPersistentAuthStorage();
-        } catch {
+        } catch (error) {
+          // Log only a stable error code; never expose database details or secrets
+          // in the public readiness response.
+          console.warn("[readiness] Persistent storage probe failed", {
+            code: error instanceof AppError ? error.code : "UNKNOWN",
+          });
           blockers.push("DATABASE_SCHEMA_NOT_READY");
         }
       }
