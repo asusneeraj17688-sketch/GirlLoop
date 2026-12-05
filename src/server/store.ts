@@ -1114,11 +1114,10 @@ class GirlLoopStore {
     this.referrals.set(record.id, record);
   }
 
-  createInitialSuperAdmin(input: {
-    email: string;
-    password: string;
-    username: string;
-  }): { user: UserProfile; token: string } {
+  createInitialSuperAdmin(input: { email: string; password: string; username: string }): {
+    user: UserProfile;
+    token: string;
+  } {
     const email = input.email.trim().toLowerCase();
     if (!this.isSuperAdminEmail(email)) {
       throw new AppError(
