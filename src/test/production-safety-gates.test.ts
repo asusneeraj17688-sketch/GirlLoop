@@ -30,9 +30,7 @@ describe("production safety gates", () => {
     vi.mocked(isPersistentAuthConfigured).mockReturnValue(true);
     vi.mocked(checkPersistentAuthStorage).mockResolvedValue(undefined);
 
-    const response = await handleApiRequest(
-      new Request("https://girlloop.example/api/ready"),
-    );
+    const response = await handleApiRequest(new Request("https://girlloop.example/api/ready"));
 
     expect(response?.status).toBe(200);
     await expect(response?.json()).resolves.toEqual({ ready: true });
@@ -43,9 +41,7 @@ describe("production safety gates", () => {
     vi.mocked(isPersistentAuthConfigured).mockReturnValue(true);
     vi.mocked(checkPersistentAuthStorage).mockRejectedValue(new Error("database unavailable"));
 
-    const response = await handleApiRequest(
-      new Request("https://girlloop.example/api/ready"),
-    );
+    const response = await handleApiRequest(new Request("https://girlloop.example/api/ready"));
 
     expect(response?.status).toBe(503);
     await expect(response?.json()).resolves.toEqual({ ready: false });
