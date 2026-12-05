@@ -66,6 +66,7 @@ describe("persistent app accounts and hashed sessions", () => {
     vi.mocked(secureAdmin.persistPersistentAppAccount).mockResolvedValue(undefined);
     vi.mocked(secureAdmin.persistPersistentAppSession).mockResolvedValue(undefined);
     vi.mocked(secureAdmin.deletePersistentAppSession).mockResolvedValue(undefined);
+    vi.mocked(secureAdmin.revokePersistentAppSessions).mockClear();
     vi.mocked(secureAdmin.revokePersistentAppSessions).mockResolvedValue(undefined);
   });
 
