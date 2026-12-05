@@ -102,7 +102,13 @@ describe("private initial Super Admin bootstrap", () => {
 
   it("creates one persisted Super Admin without self-declaring an age", async () => {
     const result = await apiJson<{
-      user: { email: string; role: string; ageGroup: string; ageVerified: boolean; ageYears: number | null };
+      user: {
+        email: string;
+        role: string;
+        ageGroup: string;
+        ageVerified: boolean;
+        ageYears: number | null;
+      };
       token: string;
       bootstrapComplete: boolean;
     }>("/api/admin/bootstrap", {
@@ -174,7 +180,9 @@ describe("private initial Super Admin bootstrap", () => {
       password: "LongAdminPassword123!",
       username: "AdminMe",
     });
-    const visible = await apiJson<{ user: { role: string } }>("/api/auth/me", { token: admin.token });
+    const visible = await apiJson<{ user: { role: string } }>("/api/auth/me", {
+      token: admin.token,
+    });
     expect(visible.status).toBe(200);
     expect(visible.data.user.role).toBe("super_admin");
   });
