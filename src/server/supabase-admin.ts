@@ -1089,7 +1089,7 @@ export async function listPersistentGroups(
         (member) => member.group_id === group.id && member.user_id === viewer.id,
       );
       return (
-        (group.is_enabled && group.status === "active") ||
+        (group.visibility === "public" && group.is_enabled && group.status === "active") ||
         group.owner_user_id === viewer.id ||
         Boolean(own && ["active", "pending"].includes(own.status))
       );
@@ -1116,15 +1116,17 @@ export async function getPersistentGroupDetail(
   assertValidAppUserId(viewer.id, "viewer");
   assertValidGroupId(groupId);
   const client = getSupabaseAdminClient();
-  const { data: groupData, error: groupError } = await client
+  let groupQuery = client
     .from("girlloop_groups")
     .select(
       "id,slug,name,description,category,cover_image_url,rules,is_official,visibility,age_space,entry_fee_inr,creation_fee_inr,owner_user_id,status,is_enabled,created_at,updated_at",
     )
     .eq("id", groupId)
-    .eq("age_space", viewer.ageGroup)
-    .neq("status", "deleted")
-    .maybeSingle();
+    .neq("status", "deleted");
+  if (!isPersistentGroupAdmin(viewer)) {
+    groupQuery = groupQuery.eq("age_space", viewer.ageGroup);
+  }
+  const { data: groupData, error: groupError } = await groupQuery.maybeSingle();
 
   if (groupError) throwDatabaseError(groupError, "The group could not be loaded.");
   if (!groupData) throw new AppError(404, "Group not found.", "GROUP_NOT_FOUND");
@@ -1134,12 +1136,13 @@ export async function getPersistentGroupDetail(
     .from("girlloop_group_members")
     .select("id,group_id,user_id,age_space,role,status,joined_at,updated_at")
     .eq("group_id", groupId)
-    .eq("age_space", viewer.ageGroup);
+    .eq("age_space", group.age_space);
   if (membershipError) throwDatabaseError(membershipError, "Group membership could not be loaded.");
   const memberships = (membershipData ?? []) as DbPersistentGroupMember[];
   const own = memberships.find((member) => member.user_id === viewer.id);
   const isOwner = group.owner_user_id === viewer.id;
-  if (!isOwner && own?.status !== "active") {
+  const isAdmin = isPersistentGroupAdmin(viewer);
+  if (!isAdmin && !isOwner && own?.status !== "active") {
     throw new AppError(403, "Join this group to view messages and members.", "MEMBERS_ONLY");
   }
 
@@ -1147,7 +1150,7 @@ export async function getPersistentGroupDetail(
     .from("girlloop_group_messages")
     .select("id,group_id,sender_user_id,age_space,body,deleted_by_user_id,deleted_at,created_at")
     .eq("group_id", groupId)
-    .eq("age_space", viewer.ageGroup)
+    .eq("age_space", group.age_space)
     .is("deleted_at", null)
     .order("created_at", { ascending: false })
     .limit(80);
@@ -1169,7 +1172,7 @@ export async function getPersistentGroupDetail(
   const pendingRequests: GroupMemberSummary[] = [];
 
   for (const member of memberships) {
-    if (member.status !== "active" && !(isOwner && member.status === "pending")) continue;
+    if (member.status !== "active" && !((isOwner || isAdmin) && member.status === "pending")) continue;
     const account = accountById.get(member.user_id);
     if (!account) continue;
     const summary: GroupMemberSummary = {
