@@ -1270,7 +1270,9 @@ class GirlLoopStore {
       }
     }
 
-    const gender = parseGenderCategory(input.gender);
+    const gender: GenderCategory = input.operationsOnly
+      ? "not_applicable"
+      : parseGenderCategory(input.gender);
 
     const id = crypto.randomUUID();
     const displayName =
