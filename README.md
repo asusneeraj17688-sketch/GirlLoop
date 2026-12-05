@@ -1,24 +1,42 @@
-# Chance Meetup Circle
+# GirlLoop
 
-Make a Web app + website for random chat
-
-This project was built with [Lovable](https://lovable.dev).
-
-## Build with Lovable
-
-Continue developing this project in the [Lovable editor](https://lovable.dev/projects/bfc4b574-09e8-4c75-8f0f-3881b6275f47).
-
-- **Ship faster**: describe what you want to build and Lovable handles the code.
-- **Stay in sync**: every change made in Lovable is committed straight to this repository.
-- **Full ownership**: this code is yours. Push to `main` on GitHub and your changes sync back into Lovable, ready for your next prompt.
+GirlLoop is a moderated community and accepted-friend web app. Random stranger chat/video and online payment checkout are intentionally disabled while the product is being hardened.
 
 ## Development
 
-Prefer working locally? You need Node.js and npm — [install with nvm](https://github.com/nvm-sh/nvm#installing-and-updating).
+This repository uses Bun and a locked dependency file.
 
 ```sh
-git clone <this-repository-url>
-cd <repository-name>
-npm i
-npm run dev
+bun install --frozen-lockfile
+bun run dev
 ```
+
+## Validation and production build
+
+```sh
+bun run lint
+bun run test
+bun run build
+bun run start
+```
+
+The production server uses the Nitro Node server output generated in `.output/`.
+
+## Server configuration
+
+Persistent account, session, moderation, wallet and community APIs require server-side Supabase configuration:
+
+- `SUPABASE_URL`
+- `SUPABASE_SERVICE_ROLE_KEY`
+- `ADMIN_EMAILS`
+- `SUPER_ADMIN_EMAILS`
+
+Set secrets in the hosting provider's secret manager. Never place the Supabase service-role key or TURN credentials in a `VITE_*` variable or commit secret values to this repository. See [`.env.example`](.env.example) for variable names.
+
+## Safety and release status
+
+- Random stranger chat/video routes return HTTP 410.
+- Friend requests and direct messages are restricted to accepted friends in the same declared age space.
+- Group data is persisted and separated by declared teen/adult spaces. Age is currently self-declared; this is not verified age assurance.
+- Wallet funds can only be credited through administrator review. Online gateway, UPI, QR and bank checkout routes are disabled.
+- The app is not approved for public production launch yet. See [production readiness](docs/production-readiness.md) for blockers and the release checklist.
