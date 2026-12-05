@@ -158,14 +158,14 @@ begin
   end if;
 
   v_age_space := v_profile->>'ageGroup';
-  if v_age_space not in ('teen', 'adult') then
+  if coalesce(v_age_space, '') not in ('teen', 'adult') then
     raise exception using errcode = '42501', message = 'A valid age space is required.';
   end if;
   if char_length(v_name) < 3 or char_length(v_name) > 48
     or char_length(v_description) < 10 or char_length(v_description) > 280 then
     raise exception using errcode = '22023', message = 'Group name or description is invalid.';
   end if;
-  if p_visibility not in ('public', 'private') then
+  if coalesce(p_visibility, '') not in ('public', 'private') then
     raise exception using errcode = '22023', message = 'Group visibility is invalid.';
   end if;
   if p_cover_image_url is not null and (
@@ -175,11 +175,15 @@ begin
     raise exception using errcode = '22023', message = 'Group cover image URL is invalid.';
   end if;
 
-  select coalesce(array_agg(left(btrim(rule), 160) order by ordinal), array[]::text[])
+  select coalesce(array_agg(rule order by ordinal), array[]::text[])
   into v_rules
-  from unnest(coalesce(p_rules, array[]::text[])) with ordinality as item(rule, ordinal)
-  where char_length(btrim(rule)) > 0
-  limit 6;
+  from (
+    select left(btrim(item.rule), 160) as rule, item.ordinal
+    from unnest(coalesce(p_rules, array[]::text[])) with ordinality as item(rule, ordinal)
+    where char_length(btrim(item.rule)) > 0
+    order by item.ordinal
+    limit 6
+  ) as cleaned_rules;
 
   if cardinality(v_rules) = 0 then
     v_rules := array['Be respectful and keep discussions safe and friendly.'];
@@ -229,7 +233,7 @@ begin
   if not found or v_group.status <> 'active' or not v_group.is_enabled then
     raise exception using errcode = 'P0002', message = 'Group not found or unavailable.';
   end if;
-  if v_group.age_space <> v_profile->>'ageGroup' then
+  if v_group.age_space <> coalesce(v_profile->>'ageGroup', '') then
     raise exception using errcode = '42501', message = 'This group is not available in your age space.';
   end if;
 
@@ -316,7 +320,7 @@ begin
   if not found or v_group.status <> 'active' or not v_group.is_enabled then
     raise exception using errcode = 'P0002', message = 'Group not found or currently paused.';
   end if;
-  if v_group.age_space <> v_profile->>'ageGroup' then
+  if v_group.age_space <> coalesce(v_profile->>'ageGroup', '') then
     raise exception using errcode = '42501', message = 'This group is not available in your age space.';
   end if;
 
@@ -363,15 +367,22 @@ begin
   end if;
 
   select * into v_group from public.girlloop_groups where id = p_group_id;
-  if not found or v_group.age_space <> v_profile->>'ageGroup' then
+  if not found or v_group.age_space <> coalesce(v_profile->>'ageGroup', '') then
     raise exception using errcode = 'P0002', message = 'Group not found.';
   end if;
   if char_length(v_reason) < 3 or char_length(v_reason) > 140 then
     raise exception using errcode = '22023', message = 'Please enter a brief report reason.';
   end if;
+  if not exists (
+    select 1 from public.girlloop_group_members
+    where group_id = p_group_id and user_id = p_reporter_user_id
+      and age_space = v_group.age_space and status = 'active'
+  ) then
+    raise exception using errcode = '42501', message = 'Join the group before submitting a report.';
+  end if;
   if p_message_id is not null and not exists (
     select 1 from public.girlloop_group_messages
-    where id = p_message_id and group_id = p_group_id
+    where id = p_message_id and group_id = p_group_id and age_space = v_group.age_space
   ) then
     raise exception using errcode = '22023', message = 'The reported message does not belong to this group.';
   end if;
@@ -514,7 +525,7 @@ begin
   if not found or coalesce(v_profile->>'role', 'user') not in ('admin', 'super_admin') then
     raise exception using errcode = '42501', message = 'Administrator access is required.';
   end if;
-  if p_status not in ('open', 'reviewed', 'dismissed', 'action_taken') then
+  if coalesce(p_status, '') not in ('open', 'reviewed', 'dismissed', 'action_taken') then
     raise exception using errcode = '22023', message = 'Invalid report status.';
   end if;
 
