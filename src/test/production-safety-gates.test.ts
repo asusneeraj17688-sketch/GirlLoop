@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { handleApiRequest } from "@/server/api-router";
+import { serverStore } from "@/server/store";
 
 describe("production safety gates", () => {
   it.each([
@@ -32,8 +33,22 @@ describe("production safety gates", () => {
     "/api/admin/premium-requests/req_1",
     "/api/admin/users/user_1/premium",
   ])("does not accept money changes through the unfinished ledger: %s", async (path) => {
+    const isWebhook = path === "/api/payments/webhook";
+    const account = isWebhook
+      ? null
+      : serverStore.signup({
+          email: `safety_gate_${path.replace(/[^a-z0-9]/gi, "_")}@example.com`,
+          password: "TestPassword123!",
+          username: "SafetyGate",
+          gender: "female",
+          age: 24,
+        });
+
     const response = await handleApiRequest(
-      new Request(`https://girlloop.example${path}`, { method: "POST" }),
+      new Request(`https://girlloop.example${path}`, {
+        method: "POST",
+        ...(account ? { headers: { authorization: `Bearer ${account.token}` } } : {}),
+      }),
     );
 
     expect(response?.status).toBe(503);
