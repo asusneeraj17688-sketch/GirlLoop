@@ -869,6 +869,7 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     persistenceUserIds.add(currentUser.id);
     await assertAccountNotBanned(currentUser.email);
     if (
+      isProductionLaunchHeld() &&
       path.startsWith("/api/admin/") &&
       path !== "/api/admin/claim" &&
       path !== "/api/admin/claim-super-admin"
