@@ -482,6 +482,10 @@ export async function checkPersistentAuthStorage(): Promise<void> {
   }
   const failedCheck = checks.find((check) => check.error);
   if (failedCheck?.error) {
+    // Log only the database error code; never emit SQL, credentials, or row data.
+    console.warn("[readiness] Supabase table probe failed", {
+      code: failedCheck.error.code ?? "UNKNOWN",
+    });
     throwDatabaseError(
       failedCheck.error,
       "A required production database table is missing or unavailable.",
