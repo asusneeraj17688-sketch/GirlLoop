@@ -114,7 +114,8 @@ describe("GirlLoop Final Functional Upgrade, Super Admin RBAC, Legal Pages & Dyn
       token: modSignup.token,
       body: { patch: { upiId: "hacked@upi" }, confirmSecret: "ModPassword123!" },
     });
-    expect(modBankEdit.status).toBe(403);
+    expect(modBankEdit.status).toBe(410);
+    expect(modBankEdit.data.code).toBe("PAYMENT_GATEWAY_REMOVED");
 
     const modRoleEdit = await apiJson("/api/admin/roles/" + ownerSignup.user.id, {
       method: "PATCH",
