@@ -2,6 +2,8 @@ import { createHash } from "node:crypto";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type {
   AgeGroup,
+  AppNotification,
+  AppNotificationType,
   CallReportStatus,
   CommunityGroup,
   GroupMemberSummary,
@@ -235,6 +237,90 @@ export async function deletePersistentAppSession(token: string): Promise<void> {
     .delete()
     .eq("token_hash", hashSessionToken(token));
   if (error) throwDatabaseError(error, "The sign-in session could not be revoked.");
+}
+
+
+type DbNotification = {
+  id: string;
+  recipient_user_id: string;
+  notification_type: AppNotificationType;
+  title: string;
+  body: string;
+  target_url: string | null;
+  metadata: Record<string, unknown>;
+  read_at: string | null;
+  created_at: string;
+};
+
+function mapPersistentNotification(row: DbNotification): AppNotification {
+  return {
+    id: row.id,
+    userId: row.recipient_user_id,
+    type: row.notification_type,
+    title: row.title,
+    body: row.body,
+    targetUrl: row.target_url,
+    metadata: row.metadata ?? {},
+    readAt: row.read_at,
+    createdAt: row.created_at,
+  };
+}
+
+export async function listPersistentNotifications(userId: string): Promise<AppNotification[]> {
+  const client = getSupabaseAdminClient();
+  const { data, error } = await client
+    .from("girlloop_notifications")
+    .select("id,recipient_user_id,notification_type,title,body,target_url,metadata,read_at,created_at")
+    .eq("recipient_user_id", userId)
+    .order("created_at", { ascending: false })
+    .order("id", { ascending: false })
+    .limit(150);
+  if (error) throwDatabaseError(error, "Notifications could not be loaded.");
+  return ((data ?? []) as DbNotification[]).map(mapPersistentNotification);
+}
+
+export async function markPersistentNotificationsRead(
+  userId: string,
+  ids?: string[],
+): Promise<void> {
+  if (ids && (!Array.isArray(ids) || ids.length > 100 || ids.some((id) => typeof id !== "string" || id.length > 64))) {
+    throw new AppError(400, "Choose up to 100 valid notifications.", "INVALID_NOTIFICATION_IDS");
+  }
+  const client = getSupabaseAdminClient();
+  let query = client
+    .from("girlloop_notifications")
+    .update({ read_at: new Date().toISOString() })
+    .eq("recipient_user_id", userId)
+    .is("read_at", null);
+  if (ids) {
+    if (ids.length === 0) return;
+    query = query.in("id", ids);
+  }
+  const { error } = await query;
+  if (error) throwDatabaseError(error, "Notification read status could not be saved.");
+}
+
+export async function createPersistentNotification(input: {
+  recipientUserId: string;
+  type: AppNotificationType;
+  title: string;
+  body: string;
+  targetUrl?: string | null;
+  metadata?: Record<string, unknown>;
+  dedupeKey: string;
+}): Promise<AppNotification> {
+  const client = getSupabaseAdminClient();
+  const { data, error } = await client.rpc("gl_notification_create", {
+    p_recipient_user_id: input.recipientUserId,
+    p_notification_type: input.type,
+    p_title: input.title,
+    p_body: input.body,
+    p_target_url: input.targetUrl ?? null,
+    p_metadata: input.metadata ?? {},
+    p_dedupe_key: input.dedupeKey,
+  });
+  if (error) throwDatabaseError(error, "The notification could not be saved.");
+  return mapPersistentNotification(data as DbNotification);
 }
 
 let adminClient: SupabaseClient | null = null;
