@@ -526,10 +526,14 @@ class GirlLoopStore {
     const cutoff = Date.now() - windowMs;
     const activeIds = new Set<string>();
     for (const key of this.presenceEntries.keys()) {
+      if (key.startsWith("user:")) {
+        const user = this.users.get(key.slice(5));
+        if (user && (user.role === "super_admin" || user.isBanned)) continue;
+      }
       activeIds.add(key);
     }
     for (const u of this.users.values()) {
-      if (u.isBanned) continue;
+      if (u.isBanned || u.role === "super_admin") continue;
       if (new Date(u.lastActiveAt).getTime() >= cutoff) {
         activeIds.add(`user:${u.id}`);
       }
@@ -539,7 +543,15 @@ class GirlLoopStore {
 
   getRealActiveUsersCount(): number {
     this.cleanupStalePresence(false);
-    return this.presenceEntries.size;
+    let count = 0;
+    for (const key of this.presenceEntries.keys()) {
+      if (key.startsWith("user:")) {
+        const user = this.users.get(key.slice(5));
+        if (user && (user.role === "super_admin" || user.isBanned)) continue;
+      }
+      count += 1;
+    }
+    return count;
   }
 
   getActiveUsersCount(): number {
@@ -1749,7 +1761,7 @@ class GirlLoopStore {
 
     const eligible: StoredUser[] = [];
     for (const other of this.users.values()) {
-      if (other.id === user.id) continue;
+      if (other.id === user.id || other.role === "super_admin") continue;
       if (other.isBanned) continue;
       // Safety invariant: minors (13-17) are strictly separated from adults (18+) and never receive attraction/dating matching
       if (this.moderationSettings.strictAgeSeparation && other.ageGroup !== user.ageGroup) {
@@ -1837,7 +1849,7 @@ class GirlLoopStore {
     const matches: PublicUserSummary[] = [];
 
     for (const other of this.users.values()) {
-      if (other.id === user.id) continue;
+      if (other.id === user.id || other.role === "super_admin") continue;
       this.syncAccountSuspension(other);
       if (other.isBanned || other.accountStatus !== "active") continue;
       // Strict minor safety: never mix 13-17 and 18+
@@ -6655,7 +6667,7 @@ class GirlLoopStore {
 
     let sentCount = 0;
     for (const u of this.users.values()) {
-      if (u.isBanned || u.accountStatus !== "active") continue;
+      if (u.role === "super_admin" || u.isBanned || u.accountStatus !== "active") continue;
       if (audience === "adult" && u.ageGroup !== "adult") continue;
       if (audience === "teen" && u.ageGroup !== "teen") continue;
       if (audience === "premium" && !this.isUserPremiumActive(u)) continue;
