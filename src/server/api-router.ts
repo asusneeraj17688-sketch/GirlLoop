@@ -145,11 +145,20 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     );
   }
 
-  // The current wallet and payment handlers still use process memory and a test-order
-  // implementation. Never accept, approve, refund, or adjust real money until the
-  // durable ledger and a verified payment provider are connected.
+  // The webhook is unavailable until a durable ledger and verified provider are configured.
+  if (method === "POST" && path === "/api/payments/webhook") {
+    return jsonResponse(
+      {
+        error: "Payment processing is temporarily paused. No payment has been accepted.",
+        code: "PAYMENTS_NOT_READY",
+      },
+      503,
+    );
+  }
+
+  // The following operations mutate an in-memory wallet, purchase state, or paid access.
+  // Keep them disabled until balances and settlements are persisted and reconciled.
   const isPaymentMutation =
-    path === "/api/payments/webhook" ||
     path === "/api/wallet/topup/order" ||
     path === "/api/wallet/topup/test-confirm" ||
     path === "/api/wallet/topup/upi" ||
@@ -158,28 +167,12 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     path === "/api/admin/wallet/adjust" ||
     path.startsWith("/api/admin/wallet/transactions/") ||
     path.startsWith("/api/admin/premium-requests/") ||
-    (path.startsWith("/api/admin/users/") && path.endsWith("/premium"));
-
-  if (isPaymentMutation) {
-    return jsonResponse(
-      {
-        error:
-          "Payments and wallet changes are temporarily paused. Your money and balance will not be changed.",
-        code: "PAYMENTS_NOT_READY",
-      },
-      503,
-    );
-  }
+    (path.startsWith("/api/admin/users/") && path.endsWith("/premium")) ||
+    (path.startsWith("/api/admin/referrals/") && path.endsWith("/reverse")) ||
+    (method === "POST" && path === "/api/groups") ||
+    (method === "POST" && path.startsWith("/api/groups/") && path.endsWith("/join"));
 
   try {
-    // External payment gateway webhooks authenticate via raw-body HMAC signature, never cookies
-    if (method === "POST" && path === "/api/payments/webhook") {
-      const rawBody = await request.text();
-      const sig =
-        request.headers.get("x-webhook-signature") ?? request.headers.get("x-razorpay-signature");
-      return jsonResponse(serverStore.verifyAndProcessWebhook(rawBody, sig));
-    }
-
     const { token, viaCookie } = getAuthToken(request);
     verifyMutationCsrf(request, viaCookie);
 
@@ -437,6 +430,26 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
 
     // All remaining routes require an active verified session (guest or registered)
     const currentUser = serverStore.requireUser(token);
+
+    if (isPaymentMutation) {
+      if (currentUser.isGuest) {
+        return jsonResponse(
+          {
+            error: "Create an account before using paid features.",
+            code: "REGISTRATION_REQUIRED",
+          },
+          401,
+        );
+      }
+      return jsonResponse(
+        {
+          error:
+            "Payments and wallet changes are temporarily paused. Your money and balance will not be changed.",
+          code: "PAYMENTS_NOT_READY",
+        },
+        503,
+      );
+    }
 
     // ==================== PROFILE, AGE SUPPORT & SETTINGS ====================
     if (method === "PATCH" && path === "/api/profile") {
