@@ -239,6 +239,18 @@ export async function deletePersistentAppSession(token: string): Promise<void> {
   if (error) throwDatabaseError(error, "The sign-in session could not be revoked.");
 }
 
+export async function revokePersistentAppSessions(userId: string): Promise<void> {
+  if (!userId) {
+    throw new AppError(400, "A valid account is required.", "INVALID_ACCOUNT");
+  }
+  const client = getSupabaseAdminClient();
+  const { error } = await client
+    .from("girlloop_app_sessions")
+    .delete()
+    .eq("app_user_id", userId);
+  if (error) throwDatabaseError(error, "The account sessions could not be revoked.");
+}
+
 type DbNotification = {
   id: string;
   recipient_user_id: string;
