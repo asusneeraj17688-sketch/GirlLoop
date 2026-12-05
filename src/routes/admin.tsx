@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
   AlertTriangle,
@@ -438,6 +438,8 @@ function Admin() {
   const [adjustKind, setAdjustKind] = useState<"credit" | "debit">("credit");
   const [adjustAmount, setAdjustAmount] = useState("100");
   const [adjustReason, setAdjustReason] = useState("");
+  const adjustmentIdempotencyRef = useRef<{ signature: string; key: string } | null>(null);
+  const [adjustmentSaving, setAdjustmentSaving] = useState(false);
 
   // Group fee inline edits
   const [groupFees, setGroupFees] = useState<Record<string, string>>({});
@@ -612,9 +614,10 @@ function Admin() {
       setGroupFees(
         Object.fromEntries((data.groups ?? []).map((g) => [g.id, String(g.entryFeeInr)])),
       );
-      if (!adjustUserId && data.users.some((u) => !u.isGuest)) {
+      if (!adjustUserId) {
         const firstReg = data.users.find((u) => !u.isGuest);
         if (firstReg) setAdjustUserId(firstReg.id);
+        else if (data.wallets[0]) setAdjustUserId(data.wallets[0].userId);
       }
     } catch {
       // ignore transient poll error
@@ -635,6 +638,25 @@ function Admin() {
     () => NAV_ITEMS.filter((item) => item.minRoles.includes(effectiveRole)),
     [effectiveRole],
   );
+
+  const adjustmentTargets = useMemo(() => {
+    const byId = new Map<
+      string,
+      { userId: string; username: string; email: string; balanceInr: number }
+    >();
+    for (const account of users) {
+      if (!account.isGuest) {
+        byId.set(account.id, {
+          userId: account.id,
+          username: account.username,
+          email: account.email,
+          balanceInr: account.walletBalanceInr ?? 0,
+        });
+      }
+    }
+    for (const wallet of wallets) byId.set(wallet.userId, wallet);
+    return Array.from(byId.values()).sort((a, b) => a.username.localeCompare(b.username));
+  }, [users, wallets]);
 
   useEffect(() => {
     if (visibleNavItems.length > 0 && !visibleNavItems.some((item) => item.key === tab)) {
@@ -1023,10 +1045,28 @@ function Admin() {
 
   const submitWalletAdjustment = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!adjustUserId || Number(adjustAmount) <= 0 || adjustReason.trim().length < 3) {
-      toast.error("Select a user, enter a positive ₹ amount, and enter a reason.");
+    if (adjustmentSaving) return;
+    if (
+      !adjustUserId ||
+      !Number.isInteger(Number(adjustAmount)) ||
+      Number(adjustAmount) <= 0 ||
+      adjustReason.trim().length < 3
+    ) {
+      toast.error("Select a user, enter a whole-number ₹ amount, and enter a reason.");
       return;
     }
+    const signature = JSON.stringify([
+      adjustUserId,
+      adjustKind,
+      Number(adjustAmount),
+      adjustReason.trim(),
+    ]);
+    const existingKey = adjustmentIdempotencyRef.current;
+    const idempotencyKey =
+      existingKey?.signature === signature ? existingKey.key : crypto.randomUUID();
+    adjustmentIdempotencyRef.current = { signature, key: idempotencyKey };
+
+    setAdjustmentSaving(true);
     try {
       await apiRequest("/api/admin/wallet/adjust", {
         method: "POST",
@@ -1035,14 +1075,21 @@ function Admin() {
           kind: adjustKind,
           amountInr: Number(adjustAmount),
           reason: adjustReason.trim(),
-          idempotencyKey: crypto.randomUUID(),
+          idempotencyKey,
         }),
       });
-      toast.success("Wallet adjusted.");
+      adjustmentIdempotencyRef.current = null;
+      toast.success("Wallet ledger updated.");
       setAdjustReason("");
       await Promise.all([loadOverview(), refreshMe()]);
     } catch (err) {
-      toast.error(err instanceof ApiRequestError ? err.message : "Wallet adjustment failed.");
+      toast.error(
+        err instanceof ApiRequestError
+          ? err.message
+          : "Wallet adjustment failed. Retry without changing the details to prevent duplicates.",
+      );
+    } finally {
+      setAdjustmentSaving(false);
     }
   };
 
@@ -3145,13 +3192,12 @@ function Admin() {
                           onChange={(e) => setAdjustUserId(e.target.value)}
                           className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm"
                         >
-                          {users
-                            .filter((u) => !u.isGuest)
-                            .map((u) => (
-                              <option key={u.id} value={u.id}>
-                                {u.username} ({u.email}) — ₹{(u.walletBalanceInr ?? 0).toFixed(2)}
-                              </option>
-                            ))}
+                          {adjustmentTargets.map((account) => (
+                            <option key={account.userId} value={account.userId}>
+                              {account.username} ({account.email}) — ₹
+                              {account.balanceInr.toLocaleString("en-IN")}
+                            </option>
+                          ))}
                         </select>
                       </label>
                       <div className="grid grid-cols-2 gap-3">
@@ -3174,6 +3220,8 @@ function Admin() {
                             type="number"
                             min={1}
                             max={50000}
+                            step={1}
+                            disabled={adjustmentSaving}
                             value={adjustAmount}
                             onChange={(e) => setAdjustAmount(e.target.value)}
                             className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm"
@@ -3185,6 +3233,7 @@ function Admin() {
                         <input
                           required
                           minLength={3}
+                          disabled={adjustmentSaving}
                           value={adjustReason}
                           onChange={(e) => setAdjustReason(e.target.value)}
                           placeholder="e.g. Support compensation or reversal"
@@ -3193,9 +3242,10 @@ function Admin() {
                       </label>
                       <button
                         type="submit"
-                        className="rounded-lg bg-gradient-brand px-4 py-2 text-xs font-semibold text-primary-foreground shadow-glow"
+                        disabled={adjustmentSaving || adjustmentTargets.length === 0}
+                        className="rounded-lg bg-gradient-brand px-4 py-2 text-xs font-semibold text-primary-foreground shadow-glow disabled:cursor-not-allowed disabled:opacity-50"
                       >
-                        Apply Adjustment
+                        {adjustmentSaving ? "Saving…" : "Apply Adjustment"}
                       </button>
                     </form>
                   </Panel>
