@@ -2,7 +2,7 @@ name: GirlLoop CI
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, persistent-account-sessions]
   push:
     branches: [main, safe-production-hardening, admin-approved-wallet-and-bans, persistent-account-sessions, durable-friends-direct-messages]
 
