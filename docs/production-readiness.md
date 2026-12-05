@@ -60,7 +60,7 @@ Persistent accounts request the first page with `GET /api/notifications?limit=50
 
 ## Stage 7G shared API rate limits
 
-The API now uses a database-backed fixed-window limiter so counters are shared across app instances rather than reset on each Render process. The migration creates a private RLS-enabled counter table and a narrowly scoped service_role RPC. Bucket identifiers are SHA-256 digests; raw IP addresses and account IDs are not stored. If the limiter database call fails, protected requests fail closed with HTTP 503 rather than silently disabling abuse controls.
+The API now uses a database-backed fixed-window limiter so counters are shared across app instances rather than reset on each Render process. The migration creates a private RLS-enabled counter table and a narrowly scoped service_role RPC. Bucket identifiers are keyed HMAC-SHA-256 digests using the server-only Supabase service-role secret; raw IP addresses and account IDs are not stored. If the limiter database call fails, protected requests fail closed with HTTP 503 rather than silently disabling abuse controls.
 
 Initial limits:
 - Login: 10 attempts per IP per 15 minutes.
