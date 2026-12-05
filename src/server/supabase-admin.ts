@@ -599,6 +599,13 @@ type PersistentDirectMessageRow = {
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
+function assertValidAppUserId(value: string, label: string): void {
+  if (!UUID_PATTERN.test(value)) {
+    throw new AppError(400, `Invalid ${label} account identifier.`, "INVALID_ID");
+  }
+}
+
+
 export async function resolvePersistentAppAccount(
   identifier: string,
 ): Promise<PersistentAppAccountRow | null> {
@@ -709,6 +716,11 @@ export async function requestPersistentFriendship(
   requesterUserId: string,
   addresseeUserId: string,
 ): Promise<PersistentFriendshipRow> {
+  assertValidAppUserId(requesterUserId, "requester");
+  assertValidAppUserId(addresseeUserId, "recipient");
+  if (requesterUserId === addresseeUserId) {
+    throw new AppError(400, "You cannot add yourself.", "INVALID_TARGET");
+  }
   const client = getSupabaseAdminClient();
   const { data, error } = await client.rpc("gl_friend_request", {
     p_requester_user_id: requesterUserId,
@@ -723,6 +735,10 @@ export async function respondPersistentFriendship(input: {
   actorUserId: string;
   action: "accept" | "decline";
 }): Promise<PersistentFriendshipRow> {
+  assertValidAppUserId(input.actorUserId, "actor");
+  if (!UUID_PATTERN.test(input.friendshipId)) {
+    throw new AppError(400, "Invalid friendship identifier.", "INVALID_ID");
+  }
   const client = getSupabaseAdminClient();
   const { data, error } = await client.rpc("gl_friend_respond", {
     p_friendship_id: input.friendshipId,
@@ -737,6 +753,11 @@ export async function createPersistentUserBlock(
   blockerUserId: string,
   blockedUserId: string,
 ): Promise<void> {
+  assertValidAppUserId(blockerUserId, "blocker");
+  assertValidAppUserId(blockedUserId, "block target");
+  if (blockerUserId === blockedUserId) {
+    throw new AppError(400, "You cannot block yourself.", "INVALID_TARGET");
+  }
   const client = getSupabaseAdminClient();
   const { error } = await client.rpc("gl_user_block", {
     p_blocker_user_id: blockerUserId,
@@ -749,6 +770,8 @@ export async function removePersistentUserBlock(
   blockerUserId: string,
   blockedUserId: string,
 ): Promise<void> {
+  assertValidAppUserId(blockerUserId, "blocker");
+  assertValidAppUserId(blockedUserId, "block target");
   const client = getSupabaseAdminClient();
   const { error } = await client.rpc("gl_user_unblock", {
     p_blocker_user_id: blockerUserId,
@@ -823,6 +846,11 @@ export async function listPersistentDirectMessages(
   viewerUserId: string,
   friendUserId: string,
 ): Promise<DirectMessage[]> {
+  assertValidAppUserId(viewerUserId, "viewer");
+  assertValidAppUserId(friendUserId, "message recipient");
+  if (viewerUserId === friendUserId) {
+    throw new AppError(400, "You cannot open a chat with yourself.", "INVALID_TARGET");
+  }
   await assertPersistentAcceptedFriendship(viewerUserId, friendUserId);
   const client = getSupabaseAdminClient();
   const { data, error } = await client
@@ -849,6 +877,11 @@ export async function sendPersistentDirectMessage(input: {
   recipientUserId: string;
   body: string;
 }): Promise<DirectMessage> {
+  assertValidAppUserId(input.senderUserId, "sender");
+  assertValidAppUserId(input.recipientUserId, "recipient");
+  if (input.senderUserId === input.recipientUserId) {
+    throw new AppError(400, "You cannot message yourself.", "INVALID_TARGET");
+  }
   const client = getSupabaseAdminClient();
   const { data, error } = await client.rpc("gl_direct_message_send", {
     p_sender_user_id: input.senderUserId,
