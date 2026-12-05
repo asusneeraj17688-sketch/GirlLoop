@@ -28,25 +28,27 @@ vi.mock("@/server/supabase-admin", () => ({
   removePersistentUserBlock: vi.fn(async () => undefined),
   listPersistentDirectMessages: vi.fn(async () => []),
   listPersistentNotifications: vi.fn(async () => []),
-  createPersistentNotification: vi.fn(async (input: {
-    recipientUserId: string;
-    type: AppNotificationType;
-    title: string;
-    body: string;
-    targetUrl?: string | null;
-    metadata?: Record<string, unknown>;
-    dedupeKey: string;
-  }): Promise<AppNotification> => ({
-    id: input.dedupeKey,
-    userId: input.recipientUserId,
-    type: input.type,
-    title: input.title,
-    body: input.body,
-    targetUrl: input.targetUrl ?? null,
-    metadata: input.metadata ?? {},
-    readAt: null,
-    createdAt: new Date().toISOString(),
-  })),
+  createPersistentNotification: vi.fn(
+    async (input: {
+      recipientUserId: string;
+      type: AppNotificationType;
+      title: string;
+      body: string;
+      targetUrl?: string | null;
+      metadata?: Record<string, unknown>;
+      dedupeKey: string;
+    }): Promise<AppNotification> => ({
+      id: input.dedupeKey,
+      userId: input.recipientUserId,
+      type: input.type,
+      title: input.title,
+      body: input.body,
+      targetUrl: input.targetUrl ?? null,
+      metadata: input.metadata ?? {},
+      readAt: null,
+      createdAt: new Date().toISOString(),
+    }),
+  ),
   listPersistentNotificationsPage: vi.fn(async () => ({
     notifications: [],
     nextCursor: null,
