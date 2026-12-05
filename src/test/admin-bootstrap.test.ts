@@ -5,7 +5,7 @@ import { handleApiRequest } from "@/server/api-router";
 import { serverStore } from "@/server/store";
 
 const BOOTSTRAP_TOKEN = "stage13-test-secret-".padEnd(48, "x");
-const OWNER_EMAIL = "initial-owner@example.test";
+let ownerEmail: string;
 
 async function apiJson<T = Record<string, unknown>>(
   path: string,
@@ -34,7 +34,8 @@ describe("private initial Super Admin bootstrap", () => {
   beforeEach(() => {
     vi.stubEnv("NODE_ENV", "production");
     vi.stubEnv("ADMIN_BOOTSTRAP_TOKEN", BOOTSTRAP_TOKEN);
-    vi.stubEnv("SUPER_ADMIN_EMAILS", OWNER_EMAIL);
+    ownerEmail = `initial-owner-${crypto.randomUUID()}@example.test`;
+    vi.stubEnv("SUPER_ADMIN_EMAILS", ownerEmail);
     vi.stubEnv("ADMIN_EMAILS", "");
     vi.stubEnv("ADMIN_PASSCODE", "");
 
@@ -73,7 +74,7 @@ describe("private initial Super Admin bootstrap", () => {
       method: "POST",
       bootstrapToken: "not-the-secret",
       body: {
-        email: OWNER_EMAIL,
+        email: ownerEmail,
         password: "LongAdminPassword123!",
         username: "Initial Owner",
       },
@@ -115,7 +116,7 @@ describe("private initial Super Admin bootstrap", () => {
       method: "POST",
       bootstrapToken: BOOTSTRAP_TOKEN,
       body: {
-        email: OWNER_EMAIL,
+        email: ownerEmail,
         password: "LongAdminPassword123!",
         username: "Initial Owner",
       },
@@ -124,7 +125,7 @@ describe("private initial Super Admin bootstrap", () => {
     expect(result.status).toBe(201);
     expect(result.data.bootstrapComplete).toBe(true);
     expect(result.data.user).toMatchObject({
-      email: OWNER_EMAIL,
+      email: ownerEmail,
       role: "super_admin",
       ageGroup: "teen",
       ageVerified: false,
@@ -137,7 +138,7 @@ describe("private initial Super Admin bootstrap", () => {
         passwordHash: expect.any(String),
         token: result.data.token,
         profileData: expect.objectContaining({
-          email: OWNER_EMAIL,
+          email: ownerEmail,
           role: "super_admin",
           ageGroup: "teen",
           ageVerified: false,
@@ -176,7 +177,7 @@ describe("private initial Super Admin bootstrap", () => {
     expect(hidden.data.user).toBeNull();
 
     const admin = serverStore.signup({
-      email: OWNER_EMAIL,
+      email: ownerEmail,
       password: "LongAdminPassword123!",
       username: "AdminMe",
     });
@@ -190,14 +191,14 @@ describe("private initial Super Admin bootstrap", () => {
   it("allows an allowlisted Super Admin to sign in during the launch hold", async () => {
     vi.mocked(secureAdmin.isPersistentAuthConfigured).mockReturnValue(false);
     const account = serverStore.signup({
-      email: OWNER_EMAIL,
+      email: ownerEmail,
       password: "LongAdminPassword123!",
       username: "Initial Owner",
     });
 
     const result = await apiJson<{ user: { role: string } }>("/api/auth/login", {
       method: "POST",
-      body: { email: OWNER_EMAIL, password: "LongAdminPassword123!" },
+      body: { email: ownerEmail, password: "LongAdminPassword123!" },
     });
 
     expect(account.user.role).toBe("super_admin");
