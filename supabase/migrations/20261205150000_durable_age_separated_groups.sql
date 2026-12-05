@@ -157,6 +157,17 @@ begin
     raise exception using errcode = '42501', message = 'This account cannot create groups.';
   end if;
 
+if not coalesce((v_profile->>'ageVerified')::boolean, false)
+    or not (
+      (v_profile->>'ageGroup' = 'teen'
+        and coalesce(nullif(v_profile->>'ageYears', '')::integer, 0) between 13 and 17)
+      or
+      (v_profile->>'ageGroup' = 'adult'
+        and coalesce(nullif(v_profile->>'ageYears', '')::integer, 0) between 18 and 120)
+    ) then
+    raise exception using errcode = '42501', message = 'Enter your age to access age-separated groups.';
+  end if;
+
   v_age_space := v_profile->>'ageGroup';
   if coalesce(v_age_space, '') not in ('teen', 'adult') then
     raise exception using errcode = '42501', message = 'A valid age space is required.';
@@ -233,6 +244,17 @@ begin
   if not found or v_group.status <> 'active' or not v_group.is_enabled then
     raise exception using errcode = 'P0002', message = 'Group not found or unavailable.';
   end if;
+if not coalesce((v_profile->>'ageVerified')::boolean, false)
+    or not (
+      (v_profile->>'ageGroup' = 'teen'
+        and coalesce(nullif(v_profile->>'ageYears', '')::integer, 0) between 13 and 17)
+      or
+      (v_profile->>'ageGroup' = 'adult'
+        and coalesce(nullif(v_profile->>'ageYears', '')::integer, 0) between 18 and 120)
+    ) then
+    raise exception using errcode = '42501', message = 'Enter your age to access age-separated groups.';
+  end if;
+
   if v_group.age_space <> coalesce(v_profile->>'ageGroup', '') then
     raise exception using errcode = '42501', message = 'This group is not available in your age space.';
   end if;
@@ -320,6 +342,17 @@ begin
   if not found or v_group.status <> 'active' or not v_group.is_enabled then
     raise exception using errcode = 'P0002', message = 'Group not found or currently paused.';
   end if;
+if not coalesce((v_profile->>'ageVerified')::boolean, false)
+    or not (
+      (v_profile->>'ageGroup' = 'teen'
+        and coalesce(nullif(v_profile->>'ageYears', '')::integer, 0) between 13 and 17)
+      or
+      (v_profile->>'ageGroup' = 'adult'
+        and coalesce(nullif(v_profile->>'ageYears', '')::integer, 0) between 18 and 120)
+    ) then
+    raise exception using errcode = '42501', message = 'Enter your age to access age-separated groups.';
+  end if;
+
   if v_group.age_space <> coalesce(v_profile->>'ageGroup', '') then
     raise exception using errcode = '42501', message = 'This group is not available in your age space.';
   end if;
@@ -367,6 +400,17 @@ begin
   end if;
 
   select * into v_group from public.girlloop_groups where id = p_group_id;
+if not coalesce((v_profile->>'ageVerified')::boolean, false)
+    or not (
+      (v_profile->>'ageGroup' = 'teen'
+        and coalesce(nullif(v_profile->>'ageYears', '')::integer, 0) between 13 and 17)
+      or
+      (v_profile->>'ageGroup' = 'adult'
+        and coalesce(nullif(v_profile->>'ageYears', '')::integer, 0) between 18 and 120)
+    ) then
+    raise exception using errcode = '42501', message = 'Enter your age to access age-separated groups.';
+  end if;
+
   if not found or v_group.age_space <> coalesce(v_profile->>'ageGroup', '') then
     raise exception using errcode = 'P0002', message = 'Group not found.';
   end if;
