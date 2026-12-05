@@ -126,6 +126,24 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
   const path = url.pathname;
   const method = request.method.toUpperCase();
 
+  // GirlLoop safety mode: disable stranger-to-stranger random chat/video at the API boundary.
+  // The app supports teen and adult accounts, so discovery must happen in moderated,
+  // age-separated communities and through mutually accepted friendships.
+  if (
+    path === "/api/random-chat" ||
+    path.startsWith("/api/random-chat/") ||
+    path === "/api/random-video" ||
+    path.startsWith("/api/random-video/")
+  ) {
+    return jsonResponse(
+      {
+        error: "Random stranger chat and video are unavailable. Explore moderated communities instead.",
+        code: "SAFE_MODE_DISABLED",
+      },
+      410,
+    );
+  }
+
   try {
     // External payment gateway webhooks authenticate via raw-body HMAC signature, never cookies
     if (method === "POST" && path === "/api/payments/webhook") {
