@@ -39,4 +39,6 @@ Set secrets in the hosting provider's secret manager. Never place the Supabase s
 - Friend requests and direct messages are restricted to accepted friends in the same declared age space.
 - Group data is persisted and separated by declared teen/adult spaces. Age is currently self-declared; this is not verified age assurance.
 - Wallet funds can only be credited through administrator review. Online gateway, UPI, QR and bank checkout routes are disabled.
-- The app is not approved for public production launch yet. See [production readiness](docs/production-readiness.md) for blockers and the release checklist.
+- In production, public account and social APIs remain closed until provider-backed age assurance and independent teen-safety/privacy reviews are completed. Self-entered ages are not verified ages.
+- API JSON requests are limited to 128 KiB and server responses include baseline security headers.
+- The app is not approved for public production launch yet. See [production readiness](docs/production-readiness.md) for infrastructure findings and the release checklist.
