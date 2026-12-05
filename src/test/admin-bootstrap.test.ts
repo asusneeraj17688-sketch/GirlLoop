@@ -182,6 +182,7 @@ describe("private initial Super Admin bootstrap", () => {
       email: ownerEmail,
       password: "LongAdminPassword123!",
       username: "AdminMe",
+      gender: "female",
     });
     const visible = await apiJson<{ user: { role: string } }>("/api/auth/me", {
       token: admin.token,
