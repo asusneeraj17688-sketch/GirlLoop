@@ -786,6 +786,14 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
           resolvedUser = null;
         }
       }
+      if (
+        isProductionLaunchHeld() &&
+        resolvedUser &&
+        resolvedUser.role !== "admin" &&
+        resolvedUser.role !== "super_admin"
+      ) {
+        resolvedUser = null;
+      }
       return jsonResponse({
         user: resolvedUser,
         callingSettings: serverStore.getCallingSettings(),
