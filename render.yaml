@@ -12,7 +12,7 @@ projects:
             region: singapore
             plan: free
             repo: https://github.com/asusneeraj17688-sketch/GirlLoop
-            branch: stage-12-admin-bootstrap-hardening
+            branch: stage-13-private-admin-bootstrap
             buildCommand: bun install --frozen-lockfile && bun run build
             startCommand: bun run start
             healthCheckPath: /api/ready
