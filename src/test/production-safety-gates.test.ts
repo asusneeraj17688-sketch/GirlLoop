@@ -117,8 +117,9 @@ describe("production safety gates", () => {
     });
   });
 
-
-  it("holds public account APIs in production until age assurance and safety reviews exist", async () => {
+  it(
+    "holds public account APIs in production until age assurance and safety reviews exist",
+    async () => {
     vi.stubEnv("NODE_ENV", "production");
     try {
       const response = await handleApiRequest(
@@ -142,10 +143,11 @@ describe("production safety gates", () => {
           "PRIVACY_AND_JURISDICTION_REVIEW_NOT_SIGNED_OFF",
         ],
       });
-    } finally {
-      vi.unstubAllEnvs();
-    }
-  });
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
 
   it("keeps readiness closed in production even when the database responds", async () => {
     vi.stubEnv("NODE_ENV", "production");
