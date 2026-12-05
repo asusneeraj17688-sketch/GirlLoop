@@ -17,7 +17,9 @@ function WalletPage() {
         <p className="text-xs font-semibold uppercase tracking-[0.18em] text-amber-500">
           Temporarily paused
         </p>
-        <h1 className="mt-2 font-display text-2xl font-bold">Wallet payments are not available yet</h1>
+        <h1 className="mt-2 font-display text-2xl font-bold">
+          Wallet payments are not available yet
+        </h1>
         <p className="mt-3 text-sm leading-6 text-muted-foreground">
           GirlLoop is completing its secure, permanent balance and payment records. You cannot add
           money, spend a balance, or receive a wallet credit while this work is in progress.
