@@ -24,6 +24,10 @@ projects:
                 value: https://suciwzjforsnhklfwcvm.supabase.co
               - key: SUPABASE_SERVICE_ROLE_KEY
                 sync: false
+              - key: ADMIN_EMAILS
+                sync: false
+              - key: SUPER_ADMIN_EMAILS
+                sync: false
               - key: VITE_SUPABASE_URL
                 value: https://suciwzjforsnhklfwcvm.supabase.co
               - key: VITE_SUPABASE_ANON_KEY
