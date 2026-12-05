@@ -279,7 +279,11 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         const forwarded = request.headers.get("x-forwarded-for");
         const clientIp =
           request.headers.get("x-real-ip")?.trim() ||
-          forwarded?.split(",").map((part) => part.trim()).filter(Boolean).at(-1) ||
+          forwarded
+            ?.split(",")
+            .map((part) => part.trim())
+            .filter(Boolean)
+            .at(-1) ||
           "unknown";
         const limit = await consumeApiRateLimit({
           ...authPolicy,
