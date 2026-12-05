@@ -37,8 +37,8 @@ begin
           when current_bucket.window_started_at <= v_now - make_interval(secs => p_window_seconds)
             then 1 else current_bucket.request_count + 1 end,
         updated_at = v_now
-  returning girlloop_api_rate_limits.window_started_at,
-            girlloop_api_rate_limits.request_count
+  returning current_bucket.window_started_at,
+            current_bucket.request_count
     into v_started, v_count;
   v_retry := greatest(1, ceil(extract(epoch from
     (v_started + make_interval(secs => p_window_seconds) - v_now)))::integer);
