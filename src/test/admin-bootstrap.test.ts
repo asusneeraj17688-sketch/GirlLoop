@@ -155,6 +155,7 @@ describe("private initial Super Admin bootstrap", () => {
       email: "ordinary-api-user@example.test",
       password: "LongTestPassword123!",
       username: "OrdinaryUser",
+      gender: "female",
     });
 
     const result = await apiJson<{ code: string }>("/api/admin/overview", {
@@ -171,6 +172,7 @@ describe("private initial Super Admin bootstrap", () => {
       email: "me-endpoint-ordinary@example.test",
       password: "LongTestPassword123!",
       username: "OrdinaryMe",
+      gender: "female",
     });
     const hidden = await apiJson<{ user: unknown }>("/api/auth/me", { token: ordinary.token });
     expect(hidden.status).toBe(200);
@@ -194,6 +196,7 @@ describe("private initial Super Admin bootstrap", () => {
       email: ownerEmail,
       password: "LongAdminPassword123!",
       username: "Initial Owner",
+      gender: "female",
     });
 
     const result = await apiJson<{ user: { role: string } }>("/api/auth/login", {
@@ -213,6 +216,7 @@ describe("private initial Super Admin bootstrap", () => {
       email,
       password: "LongRegularPassword123!",
       username: "RegularAccount",
+      gender: "female",
     });
     vi.stubEnv("ADMIN_EMAILS", email);
 
