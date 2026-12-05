@@ -49,6 +49,17 @@ import {
   removePersistentUserBlock,
   listPersistentDirectMessages,
   sendPersistentDirectMessage,
+  listPersistentGroups,
+  getPersistentGroupDetail,
+  createPersistentGroup,
+  joinPersistentGroup,
+  leavePersistentGroup,
+  sendPersistentGroupMessage,
+  reportPersistentGroup,
+  moderatePersistentGroup,
+  adminUpdatePersistentGroup,
+  listPersistentGroupReports,
+  reviewPersistentGroupReport,
   requestWalletCredit,
   reviewWalletCreditRequest,
   setPersistentAccountBan,
@@ -240,9 +251,7 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     path.startsWith("/api/admin/wallet/transactions/") ||
     path.startsWith("/api/admin/premium-requests/") ||
     (path.startsWith("/api/admin/users/") && path.endsWith("/premium")) ||
-    (path.startsWith("/api/admin/referrals/") && path.endsWith("/reverse")) ||
-    (method === "POST" && path === "/api/groups") ||
-    (method === "POST" && path.startsWith("/api/groups/") && path.endsWith("/join"));
+    (path.startsWith("/api/admin/referrals/") && path.endsWith("/reverse"));
 
   const persistenceUserIds = new Set<string>();
 
@@ -508,6 +517,9 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         } catch {
           maybeUser = null;
         }
+      }
+      if (isPersistentAuthConfigured()) {
+        return jsonResponse({ groups: await listPersistentGroups(maybeUser) });
       }
       return jsonResponse({ groups: serverStore.listGroups(maybeUser) });
     }
@@ -1187,6 +1199,10 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
 
     // ==================== PREMIUM & USER-CREATED GROUPS ====================
     if (method === "GET" && path === "/api/groups/mine") {
+      if (isPersistentAuthConfigured()) {
+        const groups = await listPersistentGroups(currentUser);
+        return jsonResponse({ groups: groups.filter((group) => group.myMembershipStatus === "active") });
+      }
       return jsonResponse({ groups: serverStore.getUserJoinedGroups(currentUser) });
     }
 
@@ -1201,6 +1217,21 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         entryFeeInr?: number;
         idempotencyKey?: string;
       }>(request);
+      if (isPersistentAuthConfigured()) {
+        if (Number(body.entryFeeInr ?? 0) !== 0) {
+          throw new AppError(400, "Group fees are disabled. All groups are free.", "GROUP_FEES_DISABLED");
+        }
+        const result = await createPersistentGroup({
+          user: currentUser,
+          name: body.name ?? "",
+          description: body.description ?? "",
+          category: body.category ?? "Community",
+          visibility: body.visibility === "private" ? "private" : "public",
+          coverImageUrl: body.coverImageUrl ?? null,
+          rules: body.rules ?? [],
+        });
+        return jsonResponse(result, 201);
+      }
       const res = serverStore.createUserGroup(currentUser, {
         name: body.name ?? "",
         description: body.description ?? "",
@@ -1217,7 +1248,11 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     const groupDetailMatch = path.match(/^\/api\/groups\/([^/]+)$/);
     if (method === "GET" && groupDetailMatch && groupDetailMatch[1]) {
       const groupId = decodeURIComponent(groupDetailMatch[1]);
-      return jsonResponse(serverStore.getGroupDetail(currentUser, groupId));
+      return jsonResponse(
+        isPersistentAuthConfigured()
+          ? await getPersistentGroupDetail(currentUser, groupId)
+          : serverStore.getGroupDetail(currentUser, groupId),
+      );
     }
 
     const groupActionMatch = path.match(
@@ -1230,14 +1265,28 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         const body = await readJson<{ idempotencyKey?: string }>(request).catch(() => ({
           idempotencyKey: undefined,
         }));
-        return jsonResponse(serverStore.joinGroup(currentUser, groupId, body.idempotencyKey));
+        return jsonResponse(
+          isPersistentAuthConfigured()
+            ? await joinPersistentGroup(currentUser, groupId)
+            : serverStore.joinGroup(currentUser, groupId, body.idempotencyKey),
+        );
       }
       if (action === "leave") {
-        serverStore.leaveGroup(currentUser, groupId);
+        if (isPersistentAuthConfigured()) {
+          await leavePersistentGroup(currentUser, groupId);
+        } else {
+          serverStore.leaveGroup(currentUser, groupId);
+        }
         return jsonResponse({ ok: true });
       }
       if (action === "messages") {
         const body = await readJson<{ body?: string }>(request);
+        if (isPersistentAuthConfigured()) {
+          const message = await sendPersistentGroupMessage(currentUser, groupId, body.body ?? "");
+          const detail = await getPersistentGroupDetail(currentUser, groupId);
+          serverStore.publishPersistentGroupMessage(message, detail.members.map((member) => member.userId));
+          return jsonResponse({ message }, 201);
+        }
         const message = serverStore.sendGroupMessage(currentUser, groupId, body.body ?? "");
         return jsonResponse({ message }, 201);
       }
@@ -1247,11 +1296,17 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
           reason?: string;
           details?: string;
         }>(request);
-        const report = serverStore.reportGroup(currentUser, groupId, {
-          ...(body.messageId !== undefined ? { messageId: body.messageId } : {}),
-          reason: body.reason ?? "",
-          ...(body.details !== undefined ? { details: body.details } : {}),
-        });
+        const report = isPersistentAuthConfigured()
+          ? await reportPersistentGroup(currentUser, groupId, {
+              ...(body.messageId !== undefined ? { messageId: body.messageId } : {}),
+              reason: body.reason ?? "",
+              ...(body.details !== undefined ? { details: body.details } : {}),
+            })
+          : serverStore.reportGroup(currentUser, groupId, {
+              ...(body.messageId !== undefined ? { messageId: body.messageId } : {}),
+              reason: body.reason ?? "",
+              ...(body.details !== undefined ? { details: body.details } : {}),
+            });
         return jsonResponse({ report }, 201);
       }
       if (action === "moderate") {
@@ -1263,11 +1318,21 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         if (!body.action) {
           throw new AppError(400, "Moderation action is required.", "MISSING_ACTION");
         }
-        serverStore.ownerModerateGroup(currentUser, groupId, {
-          action: body.action,
-          ...(body.targetUserId !== undefined ? { targetUserId: body.targetUserId } : {}),
-          ...(body.messageId !== undefined ? { messageId: body.messageId } : {}),
-        });
+        if (isPersistentAuthConfigured()) {
+          await moderatePersistentGroup({
+            actor: currentUser,
+            groupId,
+            action: body.action,
+            ...(body.targetUserId !== undefined ? { targetUserId: body.targetUserId } : {}),
+            ...(body.messageId !== undefined ? { messageId: body.messageId } : {}),
+          });
+        } else {
+          serverStore.ownerModerateGroup(currentUser, groupId, {
+            action: body.action,
+            ...(body.targetUserId !== undefined ? { targetUserId: body.targetUserId } : {}),
+            ...(body.messageId !== undefined ? { messageId: body.messageId } : {}),
+          });
+        }
         return jsonResponse({ ok: true });
       }
     }
@@ -1317,12 +1382,19 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
 
     if (method === "GET" && path === "/api/admin/overview") {
       const overview = serverStore.getAdminOverview(currentUser);
+      const groupData = isPersistentAuthConfigured()
+        ? {
+            groups: await listPersistentGroups(currentUser, true),
+            groupReports: await listPersistentGroupReports(),
+          }
+        : {};
       const walletData =
         currentUser.role === "super_admin" || currentUser.role === "admin"
           ? await listAdminWalletData()
           : { wallets: [], walletTransactions: [], walletCreditRequests: [] };
       return jsonResponse({
         ...overview,
+        ...groupData,
         ...walletData,
         envStatus: getSafeCallingEnvStatus(),
       });
@@ -1638,7 +1710,10 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         isEnabled?: boolean;
         status?: GroupStatus;
       }>(request);
-      return jsonResponse({ group: serverStore.adminUpdateGroup(currentUser, groupId, body) });
+      const group = isPersistentAuthConfigured()
+        ? await adminUpdatePersistentGroup({ admin: currentUser, groupId, ...body })
+        : serverStore.adminUpdateGroup(currentUser, groupId, body);
+      return jsonResponse({ group });
     }
 
     const adminGroupReportMatch = path.match(/^\/api\/admin\/group-reports\/([^/]+)$/);
@@ -1649,13 +1724,15 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         adminNotes?: string;
         suspendGroup?: boolean;
       }>(request);
-      return jsonResponse({
-        report: serverStore.adminReviewGroupReport(currentUser, reportId, {
-          status: body.status ?? "reviewed",
-          ...(body.adminNotes !== undefined ? { adminNotes: body.adminNotes } : {}),
-          ...(body.suspendGroup !== undefined ? { suspendGroup: body.suspendGroup } : {}),
-        }),
-      });
+      const reviewInput = {
+        status: body.status ?? "reviewed",
+        ...(body.adminNotes !== undefined ? { adminNotes: body.adminNotes } : {}),
+        ...(body.suspendGroup !== undefined ? { suspendGroup: body.suspendGroup } : {}),
+      };
+      const report = isPersistentAuthConfigured()
+        ? await reviewPersistentGroupReport({ admin: currentUser, reportId, ...reviewInput })
+        : serverStore.adminReviewGroupReport(currentUser, reportId, reviewInput);
+      return jsonResponse({ report });
     }
 
     const adminReferralReverseMatch = path.match(/^\/api\/admin\/referrals\/([^/]+)\/reverse$/);
