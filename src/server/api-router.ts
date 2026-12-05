@@ -601,10 +601,7 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     persistenceUserIds.add(currentUser.id);
     await assertAccountNotBanned(currentUser.email);
 
-    if (
-      isPersistentAuthConfigured() &&
-      ["POST", "PUT", "PATCH", "DELETE"].includes(method)
-    ) {
+    if (isPersistentAuthConfigured() && ["POST", "PUT", "PATCH", "DELETE"].includes(method)) {
       const policy =
         path.includes("/messages") || path.includes("/direct-messages")
           ? { scope: "message-write-user", limit: 15, windowSeconds: 60 }
