@@ -1,6 +1,7 @@
 export type AgeGroup = "teen" | "adult";
 
-export type GenderCategory = "male" | "female" | "gay" | "lesbian" | "both";
+// "not_applicable" is reserved for operations-only accounts; user signup rejects it.
+export type GenderCategory = "male" | "female" | "gay" | "lesbian" | "both" | "not_applicable";
 
 export type ProfileIdentity =
   "male" | "female" | "transgender" | "non_binary" | "prefer_not_to_say" | "self_described";
