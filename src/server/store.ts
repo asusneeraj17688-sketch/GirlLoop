@@ -1388,6 +1388,12 @@ class GirlLoopStore {
     if (token) this.sessions.delete(token);
   }
 
+  logoutAll(userId: string) {
+    for (const [token, session] of this.sessions) {
+      if (session.userId === userId) this.sessions.delete(token);
+    }
+  }
+
   requireUser(token: string | null): StoredUser {
     if (!token) throw new AppError(401, "Authentication required.", "UNAUTHORIZED");
     const sess = this.sessions.get(token);
