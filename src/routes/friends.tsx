@@ -1,42 +1,656 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { useState } from "react";
-import { UserPlus, Users } from "lucide-react";
-import { AppShell, EmptyState } from "@/components/gl/AppShell";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { useCallback, useEffect, useState } from "react";
+import {
+  Ban,
+  Check,
+  Crown,
+  Flag,
+  MessageCircle,
+  Phone,
+  ShieldAlert,
+  UserPlus,
+  Users,
+  Video,
+  X,
+} from "lucide-react";
+import { toast } from "sonner";
+import { AppShell, EmptyState, Panel } from "@/components/gl/AppShell";
+import { useAuth } from "@/context/AuthContext";
+import { useCall } from "@/context/CallContext";
+import { ApiRequestError, apiRequest } from "@/lib/api-client";
+import { formatProfileIdentityBadge } from "@/lib/demo-data";
+import type { FriendRequestItem, PublicUserSummary } from "@/lib/types";
 import { pageHead } from "@/lib/seo";
 
+function formatLastSeenLabel(iso: string | null | undefined, online: boolean): string {
+  if (online) return "Online";
+  if (!iso) return "Offline";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "Offline";
+  return `Last seen ${d.toLocaleString([], {
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  })}`;
+}
+
 export const Route = createFileRoute("/friends")({
-  head: () => pageHead("Friends", "Your friends and friend requests."),
+  head: () => pageHead("Friends", "Your accepted friends, requests, and audio/video calling."),
   component: Friends,
 });
 
 function Friends() {
+  const { user, callingSettings, subscribeRealtime } = useAuth();
+  const { startCall, activeCall } = useCall();
+  const navigate = useNavigate();
+
   const [tab, setTab] = useState<"friends" | "requests">("friends");
-  return (
-    <AppShell title="Friends">
-      <div className="mx-auto max-w-3xl">
-        <div className="mb-5 inline-flex rounded-xl border border-border p-1">
-          {(["friends", "requests"] as const).map((t) => (
-            <button
-              key={t}
-              onClick={() => setTab(t)}
-              className={`rounded-lg px-4 py-1.5 text-sm capitalize ${tab === t ? "bg-accent text-foreground" : "text-muted-foreground"}`}
-            >
-              {t}
-            </button>
-          ))}
-        </div>
-        {tab === "friends" ? (
+  const [friends, setFriends] = useState<PublicUserSummary[]>([]);
+  const [requests, setRequests] = useState<FriendRequestItem[]>([]);
+  const [discoverable, setDiscoverable] = useState<PublicUserSummary[]>([]);
+  const [selectedFriend, setSelectedFriend] = useState<PublicUserSummary | null>(null);
+  const [targetUsername, setTargetUsername] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const [reportTarget, setReportTarget] = useState<PublicUserSummary | null>(null);
+  const [reportReason, setReportReason] = useState("Harassment or bullying");
+  const [reportDetails, setReportDetails] = useState("");
+
+  const loadData = useCallback(async () => {
+    if (!user) return;
+    try {
+      const [fr, disc] = await Promise.all([
+        apiRequest<{ friends: PublicUserSummary[]; requests: FriendRequestItem[] }>("/api/friends"),
+        apiRequest<{ users: PublicUserSummary[] }>("/api/discovery"),
+      ]);
+      setFriends(fr.friends);
+      setRequests(fr.requests);
+      const friendIds = new Set(fr.friends.map((f) => f.id));
+      const pendingIds = new Set(fr.requests.map((r) => r.user.id));
+      setDiscoverable(disc.users.filter((u) => !friendIds.has(u.id) && !pendingIds.has(u.id)));
+      setSelectedFriend((prev) =>
+        prev ? (fr.friends.find((f) => f.id === prev.id) ?? null) : null,
+      );
+    } catch {
+      // ignore
+    }
+  }, [user]);
+
+  useEffect(() => {
+    void loadData();
+  }, [loadData]);
+
+  useEffect(() => {
+    if (!user) return;
+    return subscribeRealtime((event) => {
+      if (event.type === "friend:update") {
+        void loadData();
+      }
+      if (event.type === "presence:friend") {
+        setFriends((prev) =>
+          prev.map((f) =>
+            f.id === event.userId
+              ? { ...f, online: event.online, lastActiveAt: event.lastActiveAt }
+              : f,
+          ),
+        );
+        setSelectedFriend((prev) =>
+          prev && prev.id === event.userId
+            ? { ...prev, online: event.online, lastActiveAt: event.lastActiveAt }
+            : prev,
+        );
+      }
+    });
+  }, [loadData, subscribeRealtime, user]);
+
+  const sendRequest = async (target: string) => {
+    if (!target.trim()) return;
+    setBusy(true);
+    try {
+      await apiRequest("/api/friends/request", {
+        method: "POST",
+        body: JSON.stringify({ target: target.trim() }),
+      });
+      toast.success(`Friend request sent to ${target.trim()}.`);
+      setTargetUsername("");
+      await loadData();
+    } catch (err) {
+      toast.error(err instanceof ApiRequestError ? err.message : "Could not send request.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const respondRequest = async (friendshipId: string, action: "accept" | "decline") => {
+    try {
+      await apiRequest("/api/friends/respond", {
+        method: "POST",
+        body: JSON.stringify({ friendshipId, action }),
+      });
+      toast.success(action === "accept" ? "Friend request accepted." : "Request declined.");
+      await loadData();
+    } catch (err) {
+      toast.error(err instanceof ApiRequestError ? err.message : "Action failed.");
+    }
+  };
+
+  const blockFriend = async (friend: PublicUserSummary) => {
+    try {
+      await apiRequest("/api/friends/block", {
+        method: "POST",
+        body: JSON.stringify({ userId: friend.id }),
+      });
+      toast.success(`Blocked ${friend.username}.`);
+      setSelectedFriend(null);
+      await loadData();
+    } catch {
+      toast.error("Could not block user.");
+    }
+  };
+
+  const submitReport = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!reportTarget) return;
+    try {
+      await apiRequest("/api/reports/call", {
+        method: "POST",
+        body: JSON.stringify({
+          reportedUserId: reportTarget.id,
+          reason: reportReason,
+          details: reportDetails,
+        }),
+      });
+      toast.success("Safety report submitted.");
+      setReportTarget(null);
+      setReportDetails("");
+    } catch {
+      toast.error("Could not submit report.");
+    }
+  };
+
+  if (!user) {
+    return (
+      <AppShell title="Friends">
+        <div className="mx-auto max-w-2xl">
           <EmptyState
             icon={Users}
-            title="No friends yet"
-            text="During a random chat, tap the add-friend button to send a request."
-          />
+            title="Sign in to view friends"
+            text="Log in or create an account to add friends and start audio or video calls."
+          >
+            <Link
+              to="/auth"
+              className="rounded-lg bg-gradient-brand px-5 py-2 text-sm font-medium text-primary-foreground"
+            >
+              Log in / Sign up
+            </Link>
+          </EmptyState>
+        </div>
+      </AppShell>
+    );
+  }
+
+  const incomingRequests = requests.filter((r) => r.direction === "incoming");
+  const outgoingRequests = requests.filter((r) => r.direction === "outgoing");
+
+  return (
+    <AppShell title="Friends">
+      <div className="mx-auto max-w-4xl space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="inline-flex rounded-xl border border-border p-1">
+            {(["friends", "requests"] as const).map((t) => (
+              <button
+                key={t}
+                type="button"
+                onClick={() => setTab(t)}
+                className={`rounded-lg px-4 py-1.5 text-sm capitalize ${tab === t ? "bg-accent text-foreground" : "text-muted-foreground"}`}
+              >
+                {t}
+                {t === "friends" ? ` (${friends.length})` : ` (${requests.length})`}
+              </button>
+            ))}
+          </div>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void sendRequest(targetUsername);
+            }}
+            className="flex gap-2"
+          >
+            <input
+              value={targetUsername}
+              onChange={(e) => setTargetUsername(e.target.value)}
+              placeholder="Add friend by username"
+              className="w-48 rounded-lg border border-input bg-card px-3 py-1.5 text-sm outline-hidden focus:border-primary sm:w-56"
+            />
+            <button
+              type="submit"
+              disabled={busy || !targetUsername.trim()}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-brand px-3.5 py-1.5 text-sm font-medium text-primary-foreground disabled:opacity-50"
+            >
+              <UserPlus className="h-4 w-4" /> Add
+            </button>
+          </form>
+        </div>
+
+        {user.callRestricted && (
+          <p className="flex items-center gap-2 rounded-xl border border-destructive/40 bg-destructive/15 px-4 py-3 text-xs text-destructive">
+            <ShieldAlert className="h-4 w-4 shrink-0" />
+            Calling is currently restricted on your account by moderation.
+          </p>
+        )}
+
+        {tab === "friends" ? (
+          <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
+            <div>
+              {friends.length === 0 ? (
+                <EmptyState
+                  icon={Users}
+                  title="No friends yet"
+                  text="Add a friend by username or accept a pending request to unlock private DMs, audio calls, and video calls."
+                />
+              ) : (
+                <ul className="space-y-3">
+                  {friends.map((friend) => {
+                    const audioAllowed =
+                      callingSettings.audioCallingEnabled &&
+                      !user.callRestricted &&
+                      !friend.callRestricted;
+                    const videoAllowed =
+                      callingSettings.videoCallingEnabled &&
+                      !user.callRestricted &&
+                      !friend.callRestricted;
+
+                    return (
+                      <li
+                        key={friend.id}
+                        className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card p-4"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setSelectedFriend(friend)}
+                          className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                        >
+                          <span className="grid h-11 w-11 shrink-0 place-items-center overflow-hidden rounded-full bg-gradient-brand font-semibold text-primary-foreground">
+                            {friend.avatarUrl ? (
+                              <img
+                                src={friend.avatarUrl}
+                                alt={friend.username}
+                                className="h-full w-full object-cover"
+                              />
+                            ) : (
+                              friend.username.slice(0, 1).toUpperCase()
+                            )}
+                          </span>
+                          <div className="min-w-0">
+                            <p className="flex flex-wrap items-center gap-1.5 truncate font-medium">
+                              <span className="truncate">{friend.username}</span>
+                              {(() => {
+                                const badge = formatProfileIdentityBadge(
+                                  friend.profileIdentity,
+                                  friend.profileIdentityCustom,
+                                  friend.showIdentityOnProfile,
+                                );
+                                return badge ? (
+                                  <span
+                                    title={badge.label}
+                                    className="inline-flex shrink-0 items-center rounded border border-border bg-accent px-1 py-0.5 text-[10px] text-muted-foreground"
+                                  >
+                                    {badge.symbol}
+                                  </span>
+                                ) : null;
+                              })()}
+                              {friend.isPremium && (
+                                <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full border border-amber-400/40 bg-amber-400/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
+                                  <Crown className="h-2.5 w-2.5" /> PRO
+                                </span>
+                              )}
+                              <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+                                <span
+                                  className={`h-2 w-2 rounded-full ${
+                                    friend.online ? "bg-emerald-500" : "bg-muted-foreground/50"
+                                  }`}
+                                />
+                                {formatLastSeenLabel(friend.lastActiveAt, friend.online)}
+                              </span>
+                            </p>
+                            <p className="truncate text-xs text-muted-foreground">
+                              {friend.bio || "Tap to view profile"}
+                            </p>
+                          </div>
+                        </button>
+
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={!audioAllowed || Boolean(activeCall)}
+                            onClick={() => void startCall(friend, "audio")}
+                            title={
+                              !callingSettings.audioCallingEnabled
+                                ? "Audio calling disabled by admin"
+                                : "Start audio call"
+                            }
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-border px-3 py-2 text-xs font-medium hover:bg-accent disabled:opacity-40"
+                          >
+                            <Phone className="h-3.5 w-3.5 text-primary" />
+                            Audio
+                          </button>
+                          <button
+                            type="button"
+                            disabled={!videoAllowed || Boolean(activeCall)}
+                            onClick={() => void startCall(friend, "video")}
+                            title={
+                              !callingSettings.videoCallingEnabled
+                                ? "Video calling disabled by admin"
+                                : "Start video call"
+                            }
+                            className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-brand px-3 py-2 text-xs font-medium text-primary-foreground disabled:opacity-40"
+                          >
+                            <Video className="h-3.5 w-3.5" />
+                            Video
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void navigate({ to: "/messages", search: { friendId: friend.id } })
+                            }
+                            title="Open messages"
+                            className="rounded-xl border border-border p-2 text-muted-foreground hover:bg-accent hover:text-foreground"
+                          >
+                            <MessageCircle className="h-4 w-4" />
+                          </button>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+
+            {/* Friend Profile Side Panel */}
+            <Panel title={selectedFriend ? selectedFriend.username : "Friend profile"}>
+              {!selectedFriend ? (
+                <p className="text-sm text-muted-foreground">
+                  Select an accepted friend to inspect their profile and call options.
+                </p>
+              ) : (
+                <div className="space-y-4">
+                  <div className="flex items-center gap-3">
+                    <span className="grid h-14 w-14 place-items-center overflow-hidden rounded-full bg-gradient-brand text-xl font-bold text-primary-foreground">
+                      {selectedFriend.avatarUrl ? (
+                        <img
+                          src={selectedFriend.avatarUrl}
+                          alt={selectedFriend.username}
+                          className="h-full w-full object-cover"
+                        />
+                      ) : (
+                        selectedFriend.username.slice(0, 1).toUpperCase()
+                      )}
+                    </span>
+                    <div>
+                      <p className="flex flex-wrap items-center gap-1.5 font-display font-semibold">
+                        <span>{selectedFriend.username}</span>
+                        {(() => {
+                          const badge = formatProfileIdentityBadge(
+                            selectedFriend.profileIdentity,
+                            selectedFriend.profileIdentityCustom,
+                            selectedFriend.showIdentityOnProfile,
+                          );
+                          return badge ? (
+                            <span className="inline-flex items-center gap-1 rounded border border-border bg-accent px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                              {badge.symbol} {badge.label}
+                            </span>
+                          ) : null;
+                        })()}
+                        {selectedFriend.isPremium && (
+                          <span className="inline-flex items-center gap-0.5 rounded-full border border-amber-400/40 bg-amber-400/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
+                            <Crown className="h-2.5 w-2.5" /> PRO
+                          </span>
+                        )}
+                      </p>
+                      <p className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
+                        <span>{selectedFriend.ageGroup === "teen" ? "13–17" : "18+"} ·</span>
+                        <span
+                          className={`h-2 w-2 rounded-full ${
+                            selectedFriend.online ? "bg-emerald-500" : "bg-muted-foreground/50"
+                          }`}
+                        />
+                        <span>
+                          {formatLastSeenLabel(selectedFriend.lastActiveAt, selectedFriend.online)}
+                        </span>
+                      </p>
+                    </div>
+                  </div>
+
+                  {selectedFriend.bio && (
+                    <p className="text-sm text-muted-foreground">{selectedFriend.bio}</p>
+                  )}
+
+                  {selectedFriend.interests.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {selectedFriend.interests.map((i) => (
+                        <span key={i} className="rounded-full bg-accent px-2.5 py-0.5 text-xs">
+                          {i}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      disabled={
+                        !callingSettings.audioCallingEnabled ||
+                        user.callRestricted ||
+                        selectedFriend.callRestricted ||
+                        Boolean(activeCall)
+                      }
+                      onClick={() => void startCall(selectedFriend, "audio")}
+                      className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-border py-2.5 text-xs font-medium hover:bg-accent disabled:opacity-40"
+                    >
+                      <Phone className="h-4 w-4 text-primary" /> Audio call
+                    </button>
+                    <button
+                      type="button"
+                      disabled={
+                        !callingSettings.videoCallingEnabled ||
+                        user.callRestricted ||
+                        selectedFriend.callRestricted ||
+                        Boolean(activeCall)
+                      }
+                      onClick={() => void startCall(selectedFriend, "video")}
+                      className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-gradient-brand py-2.5 text-xs font-medium text-primary-foreground disabled:opacity-40"
+                    >
+                      <Video className="h-4 w-4" /> Video call
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void navigate({ to: "/messages", search: { friendId: selectedFriend.id } })
+                    }
+                    className="flex w-full items-center justify-center gap-2 rounded-xl border border-border py-2 text-xs font-medium hover:bg-accent"
+                  >
+                    <MessageCircle className="h-4 w-4" /> Open Direct Messages
+                  </button>
+
+                  <div className="flex gap-2 border-t border-border pt-3">
+                    <button
+                      type="button"
+                      onClick={() => setReportTarget(selectedFriend)}
+                      className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-border py-1.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
+                    >
+                      <Flag className="h-3.5 w-3.5" /> Report
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void blockFriend(selectedFriend)}
+                      className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-destructive/40 py-1.5 text-xs text-destructive hover:bg-destructive/15"
+                    >
+                      <Ban className="h-3.5 w-3.5" /> Block
+                    </button>
+                  </div>
+                </div>
+              )}
+            </Panel>
+          </div>
         ) : (
-          <EmptyState
-            icon={UserPlus}
-            title="No pending requests"
-            text="Requests you receive will show up here."
-          />
+          <div className="space-y-5">
+            {requests.length === 0 ? (
+              <EmptyState
+                icon={UserPlus}
+                title="No pending requests"
+                text="Requests you send or receive will show up here."
+              />
+            ) : (
+              <div className="grid gap-4 md:grid-cols-2">
+                <Panel title={`Incoming (${incomingRequests.length})`}>
+                  {incomingRequests.length === 0 ? (
+                    <p className="text-sm text-muted-foreground">No incoming requests.</p>
+                  ) : (
+                    <ul className="divide-y divide-border">
+                      {incomingRequests.map((req) => (
+                        <li
+                          key={req.id}
+                          className="flex items-center justify-between gap-2 py-3 text-sm"
+                        >
+                          <div>
+                            <p className="font-medium">{req.user.username}</p>
+                            <p className="text-xs text-muted-foreground">
+                              {req.user.ageGroup === "teen" ? "13–17" : "18+"}
+                            </p>
+                          </div>
+                          <div className="flex gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => void respondRequest(req.id, "accept")}
+                              className="inline-flex items-center gap-1 rounded-lg bg-success px-3 py-1.5 text-xs font-medium text-background"
+                            >
+                              <Check className="h-3.5 w-3.5" /> Accept
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void respondRequest(req.id, "decline")}
+                              className="inline-flex items-center gap-1 rounded-lg border border-border px-3 py-1.5 text-xs text-muted-foreground hover:bg-accent"
+                            >
+                              <X className="h-3.5 w-3.5" /> Decline
+                            </button>
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </Panel>
+
+                <Panel title={`Sent (${outgoingRequests.length})`}>
+                  {outgoingRequests.length === 0 ? (
+                    <p className="text-sm text-muted-foreground">No outgoing requests.</p>
+                  ) : (
+                    <ul className="divide-y divide-border">
+                      {outgoingRequests.map((req) => (
+                        <li key={req.id} className="flex items-center justify-between py-3 text-sm">
+                          <span>{req.user.username}</span>
+                          <span className="text-xs text-muted-foreground">Pending</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </Panel>
+              </div>
+            )}
+
+            {discoverable.length > 0 && (
+              <Panel
+                title={
+                  user.interests.length > 0
+                    ? "Eligible members (ranked by shared interests)"
+                    : "Eligible members (general discovery)"
+                }
+              >
+                <ul className="divide-y divide-border">
+                  {discoverable.map((person) => (
+                    <li
+                      key={person.id}
+                      className="flex items-center justify-between gap-3 py-3 text-sm"
+                    >
+                      <div>
+                        <p className="flex items-center gap-1.5 font-medium">
+                          <span>{person.username}</span>
+                          {person.isPremium && (
+                            <span className="inline-flex items-center gap-0.5 rounded-full border border-amber-400/40 bg-amber-400/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
+                              <Crown className="h-2.5 w-2.5" /> PRO
+                            </span>
+                          )}
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          {person.sharedInterests.length > 0
+                            ? `Shared: ${person.sharedInterests.join(", ")}`
+                            : person.bio || "Same age group"}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void sendRequest(person.username)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-border px-3 py-1.5 text-xs hover:bg-accent"
+                      >
+                        <UserPlus className="h-3.5 w-3.5" /> Add friend
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </Panel>
+            )}
+          </div>
+        )}
+
+        {reportTarget && (
+          <div className="fixed inset-0 z-50 grid place-items-center bg-background/80 p-4 backdrop-blur-sm">
+            <form
+              onSubmit={(e) => void submitReport(e)}
+              className="w-full max-w-md space-y-4 rounded-2xl border border-border bg-card p-6"
+            >
+              <h3 className="font-display text-lg font-semibold">Report {reportTarget.username}</h3>
+              <label className="block text-sm">
+                Reason
+                <select
+                  value={reportReason}
+                  onChange={(e) => setReportReason(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm"
+                >
+                  <option>Harassment or bullying</option>
+                  <option>Inappropriate behavior</option>
+                  <option>Suspected age misrepresentation</option>
+                  <option>Spam or unwanted calls</option>
+                </select>
+              </label>
+              <label className="block text-sm">
+                Details (optional)
+                <textarea
+                  rows={3}
+                  value={reportDetails}
+                  onChange={(e) => setReportDetails(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm"
+                />
+              </label>
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setReportTarget(null)}
+                  className="rounded-lg border border-border px-4 py-2 text-sm"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="rounded-lg bg-destructive px-4 py-2 text-sm font-medium text-destructive-foreground"
+                >
+                  Submit report
+                </button>
+              </div>
+            </form>
+          </div>
         )}
       </div>
     </AppShell>

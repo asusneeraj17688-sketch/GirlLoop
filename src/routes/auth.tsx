@@ -1,21 +1,89 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { CheckCircle2 } from "lucide-react";
 import { Logo } from "@/components/gl/Logo";
-import { PrototypeNote } from "@/components/gl/AppShell";
+import { captureReferralLinkFromUrl, getStoredReferralToken, useAuth } from "@/context/AuthContext";
+import { ApiRequestError } from "@/lib/api-client";
+import { GENDER_CATEGORIES } from "@/lib/demo-data";
 import { pageHead } from "@/lib/seo";
+import type { GenderCategory } from "@/lib/types";
 
 export const Route = createFileRoute("/auth")({
-  validateSearch: (s: Record<string, unknown>): { mode?: "signup" } =>
-    s["mode"] === "signup" ? { mode: "signup" } : {},
+  validateSearch: (s: Record<string, unknown>): { mode?: "signup"; ref?: string } => ({
+    ...(s["mode"] === "signup" ? { mode: "signup" } : {}),
+    ...(typeof s["ref"] === "string" && s["ref"].trim() ? { ref: s["ref"].trim() } : {}),
+  }),
   head: () => pageHead("Log in", "Log in or create your GirlLoop account."),
   component: Auth,
 });
 
 function Auth() {
-  const { mode } = Route.useSearch();
-  const signup = mode === "signup";
+  const { mode, ref } = Route.useSearch();
+  const signupMode = mode === "signup" || Boolean(ref);
   const navigate = useNavigate();
+  const { user, signup, login, moderationSettings, websiteConfig } = useAuth();
+
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [name, setName] = useState(user?.username ?? "");
+  const [gender, setGender] = useState<GenderCategory | "">(user?.gender ?? "");
+  const [ageInput, setAgeInput] = useState("");
+  const [hasReferralLink, setHasReferralLink] = useState(Boolean(ref));
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const needsAgeOnSignup = signupMode && !user?.ageVerified;
+
+  useEffect(() => {
+    const captured = captureReferralLinkFromUrl() || ref || getStoredReferralToken();
+    setHasReferralLink(Boolean(captured));
+  }, [ref]);
+
+  useEffect(() => {
+    if (user?.username && !name) {
+      setName(user.username);
+    }
+    if (user?.gender && !gender) {
+      setGender(user.gender);
+    }
+  }, [user?.username, user?.gender, name, gender]);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setBusy(true);
+    try {
+      if (signupMode) {
+        if (!gender) {
+          setError("Please select your category (Male, Female, Gay, Lesbian, or Both).");
+          setBusy(false);
+          return;
+        }
+        const parsedAge = ageInput.trim() ? Number(ageInput.trim()) : undefined;
+        const refToken = ref?.trim() || getStoredReferralToken() || undefined;
+        await signup({
+          email,
+          password,
+          gender,
+          ...(name.trim() ? { name: name.trim() } : {}),
+          interests: [],
+          ...(needsAgeOnSignup && parsedAge !== undefined ? { age: parsedAge } : {}),
+          ...(refToken ? { referralCode: refToken.toUpperCase() } : {}),
+        });
+        await navigate({ to: "/profile" });
+      } else {
+        await login({ email, password });
+        await navigate({ to: "/app" });
+      }
+    } catch (err) {
+      setError(
+        err instanceof ApiRequestError ? err.message : "Authentication failed. Please try again.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div className="grid min-h-screen place-items-center bg-background px-4 py-10">
       <div className="w-full max-w-sm">
@@ -23,21 +91,99 @@ function Auth() {
           <Logo size="lg" />
         </div>
         <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            setBusy(true);
-            navigate({ to: signup ? "/profile" : "/app" });
-          }}
+          onSubmit={(e) => void handleSubmit(e)}
           className="space-y-4 rounded-2xl border border-border bg-card p-6"
         >
-          <h1 className="font-display text-2xl font-semibold">
-            {signup ? "Create your account" : "Welcome back"}
-          </h1>
+          <div>
+            <h1 className="font-display text-2xl font-semibold">
+              {signupMode
+                ? "Create your account"
+                : websiteConfig.branding.loginTitle || "Welcome back"}
+            </h1>
+            {!signupMode && websiteConfig.branding.loginSubtitle && (
+              <p className="mt-1 text-xs text-muted-foreground">
+                {websiteConfig.branding.loginSubtitle}
+              </p>
+            )}
+          </div>
+          {signupMode && hasReferralLink && (
+            <p className="flex items-center gap-2 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-400">
+              <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+              Referral invite link detected! Complete signup to link your invite.
+            </p>
+          )}
+          {signupMode && user?.isGuest && user.ageVerified && (
+            <p className="rounded-lg border border-primary/30 bg-primary/10 px-3 py-2 text-xs text-muted-foreground">
+              Your verified {user.ageGroup === "teen" ? "13–17" : "18+"} space &amp; settings will
+              be saved to your new account.
+            </p>
+          )}
+          {error && (
+            <p
+              role="alert"
+              className="rounded-lg border border-destructive/40 bg-destructive/15 px-3 py-2 text-xs text-destructive"
+            >
+              {error}
+            </p>
+          )}
+          {signupMode && (
+            <>
+              <label className="block text-sm">
+                Name
+                <input
+                  type="text"
+                  required
+                  minLength={2}
+                  maxLength={24}
+                  placeholder="e.g. Maya, Alex"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2.5 outline-hidden focus:border-primary"
+                />
+              </label>
+
+              <fieldset className="space-y-1.5 text-sm">
+                <legend className="text-sm">
+                  Gender / Category <span className="text-xs text-primary">* Required</span>
+                </legend>
+                <div
+                  className="grid grid-cols-3 gap-1.5"
+                  role="radiogroup"
+                  aria-label="Gender or category"
+                >
+                  {GENDER_CATEGORIES.map((option) => {
+                    const selected = gender === option.value;
+                    return (
+                      <button
+                        key={option.value}
+                        type="button"
+                        role="radio"
+                        aria-checked={selected}
+                        onClick={() => {
+                          setGender(option.value);
+                          setError(null);
+                        }}
+                        className={`rounded-lg border px-2 py-2 text-xs font-medium transition-colors ${
+                          selected
+                            ? "border-primary bg-primary/20 text-foreground"
+                            : "border-border text-muted-foreground hover:border-primary/50 hover:text-foreground"
+                        }`}
+                      >
+                        {option.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </fieldset>
+            </>
+          )}
           <label className="block text-sm">
             Email
             <input
               type="email"
               required
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
               className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2.5 outline-hidden focus:border-primary"
             />
           </label>
@@ -47,34 +193,65 @@ function Auth() {
               type="password"
               required
               minLength={8}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
               className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2.5 outline-hidden focus:border-primary"
             />
           </label>
-          {signup && (
+          {needsAgeOnSignup && (
+            <label className="block text-sm">
+              Age (minimum {moderationSettings.minAge})
+              <input
+                type="number"
+                inputMode="numeric"
+                required
+                min={1}
+                max={120}
+                step={1}
+                placeholder="e.g. 24, 25"
+                value={ageInput}
+                onChange={(e) => setAgeInput(e.target.value)}
+                className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2.5 outline-hidden focus:border-primary"
+              />
+            </label>
+          )}
+          {signupMode && (
             <label className="flex items-start gap-2 text-xs text-muted-foreground">
-              <input type="checkbox" required className="mt-0.5 accent-primary" />I agree to the
-              community rules and confirm my age information will be truthful.
+              <input type="checkbox" required className="mt-0.5 accent-primary" />
+              <span>
+                I agree to the{" "}
+                <Link to="/terms" className="text-primary hover:underline">
+                  Terms
+                </Link>{" "}
+                and{" "}
+                <Link to="/privacy" className="text-primary hover:underline">
+                  Privacy Policy
+                </Link>{" "}
+                and confirm my age information is truthful.
+              </span>
             </label>
           )}
           <button
             disabled={busy}
             className="w-full rounded-lg bg-gradient-brand py-2.5 font-semibold text-primary-foreground shadow-glow disabled:opacity-60"
           >
-            {signup ? "Sign up" : "Log in"}
+            {busy ? "Please wait…" : signupMode ? "Sign up" : "Log in"}
           </button>
           <p className="text-center text-sm text-muted-foreground">
-            {signup ? "Already have an account? " : "New here? "}
+            {signupMode ? "Already have an account? " : "New here? "}
             <Link
               to="/auth"
-              search={signup ? {} : { mode: "signup" }}
+              search={signupMode ? {} : { mode: "signup" }}
               className="text-primary hover:underline"
             >
-              {signup ? "Log in" : "Sign up"}
+              {signupMode ? "Log in" : "Sign up"}
             </Link>
           </p>
-          <PrototypeNote>
-            Accounts aren't saved yet — this form just walks you through the flow.
-          </PrototypeNote>
+          <p className="text-center text-xs text-muted-foreground">
+            <Link to="/app" className="hover:text-foreground hover:underline">
+              Continue without an account
+            </Link>
+          </p>
         </form>
       </div>
     </div>

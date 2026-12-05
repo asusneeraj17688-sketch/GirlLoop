@@ -14,4 +14,15 @@ describe("App routing", () => {
 
     expect(matches.at(-1)?.routeId).not.toBe(rootRouteId);
   });
+
+  it("matches /video-chat, /admin, /discover, and public legal routes", () => {
+    const router = createRouter({ routeTree, context: { queryClient: new QueryClient() } });
+    expect(router.matchRoutes("/video-chat").at(-1)?.routeId).toBe("/video-chat");
+    expect(router.matchRoutes("/admin").at(-1)?.routeId).toBe("/admin");
+    expect(router.matchRoutes("/discover").at(-1)?.routeId).toBe("/discover");
+    expect(router.matchRoutes("/about").at(-1)?.routeId).toBe("/about");
+    expect(router.matchRoutes("/safety").at(-1)?.routeId).toBe("/safety");
+    expect(router.matchRoutes("/terms").at(-1)?.routeId).toBe("/terms");
+    expect(router.matchRoutes("/privacy").at(-1)?.routeId).toBe("/privacy");
+  });
 });

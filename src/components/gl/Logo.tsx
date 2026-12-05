@@ -1,26 +1,49 @@
 import { Link } from "@tanstack/react-router";
+import { useAuth } from "@/context/AuthContext";
 
 export function Logo({ size = "md" }: { size?: "md" | "lg" }) {
-  const box = size === "lg" ? "h-10 w-10" : "h-8 w-8";
+  const { websiteConfig } = useAuth();
+  const box = size === "lg" ? "h-11 w-11" : "h-9 w-9";
+  const appName = websiteConfig.branding.appName || "GirlLoop";
+  const logoUrl = websiteConfig.branding.logoUrl;
+
+  const isDefaultBrand = appName.toLowerCase() === "girlloop";
+
   return (
-    <Link to="/" className="flex items-center gap-2">
-      <span className={`${box} grid place-items-center rounded-xl bg-gradient-brand shadow-glow`}>
-        <svg
-          viewBox="0 0 24 24"
-          className="h-1/2 w-1/2"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2.5"
-          strokeLinecap="round"
-        >
-          <path d="M7 12a5 5 0 1 0 5-5" className="text-primary-foreground" />
-          <path d="M17 12a5 5 0 1 0-5 5" className="text-primary-foreground" opacity=".6" />
-        </svg>
+    <Link to="/" className="group inline-flex items-center gap-2.5">
+      <span
+        className={`${box} relative grid shrink-0 place-items-center overflow-hidden rounded-xl bg-gradient-to-br from-[#6d28d9] via-[#3b38d4] to-[#1e3a8a] shadow-glow transition-transform group-hover:scale-105`}
+      >
+        {logoUrl ? (
+          <img src={logoUrl} alt={appName} className="h-full w-full object-cover" />
+        ) : (
+          <svg
+            viewBox="0 0 32 32"
+            className="h-[68%] w-[68%]"
+            fill="none"
+            xmlns="http://www.w3.org/2000/svg"
+          >
+            <path
+              d="M11.5 21.5C8.46 21.5 6 19.04 6 16C6 12.96 8.46 10.5 11.5 10.5C14.8 10.5 16.9 14.3 18.8 17.6C20.2 20 21.6 21.5 23.5 21.5C25.99 21.5 28 19.49 28 17C28 14.51 25.99 12.5 23.5 12.5C21.7 12.5 20.3 13.7 19.2 15.3"
+              stroke="white"
+              strokeWidth="2.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <circle cx="23.5" cy="9.5" r="2" fill="#93c5fd" />
+          </svg>
+        )}
       </span>
       <span
         className={`font-display font-bold tracking-tight ${size === "lg" ? "text-2xl" : "text-lg"}`}
       >
-        GirlLoop
+        {isDefaultBrand ? (
+          <>
+            Girl<span className="text-[#60a5fa]">Loop</span>
+          </>
+        ) : (
+          appName
+        )}
       </span>
     </Link>
   );

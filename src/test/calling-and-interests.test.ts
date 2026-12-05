@@ -1,0 +1,146 @@
+import { describe, expect, it } from "vitest";
+import { serverStore, AppError } from "@/server/store";
+
+describe("Optional interests & Real-time calling backend", () => {
+  it("allows registration and discovery with zero interests, and switches cleanly when interests are added", () => {
+    const u1 = serverStore.signup({
+      email: "opt1@example.com",
+      password: "password123",
+      username: "opt_user_1",
+      gender: "female",
+      ageGroup: "adult",
+      interests: [],
+    });
+    const u2 = serverStore.signup({
+      email: "opt2@example.com",
+      password: "password123",
+      username: "opt_user_2",
+      gender: "lesbian",
+      ageGroup: "adult",
+      interests: ["Music", "Art"],
+    });
+
+    expect(u1.user.interests).toEqual([]);
+
+    const s1 = serverStore.requireUser(u1.token);
+    const generalDisc = serverStore.getDiscovery(s1);
+    expect(generalDisc.mode).toBe("general-discovery");
+    expect(generalDisc.users.some((u) => u.id === u2.user.id)).toBe(true);
+
+    serverStore.updateProfile(s1, { interests: ["Music"] });
+    const matchedDisc = serverStore.getDiscovery(s1);
+    expect(matchedDisc.mode).toBe("interest-matched");
+    const foundU2 = matchedDisc.users.find((u) => u.id === u2.user.id);
+    expect(foundU2?.sharedInterests).toEqual(["Music"]);
+
+    // Can clear interests back to empty without error
+    const cleared = serverStore.updateProfile(s1, { interests: [] });
+    expect(cleared.interests).toEqual([]);
+  });
+
+  it("enforces accepted-friends-only, teen/adult separation, busy, missed, audio & video calls, and admin controls", () => {
+    const aliceAuth = serverStore.signup({
+      email: "alice_call@example.com",
+      password: "password123",
+      username: "alice_call",
+      gender: "female",
+      ageGroup: "adult",
+    });
+    const bobAuth = serverStore.signup({
+      email: "bob_call@example.com",
+      password: "password123",
+      username: "bob_call",
+      gender: "male",
+      ageGroup: "adult",
+    });
+    const charlieAuth = serverStore.signup({
+      email: "charlie_call@example.com",
+      password: "password123",
+      username: "charlie_call",
+      gender: "gay",
+      ageGroup: "adult",
+    });
+    const teenAuth = serverStore.signup({
+      email: "teen_call@example.com",
+      password: "password123",
+      username: "teen_call",
+      gender: "both",
+      ageGroup: "teen",
+    });
+
+    const alice = serverStore.requireUser(aliceAuth.token);
+    const bob = serverStore.requireUser(bobAuth.token);
+    const charlie = serverStore.requireUser(charlieAuth.token);
+    const teen = serverStore.requireUser(teenAuth.token);
+
+    // 1. Teen and adult cannot connect or call
+    expect(() => serverStore.sendFriendRequest(alice, teen.username)).toThrowError(AppError);
+    expect(() => serverStore.startCall(alice, teen.id, "audio")).toThrowError(AppError);
+
+    // 2. Non-friends cannot call
+    expect(() => serverStore.startCall(alice, bob.id, "audio")).toThrowError(AppError);
+
+    // 3. Become accepted friends (alice <-> bob, alice <-> charlie, bob <-> charlie)
+    const req1 = serverStore.sendFriendRequest(alice, bob.username);
+    serverStore.respondFriendRequest(bob, req1.id, "accept");
+    const req2 = serverStore.sendFriendRequest(alice, charlie.username);
+    serverStore.respondFriendRequest(charlie, req2.id, "accept");
+    const req3 = serverStore.sendFriendRequest(charlie, bob.username);
+    serverStore.respondFriendRequest(bob, req3.id, "accept");
+
+    // 4. Audio call lifecycle + busy user check
+    const audioCall = serverStore.startCall(alice, bob.id, "audio");
+    expect(audioCall.callType).toBe("audio");
+    expect(audioCall.status).toBe("calling");
+
+    // Charlie tries calling Bob while Bob is in a call -> busy
+    expect(() => serverStore.startCall(charlie, bob.id, "audio")).toThrowError(
+      /busy on another call/i,
+    );
+
+    serverStore.markRinging(bob, audioCall.id);
+    const accepted = serverStore.acceptCall(bob, audioCall.id);
+    expect(accepted.status).toBe("connecting");
+    const connected = serverStore.markConnected(alice, audioCall.id);
+    expect(connected.status).toBe("connected");
+    const ended = serverStore.endCall(alice, audioCall.id);
+    expect(ended.status).toBe("ended");
+
+    // 5. Video call + missed call notification when caller cancels before answer
+    const videoCall = serverStore.startCall(alice, bob.id, "video");
+    expect(videoCall.callType).toBe("video");
+    const missed = serverStore.endCall(alice, videoCall.id);
+    expect(missed.status).toBe("missed");
+
+    const bobNotifications = serverStore.listNotifications(bob);
+    expect(bobNotifications.some((n) => n.type === "missed_video_call")).toBe(true);
+
+    // 6. Admin controls: disable video calling independently while audio remains enabled
+    const admin = serverStore.claimAdmin(alice);
+    expect(admin.role).toBe("admin");
+    serverStore.updateCallingSettings(alice, {
+      audioCallingEnabled: true,
+      videoCallingEnabled: false,
+    });
+    expect(() => serverStore.startCall(alice, bob.id, "video")).toThrowError(
+      /Video calling is currently disabled/i,
+    );
+    const audioOnlyCall = serverStore.startCall(alice, bob.id, "audio");
+    serverStore.declineCall(bob, audioOnlyCall.id);
+
+    // Re-enable video calling and test call report + restriction
+    serverStore.updateCallingSettings(alice, { videoCallingEnabled: true });
+    const report = serverStore.submitCallReport(bob, {
+      reportedUserId: charlie.id,
+      callType: "video",
+      reason: "Inappropriate behavior",
+    });
+    serverStore.reviewCallReport(alice, report.id, {
+      status: "action_taken",
+      restrictCalls: true,
+    });
+    expect(() => serverStore.startCall(charlie, alice.id, "audio")).toThrowError(
+      /calling access is restricted/i,
+    );
+  });
+});

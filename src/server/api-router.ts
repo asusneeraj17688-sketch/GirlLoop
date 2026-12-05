@@ -1,0 +1,1414 @@
+import type {
+  AccountStatus,
+  AdProviderMode,
+  AdSlotLocation,
+  AgeGroup,
+  CallingProviderMode,
+  CallReport,
+  CallReportStatus,
+  CallSignalType,
+  CallType,
+  ChatTheme,
+  GenderCategory,
+  GroupStatus,
+  GroupVisibility,
+  ModerationSettings,
+  NotificationPreferences,
+  PreferredAdultAgeRange,
+  PreferredMatchGender,
+  PremiumFeatureFlags,
+  PrivacySettings,
+  ProfileIdentity,
+  ProfileTheme,
+  UserRole,
+  WebsiteSettingsSection,
+} from "../lib/types";
+import { buildIceConfigForUser, getSafeCallingEnvStatus } from "./ice-config";
+import { AppError, serverStore } from "./store";
+
+const SESSION_COOKIE_NAME = "gl_session";
+
+function parseCookies(cookieHeader: string | null): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!cookieHeader) return out;
+  for (const part of cookieHeader.split(";")) {
+    const idx = part.indexOf("=");
+    if (idx === -1) continue;
+    const k = part.slice(0, idx).trim();
+    const v = part.slice(idx + 1).trim();
+    if (k) out[k] = decodeURIComponent(v);
+  }
+  return out;
+}
+
+function getAuthToken(request: Request): { token: string | null; viaCookie: boolean } {
+  const auth = request.headers.get("authorization");
+  if (auth && auth.toLowerCase().startsWith("bearer ")) {
+    const token = auth.slice(7).trim();
+    if (token) return { token, viaCookie: false };
+  }
+  const cookies = parseCookies(request.headers.get("cookie"));
+  const cookieToken = cookies[SESSION_COOKIE_NAME] ?? null;
+  return { token: cookieToken, viaCookie: Boolean(cookieToken) };
+}
+
+function isHttpsRequest(request: Request): boolean {
+  const proto = request.headers.get("x-forwarded-proto");
+  if (proto) return proto.split(",")[0]?.trim().toLowerCase() === "https";
+  try {
+    return new URL(request.url).protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+function buildSessionCookie(request: Request, token: string, maxAgeSeconds: number): string {
+  const https = isHttpsRequest(request);
+  const parts = [
+    `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}`,
+    "Path=/",
+    "HttpOnly",
+    `Max-Age=${maxAgeSeconds}`,
+  ];
+  if (https) {
+    parts.push("SameSite=None", "Secure", "Partitioned");
+  } else {
+    parts.push("SameSite=Lax");
+  }
+  return parts.join("; ");
+}
+
+function verifyMutationCsrf(request: Request, viaCookie: boolean) {
+  if (!viaCookie) return;
+  const method = request.method.toUpperCase();
+  if (method === "GET" || method === "HEAD" || method === "OPTIONS") return;
+
+  const customHeader = request.headers.get("x-requested-with");
+  if (customHeader === "GirlLoop") return;
+
+  const origin = request.headers.get("origin");
+  const expectedHost =
+    request.headers.get("x-forwarded-host")?.split(",")[0]?.trim() || request.headers.get("host");
+  if (origin && expectedHost) {
+    try {
+      if (new URL(origin).host === expectedHost) return;
+    } catch {
+      // fall through
+    }
+  }
+
+  throw new AppError(403, "Cross-site mutation blocked.", "CSRF_FORBIDDEN");
+}
+
+function jsonResponse(data: unknown, status = 200, extraHeaders?: HeadersInit): Response {
+  const headers = new Headers({
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "no-store",
+  });
+  if (extraHeaders) {
+    new Headers(extraHeaders).forEach((v, k) => headers.set(k, v));
+  }
+  return new Response(JSON.stringify(data), { status, headers });
+}
+
+async function readJson<T = Record<string, unknown>>(request: Request): Promise<T> {
+  try {
+    return (await request.json()) as T;
+  } catch {
+    throw new AppError(400, "Invalid JSON request body.", "INVALID_JSON");
+  }
+}
+
+export async function handleApiRequest(request: Request): Promise<Response | null> {
+  const url = new URL(request.url);
+  if (!url.pathname.startsWith("/api/")) return null;
+
+  const path = url.pathname;
+  const method = request.method.toUpperCase();
+
+  try {
+    // External payment gateway webhooks authenticate via raw-body HMAC signature, never cookies
+    if (method === "POST" && path === "/api/payments/webhook") {
+      const rawBody = await request.text();
+      const sig =
+        request.headers.get("x-webhook-signature") ?? request.headers.get("x-razorpay-signature");
+      return jsonResponse(serverStore.verifyAndProcessWebhook(rawBody, sig));
+    }
+
+    const { token, viaCookie } = getAuthToken(request);
+    verifyMutationCsrf(request, viaCookie);
+
+    if (method === "GET" && path === "/api/health") {
+      const envStatus = getSafeCallingEnvStatus();
+      return jsonResponse({
+        ok: true,
+        mode: envStatus.supabaseConfigured ? "supabase-hybrid" : "server-relay",
+        ...envStatus,
+      });
+    }
+
+    // ==================== LIVE PRESENCE STREAM & COUNT ====================
+    if (method === "GET" && path === "/api/presence/count") {
+      return jsonResponse(serverStore.getPresenceSnapshot());
+    }
+
+    if (method === "POST" && path === "/api/presence/leave") {
+      const body = await readJson<{ clientId?: string; connectionId?: string }>(request).catch(
+        () => ({ clientId: undefined, connectionId: undefined }),
+      );
+      let resolvedUserId: string | null = null;
+      if (token) {
+        try {
+          resolvedUserId = serverStore.requireUser(token).id;
+        } catch {
+          resolvedUserId = null;
+        }
+      }
+      const cleanClient = (body.clientId ?? "").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 64);
+      const connId = (body.connectionId ?? "").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 80);
+      if (connId) {
+        if (resolvedUserId) serverStore.unregisterPresence(`user:${resolvedUserId}`, connId);
+        if (cleanClient) serverStore.unregisterPresence(`anon:${cleanClient}`, connId);
+      }
+      return jsonResponse(serverStore.getPresenceSnapshot());
+    }
+
+    if (method === "GET" && path === "/api/presence/stream") {
+      const rawClientId = url.searchParams.get("clientId") ?? "";
+      const cleanClientId =
+        rawClientId.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 64) || crypto.randomUUID();
+      const connId =
+        url.searchParams
+          .get("connId")
+          ?.replace(/[^a-zA-Z0-9_-]/g, "")
+          .slice(0, 80) || `pr_${crypto.randomUUID()}`;
+
+      let resolvedUserId: string | null = null;
+      if (token) {
+        try {
+          resolvedUserId = serverStore.requireUser(token).id;
+        } catch {
+          resolvedUserId = null;
+        }
+      }
+
+      const presenceKey = resolvedUserId ? `user:${resolvedUserId}` : `anon:${cleanClientId}`;
+      const replaceAnonKey = resolvedUserId && rawClientId ? `anon:${cleanClientId}` : undefined;
+
+      const encoder = new TextEncoder();
+      let unregister: (() => void) | null = null;
+      let pingTimer: ReturnType<typeof setInterval> | null = null;
+
+      const stream = new ReadableStream({
+        start(controller) {
+          const send = (data: unknown) => {
+            try {
+              controller.enqueue(encoder.encode(`data: ${JSON.stringify(data)}\n\n`));
+            } catch {
+              // ignore closed stream
+            }
+          };
+
+          unregister = serverStore.registerPresence(presenceKey, connId, send, replaceAnonKey);
+          pingTimer = setInterval(() => {
+            serverStore.touchPresence(presenceKey, connId);
+            try {
+              controller.enqueue(encoder.encode(": keepalive\n\n"));
+            } catch {
+              // ignore
+            }
+          }, 15000);
+        },
+        cancel() {
+          if (pingTimer) clearInterval(pingTimer);
+          if (unregister) unregister();
+        },
+      });
+
+      return new Response(stream, {
+        status: 200,
+        headers: {
+          "content-type": "text/event-stream; charset=utf-8",
+          "cache-control": "no-cache, no-transform",
+          connection: "keep-alive",
+        },
+      });
+    }
+
+    // ==================== NAME & AGE GATE & AUTH ====================
+    if (method === "POST" && path === "/api/age/verify") {
+      const body = await readJson<{
+        age?: number | string;
+        dob?: string;
+        name?: string;
+        username?: string;
+        gender?: GenderCategory | string;
+        anonClientId?: string;
+      }>(request);
+      const parsedAge = body.age !== undefined && body.age !== "" ? Number(body.age) : undefined;
+      const result = serverStore.verifyAge({
+        ...(parsedAge !== undefined ? { age: parsedAge } : {}),
+        ...(body.dob !== undefined ? { dob: body.dob } : {}),
+        ...(body.name !== undefined ? { name: body.name } : {}),
+        ...(body.username !== undefined ? { username: body.username } : {}),
+        ...(body.gender !== undefined ? { gender: body.gender } : {}),
+        ...(body.anonClientId !== undefined ? { anonClientId: body.anonClientId } : {}),
+        existingToken: token,
+      });
+      return jsonResponse(
+        {
+          user: result.user,
+          token: result.token,
+          calculatedAge: result.calculatedAge,
+        },
+        200,
+        { "set-cookie": buildSessionCookie(request, result.token, 7 * 24 * 3600) },
+      );
+    }
+
+    if (method === "POST" && path === "/api/auth/signup") {
+      const body = await readJson<{
+        email?: string;
+        password?: string;
+        name?: string;
+        username?: string;
+        gender?: GenderCategory | string;
+        ageGroup?: AgeGroup;
+        age?: number | string;
+        dob?: string;
+        interests?: string[];
+        referralCode?: string;
+      }>(request);
+      const parsedAge = body.age !== undefined && body.age !== "" ? Number(body.age) : undefined;
+      const result = serverStore.signup({
+        email: body.email ?? "",
+        password: body.password ?? "",
+        existingToken: token,
+        ...(body.name !== undefined ? { name: body.name } : {}),
+        ...(body.username !== undefined ? { username: body.username } : {}),
+        ...(body.gender !== undefined ? { gender: body.gender } : {}),
+        ...(body.ageGroup !== undefined ? { ageGroup: body.ageGroup } : {}),
+        ...(parsedAge !== undefined ? { age: parsedAge } : {}),
+        ...(body.dob !== undefined ? { dob: body.dob } : {}),
+        ...(body.interests !== undefined ? { interests: body.interests } : {}),
+        ...(body.referralCode !== undefined ? { referralCode: body.referralCode } : {}),
+      });
+      return jsonResponse({ user: result.user, token: result.token }, 201, {
+        "set-cookie": buildSessionCookie(request, result.token, 7 * 24 * 3600),
+      });
+    }
+
+    if (method === "POST" && path === "/api/auth/login") {
+      const body = await readJson<{ email?: string; password?: string }>(request);
+      const result = serverStore.login({
+        email: body.email ?? "",
+        password: body.password ?? "",
+      });
+      return jsonResponse({ user: result.user, token: result.token }, 200, {
+        "set-cookie": buildSessionCookie(request, result.token, 7 * 24 * 3600),
+      });
+    }
+
+    if (method === "POST" && path === "/api/auth/logout") {
+      serverStore.logout(token);
+      return jsonResponse({ ok: true }, 200, { "set-cookie": buildSessionCookie(request, "", 0) });
+    }
+
+    if (method === "GET" && path === "/api/auth/me") {
+      let resolvedUser = null;
+      if (token) {
+        try {
+          const u = serverStore.requireUser(token);
+          resolvedUser = serverStore.getProfile(u);
+        } catch {
+          resolvedUser = null;
+        }
+      }
+      return jsonResponse({
+        user: resolvedUser,
+        callingSettings: serverStore.getCallingSettings(),
+        moderationSettings: serverStore.getModerationSettings(),
+        premiumSettings: serverStore.getPremiumSettings(),
+        websiteConfig: serverStore.getPublicWebsiteConfig(),
+        envStatus: getSafeCallingEnvStatus(),
+      });
+    }
+
+    if (method === "GET" && path === "/api/site-config") {
+      return jsonResponse({ config: serverStore.getPublicWebsiteConfig() });
+    }
+
+    if (method === "GET" && path === "/api/premium/settings") {
+      return jsonResponse({ premiumSettings: serverStore.getPremiumSettings() });
+    }
+
+    if (method === "GET" && path === "/api/random-video/availability") {
+      let maybeUser = null;
+      if (token) {
+        try {
+          maybeUser = serverStore.requireUser(token);
+        } catch {
+          maybeUser = null;
+        }
+      }
+      return jsonResponse(serverStore.getRandomVideoAvailability(maybeUser));
+    }
+
+    if (method === "GET" && path === "/api/groups") {
+      let maybeUser = null;
+      if (token) {
+        try {
+          maybeUser = serverStore.requireUser(token);
+        } catch {
+          maybeUser = null;
+        }
+      }
+      return jsonResponse({ groups: serverStore.listGroups(maybeUser) });
+    }
+
+    if (method === "GET" && path === "/api/ads") {
+      let maybeUser = null;
+      if (token) {
+        try {
+          maybeUser = serverStore.requireUser(token);
+        } catch {
+          maybeUser = null;
+        }
+      }
+      return jsonResponse(serverStore.getPublicAdConfig(maybeUser));
+    }
+
+    const adTrackMatch = path.match(/^\/api\/ads\/([^/]+)\/(impression|click)$/);
+    if (method === "POST" && adTrackMatch && adTrackMatch[1] && adTrackMatch[2]) {
+      const adId = decodeURIComponent(adTrackMatch[1]);
+      const kind = adTrackMatch[2] === "click" ? "click" : "impression";
+      serverStore.trackAdEvent(adId, kind);
+      return jsonResponse({ ok: true });
+    }
+
+    if (method === "GET" && path === "/api/download") {
+      return jsonResponse({ settings: serverStore.getAppDownloadSettings() });
+    }
+
+    // All remaining routes require an active verified session (guest or registered)
+    const currentUser = serverStore.requireUser(token);
+
+    // ==================== PROFILE, AGE SUPPORT & SETTINGS ====================
+    if (method === "PATCH" && path === "/api/profile") {
+      const body = await readJson<{
+        username?: string;
+        bio?: string;
+        avatarUrl?: string | null;
+        ageGroup?: AgeGroup;
+        gender?: GenderCategory | string;
+        profileIdentity?: ProfileIdentity | null;
+        profileIdentityCustom?: string;
+        showIdentityOnProfile?: boolean;
+        interests?: string[];
+        preferredLanguages?: string[];
+        preferredMatchGender?: PreferredMatchGender;
+        preferredMatchAgeRange?: PreferredAdultAgeRange;
+        chatTheme?: ChatTheme;
+        profileTheme?: ProfileTheme;
+      }>(request);
+      const updated = serverStore.updateProfile(currentUser, body);
+      return jsonResponse({ user: updated });
+    }
+
+    if (method === "PATCH" && path === "/api/settings/privacy") {
+      const body = await readJson<Partial<PrivacySettings>>(request);
+      const updated = serverStore.updatePrivacy(currentUser, body);
+      return jsonResponse({ user: updated });
+    }
+
+    if (method === "PATCH" && path === "/api/settings/notifications") {
+      const body = await readJson<Partial<NotificationPreferences>>(request);
+      const updated = serverStore.updateNotificationPreferences(currentUser, body);
+      return jsonResponse({ user: updated });
+    }
+
+    if (method === "POST" && path === "/api/age/support-request") {
+      const body = await readJson<{ requestedAgeGroup?: AgeGroup; reason?: string }>(request);
+      const reqItem = serverStore.submitAgeSupportRequest(currentUser, {
+        requestedAgeGroup: body.requestedAgeGroup === "teen" ? "teen" : "adult",
+        reason: body.reason ?? "",
+      });
+      return jsonResponse({ request: reqItem }, 201);
+    }
+
+    // ==================== PREMIUM MEMBERSHIP & SUPPORT ====================
+    if (method === "GET" && path === "/api/premium/overview") {
+      return jsonResponse(serverStore.getPremiumOverviewForUser(currentUser));
+    }
+
+    if (method === "POST" && path === "/api/premium/requests") {
+      const body = await readJson<{
+        utrNumber?: string;
+        kind?: "subscription" | "renewal";
+        paymentApp?: string;
+      }>(request);
+      const result = serverStore.submitPremiumPaymentRequest(currentUser, {
+        utrNumber: body.utrNumber ?? "",
+        ...(body.kind !== undefined ? { kind: body.kind } : {}),
+        ...(body.paymentApp !== undefined ? { paymentApp: body.paymentApp } : {}),
+      });
+      return jsonResponse(result, 201);
+    }
+
+    if (method === "PATCH" && path === "/api/premium/auto-renew") {
+      const body = await readJson<{ autoRenew?: boolean }>(request);
+      const user = serverStore.updatePremiumAutoRenew(currentUser, Boolean(body.autoRenew));
+      return jsonResponse({ user });
+    }
+
+    if (method === "POST" && path === "/api/premium/support") {
+      const body = await readJson<{ subject?: string; message?: string }>(request);
+      const ticket = serverStore.submitPremiumSupportTicket(currentUser, {
+        subject: body.subject ?? "",
+        message: body.message ?? "",
+      });
+      return jsonResponse({ ticket }, 201);
+    }
+
+    // ==================== DISCOVERY & FRIENDS ====================
+    if (method === "GET" && path === "/api/discovery") {
+      const interest = url.searchParams.get("interest") ?? "";
+      const language = url.searchParams.get("language") ?? "";
+      const onlineOnly = url.searchParams.get("onlineOnly") === "true";
+      return jsonResponse(
+        serverStore.getDiscovery(currentUser, {
+          ...(interest ? { interest } : {}),
+          ...(language ? { language } : {}),
+          ...(onlineOnly ? { onlineOnly } : {}),
+        }),
+      );
+    }
+
+    if (method === "GET" && path === "/api/discover/interests") {
+      const rawInterests = url.searchParams.get("interests") ?? "";
+      const interests = rawInterests
+        .split(",")
+        .map((x) => x.trim())
+        .filter(Boolean);
+      const language = url.searchParams.get("language") ?? "";
+      const onlineOnly = url.searchParams.get("onlineOnly") === "true";
+      return jsonResponse(
+        serverStore.discoverByInterests(currentUser, {
+          ...(interests.length > 0 ? { interests } : {}),
+          ...(language ? { language } : {}),
+          ...(onlineOnly ? { onlineOnly } : {}),
+        }),
+      );
+    }
+
+    if (method === "GET" && path === "/api/friends") {
+      return jsonResponse(serverStore.listFriendsAndRequests(currentUser));
+    }
+
+    if (method === "POST" && path === "/api/friends/request") {
+      const body = await readJson<{ target?: string }>(request);
+      const item = serverStore.sendFriendRequest(currentUser, body.target ?? "");
+      return jsonResponse({ request: item }, 201);
+    }
+
+    if (method === "POST" && path === "/api/friends/respond") {
+      const body = await readJson<{ friendshipId?: string; action?: "accept" | "decline" }>(
+        request,
+      );
+      serverStore.respondFriendRequest(
+        currentUser,
+        body.friendshipId ?? "",
+        body.action === "accept" ? "accept" : "decline",
+      );
+      return jsonResponse({ ok: true });
+    }
+
+    if (method === "POST" && path === "/api/friends/block") {
+      const body = await readJson<{ userId?: string }>(request);
+      serverStore.blockUser(currentUser, body.userId ?? "");
+      return jsonResponse({ ok: true });
+    }
+
+    if (method === "POST" && path === "/api/friends/unblock") {
+      const body = await readJson<{ userId?: string }>(request);
+      serverStore.unblockUser(currentUser, body.userId ?? "");
+      return jsonResponse({ ok: true });
+    }
+
+    // ==================== DIRECT MESSAGES ====================
+    const dmMatch = path.match(/^\/api\/messages\/([^/]+)$/);
+    if (dmMatch && dmMatch[1]) {
+      const friendId = decodeURIComponent(dmMatch[1]);
+      if (method === "GET") {
+        return jsonResponse({ messages: serverStore.getDirectMessages(currentUser, friendId) });
+      }
+      if (method === "POST") {
+        const body = await readJson<{ body?: string }>(request);
+        const msg = serverStore.sendDirectMessage(currentUser, friendId, body.body ?? "");
+        return jsonResponse({ message: msg }, 201);
+      }
+    }
+
+    // ==================== NOTIFICATIONS ====================
+    if (method === "GET" && path === "/api/notifications") {
+      return jsonResponse({ notifications: serverStore.listNotifications(currentUser) });
+    }
+
+    if (method === "POST" && path === "/api/notifications/read") {
+      const body = await readJson<{ ids?: string[] }>(request);
+      serverStore.markNotificationsRead(currentUser, body.ids);
+      return jsonResponse({ ok: true });
+    }
+
+    // ==================== REALTIME SSE STREAM ====================
+    if (method === "GET" && path === "/api/realtime/stream") {
+      const encoder = new TextEncoder();
+      let unsubscribe: (() => void) | null = null;
+      let pingTimer: ReturnType<typeof setInterval> | null = null;
+
+      const stream = new ReadableStream({
+        start(controller) {
+          const send = (data: unknown) => {
+            try {
+              controller.enqueue(encoder.encode(`data: ${JSON.stringify(data)}\n\n`));
+            } catch {
+              // ignore
+            }
+          };
+
+          unsubscribe = serverStore.subscribe(currentUser.id, send);
+          pingTimer = setInterval(() => {
+            try {
+              controller.enqueue(encoder.encode(": keepalive\n\n"));
+            } catch {
+              // ignore
+            }
+          }, 15000);
+        },
+        cancel() {
+          if (unsubscribe) unsubscribe();
+          if (pingTimer) clearInterval(pingTimer);
+        },
+      });
+
+      return new Response(stream, {
+        status: 200,
+        headers: {
+          "content-type": "text/event-stream; charset=utf-8",
+          "cache-control": "no-cache, no-transform",
+          connection: "keep-alive",
+        },
+      });
+    }
+
+    // ==================== WEBRTC ICE & FRIEND CALLING ====================
+    if (method === "POST" && path === "/api/calls/ice-config") {
+      const settings = serverStore.getCallingSettings();
+      return jsonResponse(buildIceConfigForUser(currentUser.id, settings));
+    }
+
+    if (method === "GET" && path === "/api/calls/active") {
+      return jsonResponse({ call: serverStore.getActiveCall(currentUser) });
+    }
+
+    if (method === "GET" && path === "/api/calls/history") {
+      const friendId = url.searchParams.get("friendId") ?? undefined;
+      return jsonResponse({ calls: serverStore.getCallHistory(currentUser, friendId) });
+    }
+
+    if (method === "POST" && path === "/api/calls/start") {
+      const body = await readJson<{ calleeId?: string; callType?: CallType }>(request);
+      const call = serverStore.startCall(
+        currentUser,
+        body.calleeId ?? "",
+        body.callType === "video" ? "video" : "audio",
+      );
+      return jsonResponse({ call }, 201);
+    }
+
+    const callActionMatch = path.match(
+      /^\/api\/calls\/([^/]+)\/(ringing|accept|decline|end|signal|heartbeat|reconnecting|connected)$/,
+    );
+    if (method === "POST" && callActionMatch && callActionMatch[1] && callActionMatch[2]) {
+      const callId = decodeURIComponent(callActionMatch[1]);
+      const action = callActionMatch[2];
+
+      if (action === "ringing") {
+        return jsonResponse({ call: serverStore.markRinging(currentUser, callId) });
+      }
+      if (action === "accept") {
+        return jsonResponse({ call: serverStore.acceptCall(currentUser, callId) });
+      }
+      if (action === "decline") {
+        return jsonResponse({ call: serverStore.declineCall(currentUser, callId) });
+      }
+      if (action === "end") {
+        const body = await readJson<{ reason?: string }>(request).catch(() => ({
+          reason: "hangup",
+        }));
+        return jsonResponse({ call: serverStore.endCall(currentUser, callId, body.reason) });
+      }
+      if (action === "heartbeat") {
+        return jsonResponse({ call: serverStore.heartbeatCall(currentUser, callId) });
+      }
+      if (action === "reconnecting") {
+        return jsonResponse({ call: serverStore.markReconnecting(currentUser, callId) });
+      }
+      if (action === "connected") {
+        return jsonResponse({ call: serverStore.markConnected(currentUser, callId) });
+      }
+      if (action === "signal") {
+        const body = await readJson<{
+          signalType?: CallSignalType;
+          payload?: Record<string, unknown>;
+        }>(request);
+        if (!body.signalType) {
+          throw new AppError(400, "signalType is required.", "MISSING_SIGNAL_TYPE");
+        }
+        serverStore.relaySignal(currentUser, callId, body.signalType, body.payload ?? {});
+        return jsonResponse({ ok: true });
+      }
+    }
+
+    // ==================== RANDOM VIDEO CHAT (ADULTS ONLY) ====================
+    if (method === "POST" && path === "/api/random-video/join") {
+      const body = await readJson<{
+        preferredGender?: PreferredMatchGender | string;
+        preferredAgeRange?: PreferredAdultAgeRange | string;
+      }>(request).catch(() => ({ preferredGender: undefined, preferredAgeRange: undefined }));
+      return jsonResponse(
+        serverStore.joinRandomVideoQueue(currentUser, undefined, {
+          ...(body.preferredGender !== undefined ? { preferredGender: body.preferredGender } : {}),
+          ...(body.preferredAgeRange !== undefined
+            ? { preferredAgeRange: body.preferredAgeRange }
+            : {}),
+        }),
+      );
+    }
+
+    if (method === "POST" && path === "/api/random-video/leave") {
+      serverStore.leaveRandomVideoQueue(currentUser);
+      return jsonResponse({ ok: true });
+    }
+
+    if (method === "POST" && path === "/api/random-video/queue-heartbeat") {
+      return jsonResponse(serverStore.heartbeatRandomVideoQueue(currentUser));
+    }
+
+    if (method === "POST" && path === "/api/random-video/next") {
+      const body = await readJson<{
+        sessionId?: string;
+        preferredGender?: PreferredMatchGender | string;
+        preferredAgeRange?: PreferredAdultAgeRange | string;
+      }>(request).catch(() => ({
+        sessionId: undefined,
+        preferredGender: undefined,
+        preferredAgeRange: undefined,
+      }));
+      return jsonResponse(
+        serverStore.nextRandomVideo(currentUser, body.sessionId, {
+          ...(body.preferredGender !== undefined ? { preferredGender: body.preferredGender } : {}),
+          ...(body.preferredAgeRange !== undefined
+            ? { preferredAgeRange: body.preferredAgeRange }
+            : {}),
+        }),
+      );
+    }
+
+    const rvActionMatch = path.match(
+      /^\/api\/random-video\/([^/]+)\/(end|signal|heartbeat|reconnecting|connected)$/,
+    );
+    if (method === "POST" && rvActionMatch && rvActionMatch[1] && rvActionMatch[2]) {
+      const sessionId = decodeURIComponent(rvActionMatch[1]);
+      const action = rvActionMatch[2];
+
+      if (action === "end") {
+        const body = await readJson<{ reason?: string }>(request).catch(() => ({
+          reason: "hangup",
+        }));
+        return jsonResponse({
+          session: serverStore.endRandomVideoSession(currentUser, sessionId, body.reason),
+        });
+      }
+      if (action === "heartbeat") {
+        return jsonResponse({
+          session: serverStore.heartbeatRandomVideoSession(currentUser, sessionId),
+        });
+      }
+      if (action === "reconnecting") {
+        return jsonResponse({
+          session: serverStore.markRandomVideoReconnecting(currentUser, sessionId),
+        });
+      }
+      if (action === "connected") {
+        return jsonResponse({
+          session: serverStore.markRandomVideoConnected(currentUser, sessionId),
+        });
+      }
+      if (action === "signal") {
+        const body = await readJson<{
+          signalType?: Exclude<CallSignalType, "ringing">;
+          payload?: Record<string, unknown>;
+        }>(request);
+        if (!body.signalType) {
+          throw new AppError(400, "signalType is required.", "MISSING_SIGNAL_TYPE");
+        }
+        serverStore.relayRandomVideoSignal(
+          currentUser,
+          sessionId,
+          body.signalType,
+          body.payload ?? {},
+        );
+        return jsonResponse({ ok: true });
+      }
+    }
+
+    // ==================== RANDOM TEXT CHAT (AGE-ISOLATED + PREMIUM 18+ PREFS) ====================
+    if (method === "GET" && path === "/api/random-chat/active") {
+      return jsonResponse({ session: serverStore.getActiveRandomChat(currentUser) });
+    }
+
+    if (method === "POST" && path === "/api/random-chat/join") {
+      const body = await readJson<{
+        preferredGender?: PreferredMatchGender | string;
+        preferredAgeRange?: PreferredAdultAgeRange | string;
+      }>(request).catch(() => ({ preferredGender: undefined, preferredAgeRange: undefined }));
+      return jsonResponse(
+        serverStore.joinRandomChatQueue(currentUser, undefined, {
+          ...(body.preferredGender !== undefined ? { preferredGender: body.preferredGender } : {}),
+          ...(body.preferredAgeRange !== undefined
+            ? { preferredAgeRange: body.preferredAgeRange }
+            : {}),
+        }),
+      );
+    }
+
+    if (method === "POST" && path === "/api/random-chat/leave") {
+      serverStore.leaveRandomChatQueue(currentUser);
+      return jsonResponse({ ok: true });
+    }
+
+    if (method === "POST" && path === "/api/random-chat/queue-heartbeat") {
+      return jsonResponse(serverStore.heartbeatRandomChatQueue(currentUser));
+    }
+
+    if (method === "POST" && path === "/api/random-chat/next") {
+      const body = await readJson<{
+        sessionId?: string;
+        preferredGender?: PreferredMatchGender | string;
+        preferredAgeRange?: PreferredAdultAgeRange | string;
+        countSkip?: boolean;
+      }>(request).catch(() => ({
+        sessionId: undefined,
+        preferredGender: undefined,
+        preferredAgeRange: undefined,
+        countSkip: undefined,
+      }));
+      return jsonResponse(
+        serverStore.nextRandomChat(currentUser, body.sessionId, {
+          ...(body.preferredGender !== undefined ? { preferredGender: body.preferredGender } : {}),
+          ...(body.preferredAgeRange !== undefined
+            ? { preferredAgeRange: body.preferredAgeRange }
+            : {}),
+          ...(body.countSkip !== undefined ? { countSkip: body.countSkip } : {}),
+        }),
+      );
+    }
+
+    const rcActionMatch = path.match(/^\/api\/random-chat\/([^/]+)\/(message|end)$/);
+    if (method === "POST" && rcActionMatch && rcActionMatch[1] && rcActionMatch[2]) {
+      const sessionId = decodeURIComponent(rcActionMatch[1]);
+      if (rcActionMatch[2] === "message") {
+        const body = await readJson<{ body?: string }>(request);
+        const message = serverStore.sendRandomChatMessage(currentUser, sessionId, body.body ?? "");
+        return jsonResponse({ message }, 201);
+      }
+      const body = await readJson<{ reason?: string }>(request).catch(() => ({ reason: "ended" }));
+      serverStore.endRandomChatSession(currentUser, sessionId, body.reason);
+      return jsonResponse({ ok: true });
+    }
+
+    // ==================== WALLET & PREMIUM CHECKOUT ====================
+    if (method === "GET" && path === "/api/wallet") {
+      return jsonResponse(serverStore.getWalletOverview(currentUser));
+    }
+
+    if (method === "POST" && path === "/api/wallet/topup/order") {
+      const body = await readJson<{ amountInr?: number }>(request);
+      const res = serverStore.createWalletTopupOrder(currentUser, {
+        amountInr: Number(body.amountInr ?? 0),
+      });
+      return jsonResponse(res, 201);
+    }
+
+    if (method === "POST" && path === "/api/wallet/topup/test-confirm") {
+      const body = await readJson<{ orderId?: string }>(request);
+      return jsonResponse(serverStore.confirmTestGatewayOrder(currentUser, body.orderId ?? ""));
+    }
+
+    if (method === "POST" && path === "/api/wallet/topup/upi") {
+      const body = await readJson<{
+        amountInr?: number;
+        utrNumber?: string;
+        paymentApp?: string;
+      }>(request);
+      const res = serverStore.submitWalletUpiTopup(currentUser, {
+        amountInr: Number(body.amountInr ?? 0),
+        utrNumber: body.utrNumber ?? "",
+        ...(body.paymentApp !== undefined ? { paymentApp: body.paymentApp } : {}),
+      });
+      return jsonResponse(res, 201);
+    }
+
+    if (method === "POST" && path === "/api/premium/pay-wallet") {
+      const body = await readJson<{ idempotencyKey?: string }>(request).catch(() => ({
+        idempotencyKey: undefined,
+      }));
+      return jsonResponse(serverStore.payPremiumFromWallet(currentUser, body.idempotencyKey));
+    }
+
+    // ==================== PREMIUM & USER-CREATED GROUPS ====================
+    if (method === "GET" && path === "/api/groups/mine") {
+      return jsonResponse({ groups: serverStore.getUserJoinedGroups(currentUser) });
+    }
+
+    if (method === "POST" && path === "/api/groups") {
+      const body = await readJson<{
+        name?: string;
+        description?: string;
+        category?: string;
+        visibility?: GroupVisibility;
+        coverImageUrl?: string | null;
+        rules?: string[];
+        entryFeeInr?: number;
+        idempotencyKey?: string;
+      }>(request);
+      const res = serverStore.createUserGroup(currentUser, {
+        name: body.name ?? "",
+        description: body.description ?? "",
+        category: body.category ?? "Community",
+        ...(body.visibility !== undefined ? { visibility: body.visibility } : {}),
+        ...(body.coverImageUrl !== undefined ? { coverImageUrl: body.coverImageUrl } : {}),
+        ...(body.rules !== undefined ? { rules: body.rules } : {}),
+        ...(body.entryFeeInr !== undefined ? { entryFeeInr: body.entryFeeInr } : {}),
+        ...(body.idempotencyKey !== undefined ? { idempotencyKey: body.idempotencyKey } : {}),
+      });
+      return jsonResponse(res, 201);
+    }
+
+    const groupDetailMatch = path.match(/^\/api\/groups\/([^/]+)$/);
+    if (method === "GET" && groupDetailMatch && groupDetailMatch[1]) {
+      const groupId = decodeURIComponent(groupDetailMatch[1]);
+      return jsonResponse(serverStore.getGroupDetail(currentUser, groupId));
+    }
+
+    const groupActionMatch = path.match(
+      /^\/api\/groups\/([^/]+)\/(join|leave|messages|report|moderate)$/,
+    );
+    if (method === "POST" && groupActionMatch && groupActionMatch[1] && groupActionMatch[2]) {
+      const groupId = decodeURIComponent(groupActionMatch[1]);
+      const action = groupActionMatch[2];
+      if (action === "join") {
+        const body = await readJson<{ idempotencyKey?: string }>(request).catch(() => ({
+          idempotencyKey: undefined,
+        }));
+        return jsonResponse(serverStore.joinGroup(currentUser, groupId, body.idempotencyKey));
+      }
+      if (action === "leave") {
+        serverStore.leaveGroup(currentUser, groupId);
+        return jsonResponse({ ok: true });
+      }
+      if (action === "messages") {
+        const body = await readJson<{ body?: string }>(request);
+        const message = serverStore.sendGroupMessage(currentUser, groupId, body.body ?? "");
+        return jsonResponse({ message }, 201);
+      }
+      if (action === "report") {
+        const body = await readJson<{
+          messageId?: string | null;
+          reason?: string;
+          details?: string;
+        }>(request);
+        const report = serverStore.reportGroup(currentUser, groupId, {
+          ...(body.messageId !== undefined ? { messageId: body.messageId } : {}),
+          reason: body.reason ?? "",
+          ...(body.details !== undefined ? { details: body.details } : {}),
+        });
+        return jsonResponse({ report }, 201);
+      }
+      if (action === "moderate") {
+        const body = await readJson<{
+          action?: "approve_member" | "decline_member" | "remove_member" | "delete_message";
+          targetUserId?: string;
+          messageId?: string;
+        }>(request);
+        if (!body.action) {
+          throw new AppError(400, "Moderation action is required.", "MISSING_ACTION");
+        }
+        serverStore.ownerModerateGroup(currentUser, groupId, {
+          action: body.action,
+          ...(body.targetUserId !== undefined ? { targetUserId: body.targetUserId } : {}),
+          ...(body.messageId !== undefined ? { messageId: body.messageId } : {}),
+        });
+        return jsonResponse({ ok: true });
+      }
+    }
+
+    // ==================== REFERRALS ====================
+    if (method === "GET" && path === "/api/referrals") {
+      return jsonResponse(serverStore.getReferralOverview(currentUser));
+    }
+
+    // ==================== ABUSE REPORTS ====================
+    if (method === "POST" && path === "/api/reports/call") {
+      const body = await readJson<{
+        source?: CallReport["source"];
+        reportedUserId?: string;
+        callId?: string | null;
+        callType?: CallReport["callType"];
+        reason?: string;
+        details?: string;
+      }>(request);
+      const report = serverStore.submitCallReport(currentUser, {
+        source: body.source ?? "friend_call",
+        reportedUserId: body.reportedUserId ?? "",
+        callId: body.callId ?? null,
+        callType: body.callType ?? null,
+        reason: body.reason ?? "",
+        details: body.details ?? "",
+      });
+      return jsonResponse({ report }, 201);
+    }
+
+    // ==================== ADMIN CONTROLS ====================
+    if (method === "POST" && path === "/api/admin/claim") {
+      const body = await readJson<{ passcode?: string }>(request).catch(() => ({
+        passcode: undefined,
+      }));
+      const updated = serverStore.claimAdmin(currentUser, body.passcode, true);
+      return jsonResponse({ user: updated });
+    }
+
+    if (method === "POST" && path === "/api/admin/claim-super-admin") {
+      const body = await readJson<{ confirmSecret?: string }>(request).catch(() => ({
+        confirmSecret: undefined,
+      }));
+      const updated = serverStore.claimSuperAdmin(currentUser, body.confirmSecret);
+      return jsonResponse({ user: updated });
+    }
+
+    if (method === "GET" && path === "/api/admin/overview") {
+      const overview = serverStore.getAdminOverview(currentUser);
+      return jsonResponse({
+        ...overview,
+        envStatus: getSafeCallingEnvStatus(),
+      });
+    }
+
+    if (method === "PATCH" && path === "/api/admin/calling-settings") {
+      const body = await readJson<{
+        audioCallingEnabled?: boolean;
+        videoCallingEnabled?: boolean;
+        randomVideoEnabled?: boolean;
+        providerMode?: CallingProviderMode;
+        stunUrls?: string[];
+        turnUrls?: string[];
+        maxRingSeconds?: number;
+      }>(request);
+      const settings = serverStore.updateCallingSettings(currentUser, body);
+      return jsonResponse({ callingSettings: settings });
+    }
+
+    if (method === "PATCH" && path === "/api/admin/moderation-settings") {
+      const body = await readJson<Partial<ModerationSettings>>(request);
+      const moderationSettings = serverStore.updateModerationSettings(currentUser, body);
+      return jsonResponse({ moderationSettings });
+    }
+
+    if (method === "POST" && path === "/api/admin/sessions/terminate") {
+      const body = await readJson<{ kind?: "call" | "random_video"; sessionId?: string }>(request);
+      serverStore.adminTerminateSession(
+        currentUser,
+        body.kind === "random_video" ? "random_video" : "call",
+        body.sessionId ?? "",
+      );
+      return jsonResponse({ ok: true });
+    }
+
+    const adminRoleMatch = path.match(/^\/api\/admin\/roles\/([^/]+)$/);
+    if (method === "PATCH" && adminRoleMatch && adminRoleMatch[1]) {
+      const targetId = decodeURIComponent(adminRoleMatch[1]);
+      const body = await readJson<{ role?: UserRole; confirmSecret?: string }>(request);
+      if (!body.role) {
+        throw new AppError(400, "Role is required.", "MISSING_ROLE");
+      }
+      const user = serverStore.adminAssignRole(
+        currentUser,
+        targetId,
+        body.role,
+        body.confirmSecret,
+      );
+      return jsonResponse({ user });
+    }
+
+    const adminUserAuditMatch = path.match(/^\/api\/admin\/users\/([^/]+)\/audit$/);
+    if (method === "GET" && adminUserAuditMatch && adminUserAuditMatch[1]) {
+      serverStore.requireModerator(currentUser);
+      const targetId = decodeURIComponent(adminUserAuditMatch[1]);
+      const logs = serverStore.auditLogs.filter((l) => l.targetId === targetId);
+      return jsonResponse({ logs });
+    }
+
+    const adminUserMatch = path.match(/^\/api\/admin\/users\/([^/]+)$/);
+    if (method === "PATCH" && adminUserMatch && adminUserMatch[1]) {
+      const targetId = decodeURIComponent(adminUserMatch[1]);
+      const body = await readJson<{
+        callRestricted?: boolean;
+        randomVideoRestricted?: boolean;
+        chatRestricted?: boolean;
+        groupRestricted?: boolean;
+        isBanned?: boolean;
+        accountStatus?: AccountStatus;
+        suspendedHours?: number;
+        moderationReason?: string;
+        moderationNotes?: string;
+        ageGroup?: AgeGroup;
+        role?: UserRole;
+      }>(request);
+      const user = serverStore.updateUserRestriction(currentUser, targetId, body);
+      return jsonResponse({ user });
+    }
+
+    const adminReportMatch = path.match(/^\/api\/admin\/reports\/([^/]+)$/);
+    if (method === "PATCH" && adminReportMatch && adminReportMatch[1]) {
+      const reportId = decodeURIComponent(adminReportMatch[1]);
+      const body = await readJson<{
+        status?: CallReportStatus;
+        adminNotes?: string;
+        restrictCalls?: boolean;
+        restrictRandomVideo?: boolean;
+        banUser?: boolean;
+      }>(request);
+      const report = serverStore.reviewCallReport(currentUser, reportId, {
+        status: body.status ?? "reviewed",
+        ...(body.adminNotes !== undefined ? { adminNotes: body.adminNotes } : {}),
+        ...(body.restrictCalls !== undefined ? { restrictCalls: body.restrictCalls } : {}),
+        ...(body.restrictRandomVideo !== undefined
+          ? { restrictRandomVideo: body.restrictRandomVideo }
+          : {}),
+        ...(body.banUser !== undefined ? { banUser: body.banUser } : {}),
+      });
+      return jsonResponse({ report });
+    }
+
+    const adminAgeReqMatch = path.match(/^\/api\/admin\/age-requests\/([^/]+)$/);
+    if (method === "PATCH" && adminAgeReqMatch && adminAgeReqMatch[1]) {
+      const reqId = decodeURIComponent(adminAgeReqMatch[1]);
+      const body = await readJson<{ status?: "approved" | "rejected"; adminNotes?: string }>(
+        request,
+      );
+      const requestItem = serverStore.reviewAgeSupportRequest(currentUser, reqId, {
+        status: body.status === "approved" ? "approved" : "rejected",
+        ...(body.adminNotes !== undefined ? { adminNotes: body.adminNotes } : {}),
+      });
+      return jsonResponse({ request: requestItem });
+    }
+
+    if (method === "PATCH" && path === "/api/admin/premium-settings") {
+      const body = await readJson<{
+        priceInr?: number;
+        durationDays?: number;
+        upiId?: string;
+        payeeName?: string;
+        qrImageUrl?: string | null;
+        premiumEnabled?: boolean;
+        features?: Partial<PremiumFeatureFlags>;
+      }>(request);
+      const premiumSettings = serverStore.updatePremiumSettings(currentUser, body);
+      return jsonResponse({ premiumSettings });
+    }
+
+    const adminPremReqMatch = path.match(/^\/api\/admin\/premium-requests\/([^/]+)$/);
+    if (method === "PATCH" && adminPremReqMatch && adminPremReqMatch[1]) {
+      const reqId = decodeURIComponent(adminPremReqMatch[1]);
+      const body = await readJson<{
+        status?: "approved" | "rejected";
+        adminNotes?: string;
+        extendDays?: number;
+      }>(request);
+      const result = serverStore.reviewPremiumPaymentRequest(currentUser, reqId, {
+        status: body.status === "approved" ? "approved" : "rejected",
+        ...(body.adminNotes !== undefined ? { adminNotes: body.adminNotes } : {}),
+        ...(body.extendDays !== undefined ? { extendDays: body.extendDays } : {}),
+      });
+      return jsonResponse(result);
+    }
+
+    const adminUserPremMatch = path.match(/^\/api\/admin\/users\/([^/]+)\/premium$/);
+    if (method === "POST" && adminUserPremMatch && adminUserPremMatch[1]) {
+      const targetId = decodeURIComponent(adminUserPremMatch[1]);
+      const body = await readJson<{
+        action?: "activate" | "extend" | "revoke";
+        days?: number;
+      }>(request);
+      const user = serverStore.adminManageUserPremium(currentUser, targetId, {
+        action:
+          body.action === "revoke" ? "revoke" : body.action === "extend" ? "extend" : "activate",
+        ...(body.days !== undefined ? { days: body.days } : {}),
+      });
+      return jsonResponse({ user });
+    }
+
+    const adminSupportMatch = path.match(/^\/api\/admin\/premium-support\/([^/]+)$/);
+    if (method === "PATCH" && adminSupportMatch && adminSupportMatch[1]) {
+      const ticketId = decodeURIComponent(adminSupportMatch[1]);
+      const body = await readJson<{
+        status?: "open" | "in_progress" | "resolved";
+        adminReply?: string;
+      }>(request);
+      const ticket = serverStore.replyPremiumSupportTicket(currentUser, ticketId, {
+        status:
+          body.status === "resolved"
+            ? "resolved"
+            : body.status === "in_progress"
+              ? "in_progress"
+              : "open",
+        ...(body.adminReply !== undefined ? { adminReply: body.adminReply } : {}),
+      });
+      return jsonResponse({ ticket });
+    }
+
+    // ==================== ADMIN WALLET, GROUPS, REFERRALS, ADS & DOWNLOAD ====================
+    const adminWalletTxActionMatch = path.match(
+      /^\/api\/admin\/wallet\/transactions\/([^/]+)\/(review|refund)$/,
+    );
+    if (
+      method === "POST" &&
+      adminWalletTxActionMatch &&
+      adminWalletTxActionMatch[1] &&
+      adminWalletTxActionMatch[2]
+    ) {
+      const txId = decodeURIComponent(adminWalletTxActionMatch[1]);
+      if (adminWalletTxActionMatch[2] === "review") {
+        const body = await readJson<{ status?: "approved" | "rejected"; adminNotes?: string }>(
+          request,
+        );
+        return jsonResponse(
+          serverStore.adminReviewWalletTopup(currentUser, txId, {
+            status: body.status === "approved" ? "approved" : "rejected",
+            ...(body.adminNotes !== undefined ? { adminNotes: body.adminNotes } : {}),
+          }),
+        );
+      }
+      const body = await readJson<{ reason?: string }>(request).catch(() => ({
+        reason: "Admin refund",
+      }));
+      return jsonResponse(serverStore.adminRefundWalletTransaction(currentUser, txId, body.reason));
+    }
+
+    if (method === "POST" && path === "/api/admin/wallet/adjust") {
+      const body = await readJson<{
+        userId?: string;
+        kind?: "credit" | "debit";
+        amountInr?: number;
+        reason?: string;
+      }>(request);
+      return jsonResponse(
+        serverStore.adminAdjustWallet(currentUser, body.userId ?? "", {
+          kind: body.kind === "debit" ? "debit" : "credit",
+          amountInr: Number(body.amountInr ?? 0),
+          reason: body.reason ?? "",
+        }),
+      );
+    }
+
+    const adminGroupMatch = path.match(/^\/api\/admin\/groups\/([^/]+)$/);
+    if (method === "PATCH" && adminGroupMatch && adminGroupMatch[1]) {
+      const groupId = decodeURIComponent(adminGroupMatch[1]);
+      const body = await readJson<{
+        entryFeeInr?: number;
+        isEnabled?: boolean;
+        status?: GroupStatus;
+      }>(request);
+      return jsonResponse({ group: serverStore.adminUpdateGroup(currentUser, groupId, body) });
+    }
+
+    const adminGroupReportMatch = path.match(/^\/api\/admin\/group-reports\/([^/]+)$/);
+    if (method === "PATCH" && adminGroupReportMatch && adminGroupReportMatch[1]) {
+      const reportId = decodeURIComponent(adminGroupReportMatch[1]);
+      const body = await readJson<{
+        status?: CallReportStatus;
+        adminNotes?: string;
+        suspendGroup?: boolean;
+      }>(request);
+      return jsonResponse({
+        report: serverStore.adminReviewGroupReport(currentUser, reportId, {
+          status: body.status ?? "reviewed",
+          ...(body.adminNotes !== undefined ? { adminNotes: body.adminNotes } : {}),
+          ...(body.suspendGroup !== undefined ? { suspendGroup: body.suspendGroup } : {}),
+        }),
+      });
+    }
+
+    const adminReferralReverseMatch = path.match(/^\/api\/admin\/referrals\/([^/]+)\/reverse$/);
+    if (method === "POST" && adminReferralReverseMatch && adminReferralReverseMatch[1]) {
+      const referralId = decodeURIComponent(adminReferralReverseMatch[1]);
+      const body = await readJson<{ reason?: string }>(request).catch(() => ({
+        reason: "Reversed by administrator",
+      }));
+      return jsonResponse({
+        referral: serverStore.adminReverseReferralReward(
+          currentUser,
+          referralId,
+          body.reason ?? "Reversed by administrator",
+        ),
+      });
+    }
+
+    if (method === "PATCH" && path === "/api/admin/ads/settings") {
+      const body = await readJson<{ adsEnabled?: boolean; providerMode?: AdProviderMode }>(request);
+      return jsonResponse({ adConfig: serverStore.adminUpdateAdSettings(currentUser, body) });
+    }
+
+    if (method === "POST" && path === "/api/admin/ads/placements") {
+      const body = await readJson<{
+        id?: string;
+        slot?: AdSlotLocation;
+        title?: string;
+        description?: string;
+        ctaLabel?: string;
+        targetUrl?: string;
+        imageUrl?: string | null;
+        providerPlacementId?: string | null;
+        audience?: "all_safe" | "adult_only";
+        isEnabled?: boolean;
+      }>(request);
+      return jsonResponse(
+        {
+          placement: serverStore.adminSaveAdPlacement(currentUser, {
+            ...(body.id !== undefined ? { id: body.id } : {}),
+            slot: body.slot ?? "homepage_banner",
+            title: body.title ?? "",
+            description: body.description ?? "",
+            ...(body.ctaLabel !== undefined ? { ctaLabel: body.ctaLabel } : {}),
+            targetUrl: body.targetUrl ?? "",
+            ...(body.imageUrl !== undefined ? { imageUrl: body.imageUrl } : {}),
+            ...(body.providerPlacementId !== undefined
+              ? { providerPlacementId: body.providerPlacementId }
+              : {}),
+            ...(body.audience !== undefined ? { audience: body.audience } : {}),
+            ...(body.isEnabled !== undefined ? { isEnabled: body.isEnabled } : {}),
+          }),
+        },
+        201,
+      );
+    }
+
+    const adminAdDeleteMatch = path.match(/^\/api\/admin\/ads\/placements\/([^/]+)$/);
+    if (method === "DELETE" && adminAdDeleteMatch && adminAdDeleteMatch[1]) {
+      const adId = decodeURIComponent(adminAdDeleteMatch[1]);
+      serverStore.adminDeleteAdPlacement(currentUser, adId);
+      return jsonResponse({ ok: true });
+    }
+
+    if (method === "PATCH" && path === "/api/admin/download-settings") {
+      const body = await readJson<{
+        version?: string;
+        releaseNotes?: string;
+        installInstructions?: string;
+        announcement?: string;
+        downloadUrl?: string | null;
+        isPublished?: boolean;
+      }>(request);
+      return jsonResponse({
+        appDownloadSettings: serverStore.adminUpdateDownloadSettings(currentUser, body),
+      });
+    }
+
+    if (method === "GET" && path === "/api/admin/website-settings") {
+      return jsonResponse({ websiteConfig: serverStore.getAdminWebsiteConfig(currentUser) });
+    }
+
+    const adminSettingsRestoreMatch = path.match(
+      /^\/api\/admin\/website-settings\/restore\/([^/]+)$/,
+    );
+    if (method === "POST" && adminSettingsRestoreMatch && adminSettingsRestoreMatch[1]) {
+      const historyId = decodeURIComponent(adminSettingsRestoreMatch[1]);
+      const body = await readJson<{ confirmSecret?: string }>(request).catch(() => ({
+        confirmSecret: undefined,
+      }));
+      return jsonResponse({
+        websiteConfig: serverStore.adminRestoreWebsiteSettingsVersion(
+          currentUser,
+          historyId,
+          body.confirmSecret,
+        ),
+      });
+    }
+
+    const adminSettingsSectionMatch = path.match(/^\/api\/admin\/website-settings\/([^/]+)$/);
+    if (method === "PATCH" && adminSettingsSectionMatch && adminSettingsSectionMatch[1]) {
+      const section = decodeURIComponent(adminSettingsSectionMatch[1]) as WebsiteSettingsSection;
+      const validSections = new Set<WebsiteSettingsSection>([
+        "branding",
+        "chat_experience",
+        "payments_bank",
+        "referral_config",
+        "group_config",
+        "download_maintenance",
+        "content_pages",
+        "notification_config",
+      ]);
+      if (!validSections.has(section)) {
+        throw new AppError(400, "Unknown website settings section.", "INVALID_SECTION");
+      }
+      const body = await readJson<{
+        patch?: Record<string, unknown>;
+        note?: string;
+        confirmSecret?: string;
+        [key: string]: unknown;
+      }>(request);
+      const { patch: explicitPatch, note, confirmSecret, ...rest } = body;
+      const payloadPatch =
+        explicitPatch && typeof explicitPatch === "object" ? explicitPatch : rest;
+      return jsonResponse({
+        websiteConfig: serverStore.adminUpdateWebsiteSettingsSection(
+          currentUser,
+          section,
+          payloadPatch,
+          typeof note === "string" ? note : "",
+          typeof confirmSecret === "string" ? confirmSecret : undefined,
+        ),
+      });
+    }
+
+    if (method === "POST" && path === "/api/admin/announcements") {
+      const body = await readJson<{
+        title?: string;
+        body?: string;
+        targetUrl?: string;
+        audience?: "all" | "adult" | "teen" | "premium";
+      }>(request);
+      return jsonResponse(
+        serverStore.adminBroadcastAnnouncement(currentUser, {
+          title: body.title ?? "",
+          body: body.body ?? "",
+          ...(body.targetUrl !== undefined ? { targetUrl: body.targetUrl } : {}),
+          ...(body.audience !== undefined ? { audience: body.audience } : {}),
+        }),
+        201,
+      );
+    }
+
+    return jsonResponse({ error: "API route not found." }, 404);
+  } catch (error) {
+    if (error instanceof AppError) {
+      return jsonResponse(
+        { error: error.message, code: error.code, ...(error.extra ?? {}) },
+        error.status,
+      );
+    }
+    console.error("[GirlLoop API Error]", error);
+    return jsonResponse({ error: "Internal server error." }, 500);
+  }
+}

@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { UsersRound } from "lucide-react";
 import { AppShell, PrototypeNote } from "@/components/gl/AppShell";
+import { useAuth } from "@/context/AuthContext";
 import { ROOMS } from "@/lib/demo-data";
 import { pageHead } from "@/lib/seo";
 
@@ -10,14 +11,18 @@ export const Route = createFileRoute("/rooms")({
 });
 
 function Rooms() {
+  const { user } = useAuth();
+  const visibleRooms = user ? ROOMS.filter((r) => r.group === user.ageGroup) : ROOMS;
+
   return (
     <AppShell title="Community rooms">
       <div className="mx-auto max-w-4xl space-y-4">
         <PrototypeNote>
-          Rooms are examples. Teen rooms are only visible to teens, adult rooms only to adults.
+          All age-eligible rooms are open to you — even if you skipped interests. Teen rooms are
+          only visible to teens, adult rooms only to adults.
         </PrototypeNote>
         <div className="grid gap-4 sm:grid-cols-2">
-          {ROOMS.map((r) => (
+          {visibleRooms.map((r) => (
             <div key={r.id} className="flex flex-col rounded-2xl border border-border bg-card p-5">
               <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3">
                 <h3 className="truncate font-display text-lg font-semibold">{r.name}</h3>
