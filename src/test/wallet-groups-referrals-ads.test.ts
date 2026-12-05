@@ -77,7 +77,7 @@ describe("GirlLoop Wallet, Groups (₹15/₹10), Referrals (₹20), Ads, QR Uplo
     expect(premWalletRes.status).toBe(401);
   });
 
-  it("keeps real-money and premium mutations paused until a durable ledger is available", async () => {
+  it("removes online checkout and keeps paid subscription mutations disabled", async () => {
     const account = serverStore.signup({
       email: "payments_paused@example.com",
       password: "password123",
@@ -86,32 +86,38 @@ describe("GirlLoop Wallet, Groups (₹15/₹10), Referrals (₹20), Ads, QR Uplo
       age: 24,
     });
 
-    const blockedPaths = [
+    const removedGatewayPaths = [
       "/api/wallet/topup/order",
       "/api/wallet/topup/test-confirm",
       "/api/wallet/topup/upi",
       "/api/premium/requests",
-      "/api/premium/pay-wallet",
-      "/api/admin/wallet/adjust",
     ];
 
-    for (const path of blockedPaths) {
+    for (const path of removedGatewayPaths) {
       const response = await apiJson<{ code: string }>(path, {
         method: "POST",
         token: account.token,
         body: {},
       });
-      expect(response.status).toBe(503);
-      expect(response.data.code).toBe("PAYMENTS_NOT_READY");
+      expect(response.status).toBe(410);
+      expect(response.data.code).toBe("PAYMENT_GATEWAY_REMOVED");
     }
+
+    const premiumPaused = await apiJson<{ code: string }>("/api/premium/pay-wallet", {
+      method: "POST",
+      token: account.token,
+      body: { idempotencyKey: "premium-disabled-test" },
+    });
+    expect(premiumPaused.status).toBe(503);
+    expect(premiumPaused.data.code).toBe("PAYMENTS_NOT_READY");
 
     const webhook = await apiJson<{ code: string }>("/api/payments/webhook", {
       method: "POST",
       body: JSON.stringify({ eventType: "payment.captured" }),
       headers: { "content-type": "application/json" },
     });
-    expect(webhook.status).toBe(503);
-    expect(webhook.data.code).toBe("PAYMENTS_NOT_READY");
+    expect(webhook.status).toBe(410);
+    expect(webhook.data.code).toBe("PAYMENT_GATEWAY_REMOVED");
   });
 
   it("shows community groups but pauses paid group creation and entry", async () => {
