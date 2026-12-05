@@ -391,41 +391,48 @@ describe("GirlLoop Final Functional Upgrade, Super Admin RBAC, Legal Pages & Dyn
     expect(premiumPaused.status).toBe(503);
     expect(premiumPaused.data.code).toBe("PAYMENTS_NOT_READY");
 
-    // Bank number masking + Settings Update & 1-Click Rollback
-    const bankSave = await apiJson<{
-      websiteConfig: {
-        paymentBank: { maskedBankAccountNumber: string };
-        history: Array<{ id: string; section: string; version: number }>;
-      };
-    }>("/api/admin/website-settings/payments_bank", {
-      method: "PATCH",
-      token: adminToken,
-      body: {
-        confirmSecret: "OwnerPassword123!",
-        patch: {
-          bankTransferEnabled: true,
-          bankName: "HDFC Bank",
-          bankAccountHolderName: "GirlLoop Ops",
-          bankAccountNumber: "987654321234",
-          bankIfscCode: "HDFC0001234",
-        },
+    // Gateway configuration endpoints are removed, and public config reveals no payee details.
+    const disabledBankSettings = await apiJson<{ code: string }>(
+      "/api/admin/website-settings/payments_bank",
+      {
+        method: "PATCH",
+        token: adminToken,
+        body: { patch: { bankTransferEnabled: true } },
       },
-    });
-    expect(bankSave.status).toBe(200);
-    expect(bankSave.data.websiteConfig.paymentBank.maskedBankAccountNumber).toBe("XXXXXXXX1234");
+    );
+    expect(disabledBankSettings.status).toBe(410);
+    expect(disabledBankSettings.data.code).toBe("PAYMENT_GATEWAY_REMOVED");
 
-    // Public site-config must NEVER include raw bankAccountNumber
+    const disabledPremiumPaymentSettings = await apiJson<{ code: string }>(
+      "/api/admin/premium-settings",
+      {
+        method: "PATCH",
+        token: adminToken,
+        body: { upiId: "not-a-real-payment@upi", qrImageUrl: null },
+      },
+    );
+    expect(disabledPremiumPaymentSettings.status).toBe(410);
+    expect(disabledPremiumPaymentSettings.data.code).toBe("PAYMENT_GATEWAY_REMOVED");
+
     const publicSiteCfg = await apiJson<{
       config: {
         paymentSummary: {
-          bankAccountNumber?: string;
+          bankTransferEnabled: boolean;
+          upiEnabled: boolean;
+          gatewayEnabled: boolean;
+          upiId: string;
           maskedBankAccountNumber: string;
+          qrImageUrl: string | null;
         };
       };
     }>("/api/site-config");
     expect(publicSiteCfg.status).toBe(200);
-    expect(publicSiteCfg.data.config.paymentSummary.bankAccountNumber).toBeUndefined();
-    expect(publicSiteCfg.data.config.paymentSummary.maskedBankAccountNumber).toBe("XXXXXXXX1234");
+    expect(publicSiteCfg.data.config.paymentSummary.bankTransferEnabled).toBe(false);
+    expect(publicSiteCfg.data.config.paymentSummary.upiEnabled).toBe(false);
+    expect(publicSiteCfg.data.config.paymentSummary.gatewayEnabled).toBe(false);
+    expect(publicSiteCfg.data.config.paymentSummary.upiId).toBe("");
+    expect(publicSiteCfg.data.config.paymentSummary.maskedBankAccountNumber).toBe("");
+    expect(publicSiteCfg.data.config.paymentSummary.qrImageUrl).toBeNull();
 
     // Branding update + rollback to v1
     const brandV2 = await apiJson<{
