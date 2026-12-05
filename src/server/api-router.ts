@@ -725,8 +725,7 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       const blocked = blocks.outgoing
         .filter(
           (block) =>
-            !bannedIds.has(block.blocked_user_id) &&
-            serverStore.users.has(block.blocked_user_id),
+            !bannedIds.has(block.blocked_user_id) && serverStore.users.has(block.blocked_user_id),
         )
         .map((block) => serverStore.getPublicUserSummary(currentUser, block.blocked_user_id));
 
@@ -748,7 +747,9 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       const item = {
         id: friendship.id,
         direction:
-          friendship.requester_user_id === currentUser.id ? "outgoing" as const : "incoming" as const,
+          friendship.requester_user_id === currentUser.id
+            ? ("outgoing" as const)
+            : ("incoming" as const),
         status: friendship.status,
         user: serverStore.getPublicUserSummary(currentUser, account.app_user_id),
         createdAt: friendship.created_at,
