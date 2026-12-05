@@ -827,9 +827,11 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
 
         const account = await resolvePersistentAppAccount(friendId);
         if (!account) throw new AppError(404, "Friend not found.", "USER_NOT_FOUND");
-        const target = serverStore.users.get(account.app_user_id)
-          ?? (serverStore.hydratePersistentAccount(account.profile_data, account.password_hash),
-          serverStore.users.get(account.app_user_id));
+        let target = serverStore.users.get(account.app_user_id);
+        if (!target) {
+          serverStore.hydratePersistentAccount(account.profile_data, account.password_hash);
+          target = serverStore.users.get(account.app_user_id);
+        }
         if (!target) throw new AppError(404, "Friend not found.", "USER_NOT_FOUND");
 
         const message = await sendPersistentDirectMessage({
