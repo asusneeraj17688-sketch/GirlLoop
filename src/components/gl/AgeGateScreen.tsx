@@ -248,8 +248,8 @@ export function AgeGateScreen({ onVerified }: { onVerified?: () => void }) {
                 <Video className="h-3.5 w-3.5 text-[#a78bfa]" /> Age eligibility
               </p>
               <p className="mt-1 leading-relaxed">
-                Must be {minAge}+ to enter. Community spaces are separated by age group. Made a mistake?
-                Request review in Settings.
+                Must be {minAge}+ to enter. Community spaces are separated by age group.
+                Made a mistake? Request review in Settings.
               </p>
             </div>
           </div>
