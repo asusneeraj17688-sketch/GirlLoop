@@ -1,3 +1,4 @@
+import { timingSafeEqual } from "node:crypto";
 import type {
   AccountStatus,
   AdProviderMode,
@@ -44,6 +45,7 @@ import {
   persistPersistentAppAccount,
   persistPersistentAppSession,
   deletePersistentAppSession,
+  persistInitialAdminBootstrap,
   revokePersistentAppSessions,
   listAdminWalletData,
   resolvePersistentAppAccount,
@@ -78,6 +80,50 @@ import {
 } from "./supabase-admin";
 
 const SESSION_COOKIE_NAME = "gl_session";
+
+function normalizedEmail(value: unknown): string {
+  return typeof value === "string" ? value.trim().toLowerCase() : "";
+}
+
+function emailMatchesAllowlist(email: string, rawAllowlist: string | undefined): boolean {
+  if (!email) return false;
+  return (rawAllowlist ?? "")
+    .split(",")
+    .map((entry) => entry.trim().toLowerCase())
+    .filter(Boolean)
+    .includes(email);
+}
+
+function isConfiguredAdminEmail(email: string): boolean {
+  const normalized = normalizedEmail(email);
+  return (
+    emailMatchesAllowlist(normalized, process.env["ADMIN_EMAILS"]) ||
+    emailMatchesAllowlist(normalized, process.env["SUPER_ADMIN_EMAILS"])
+  );
+}
+
+function isConfiguredSuperAdminEmail(email: string): boolean {
+  return emailMatchesAllowlist(normalizedEmail(email), process.env["SUPER_ADMIN_EMAILS"]);
+}
+
+async function requestTargetsAllowlistedAdmin(request: Request): Promise<boolean> {
+  try {
+    const body = (await request.clone().json()) as { email?: unknown };
+    return isConfiguredAdminEmail(normalizedEmail(body.email));
+  } catch {
+    return false;
+  }
+}
+
+function constantTimeStringEquals(candidate: string, expected: string): boolean {
+  const candidateBytes = Buffer.from(candidate, "utf8");
+  const expectedBytes = Buffer.from(expected, "utf8");
+  return (
+    candidateBytes.length === expectedBytes.length &&
+    expectedBytes.length > 0 &&
+    timingSafeEqual(candidateBytes, expectedBytes)
+  );
+}
 
 function parseCookies(cookieHeader: string | null): Record<string, string> {
   const out: Record<string, string> = {};
@@ -302,7 +348,17 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
 
   // A self-entered age is not age assurance. Keep user-facing APIs closed in
   // production until a real provider and independent teen-safety/privacy reviews exist.
-  if (isProductionLaunchHeld() && !isSafeDuringProductionLaunchHold(method, path)) {
+  const allowlistedAdminLoginDuringHold =
+    isProductionLaunchHeld() &&
+    method === "POST" &&
+    path === "/api/auth/login" &&
+    (await requestTargetsAllowlistedAdmin(request));
+
+  if (
+    isProductionLaunchHeld() &&
+    !isSafeDuringProductionLaunchHold(method, path) &&
+    !allowlistedAdminLoginDuringHold
+  ) {
     return jsonResponse(
       {
         error: "GirlLoop is not open for public accounts yet. Please check back later.",
@@ -338,7 +394,9 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
             ? { scope: "auth-signup-ip", limit: 5, windowSeconds: 60 * 60 }
             : method === "POST" && path === "/api/age/verify"
               ? { scope: "age-verify-ip", limit: 10, windowSeconds: 60 * 60 }
-              : null;
+              : method === "POST" && path === "/api/admin/bootstrap"
+                ? { scope: "admin-bootstrap-ip", limit: 3, windowSeconds: 60 * 60 }
+                : null;
       if (authPolicy) {
         const forwarded = request.headers.get("x-forwarded-for");
         const clientIp =
@@ -369,6 +427,7 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       "/api/age/verify",
       "/api/auth/signup",
       "/api/auth/login",
+      "/api/admin/bootstrap",
     ]);
     if (token || persistentAuthRoutes.has(path)) {
       requirePersistentAuthConfiguration();
@@ -409,6 +468,72 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         );
       }
       return jsonResponse(readiness, readiness.ready ? 200 : 503);
+    }
+
+    if (method === "POST" && path === "/api/admin/bootstrap") {
+      if (!isHttpsRequest(request)) {
+        throw new AppError(400, "Initial administrator setup requires HTTPS.", "HTTPS_REQUIRED");
+      }
+
+      const expectedToken = process.env["ADMIN_BOOTSTRAP_TOKEN"]?.trim() ?? "";
+      const suppliedToken = request.headers.get("x-girlloop-bootstrap-token")?.trim() ?? "";
+      if (expectedToken.length < 32) {
+        throw new AppError(503, "Private administrator setup is not configured.", "ADMIN_BOOTSTRAP_NOT_CONFIGURED");
+      }
+      if (!constantTimeStringEquals(suppliedToken, expectedToken)) {
+        throw new AppError(403, "Administrator setup authorization failed.", "ADMIN_BOOTSTRAP_FORBIDDEN");
+      }
+
+      const body = await readJson<{ email?: string; password?: string; username?: string }>(request);
+      const email = normalizedEmail(body.email);
+      if (!isConfiguredSuperAdminEmail(email)) {
+        throw new AppError(403, "This email is not configured for initial Super Admin access.", "ADMIN_NOT_ALLOWLISTED");
+      }
+      if (
+        typeof body.password !== "string" ||
+        body.password.length < 12 ||
+        body.password.length > 128
+      ) {
+        throw new AppError(400, "Administrator password must be between 12 and 128 characters.", "INVALID_PASSWORD");
+      }
+      if (typeof body.username !== "string" || body.username.trim().length < 2 || body.username.trim().length > 24) {
+        throw new AppError(400, "Administrator name must be between 2 and 24 characters.", "INVALID_NAME");
+      }
+
+      const existingAccount = await findPersistentAppAccountByEmail(email);
+      if (existingAccount) {
+        throw new AppError(409, "An account already exists for the configured administrator email.", "EMAIL_TAKEN");
+      }
+
+      const result = serverStore.createInitialSuperAdmin({
+        email,
+        password: body.password,
+        username: body.username,
+      });
+      const snapshot = serverStore.getPersistentAccountSnapshot(result.user.id);
+      const expiresAt = serverStore.getSessionExpiry(result.token);
+      if (!snapshot?.passwordHash || expiresAt === null) {
+        serverStore.discardInitialSuperAdmin(result.user.id, result.token);
+        throw new AppError(503, "The administrator account could not be prepared for secure storage.", "ADMIN_BOOTSTRAP_FAILED");
+      }
+
+      try {
+        await persistInitialAdminBootstrap({
+          profileData: snapshot.profileData,
+          passwordHash: snapshot.passwordHash,
+          token: result.token,
+          expiresAt: new Date(expiresAt).toISOString(),
+        });
+      } catch (error) {
+        serverStore.discardInitialSuperAdmin(result.user.id, result.token);
+        throw error;
+      }
+
+      return jsonResponse(
+        { user: result.user, token: result.token, bootstrapComplete: true },
+        201,
+        { "set-cookie": buildSessionCookie(request, result.token, 7 * 24 * 3600) },
+      );
     }
 
     // ==================== LIVE PRESENCE STREAM & COUNT ====================
@@ -586,6 +711,18 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         email: body.email ?? "",
         password: body.password ?? "",
       });
+      if (
+        isProductionLaunchHeld() &&
+        result.user.role !== "admin" &&
+        result.user.role !== "super_admin"
+      ) {
+        serverStore.logout(result.token);
+        throw new AppError(
+          403,
+          "Only configured administrators can sign in while public registration is closed.",
+          "ADMIN_LOGIN_ONLY",
+        );
+      }
       await persistUserAndSession(result.user.id, result.token);
       persistenceUserIds.add(result.user.id);
       return jsonResponse({ user: result.user, token: result.token }, 200, {
@@ -687,6 +824,13 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     const currentUser = serverStore.requireUser(token);
     persistenceUserIds.add(currentUser.id);
     await assertAccountNotBanned(currentUser.email);
+    if (
+      path.startsWith("/api/admin/") &&
+      path !== "/api/admin/claim" &&
+      path !== "/api/admin/claim-super-admin"
+    ) {
+      serverStore.requireAdmin(currentUser);
+    }
 
     if (isPersistentAuthConfigured() && ["POST", "PUT", "PATCH", "DELETE"].includes(method)) {
       const policy =
