@@ -236,8 +236,12 @@ export async function persistInitialAdminBootstrap(input: {
   expiresAt: string;
 }): Promise<void> {
   const appUserId = typeof input.profileData["id"] === "string" ? input.profileData["id"] : "";
-  const email = typeof input.profileData["email"] === "string" ? normalizeEmail(input.profileData["email"]) : "";
-  const username = typeof input.profileData["username"] === "string" ? input.profileData["username"].trim() : "";
+  const email =
+    typeof input.profileData["email"] === "string"
+      ? normalizeEmail(input.profileData["email"])
+      : "";
+  const username =
+    typeof input.profileData["username"] === "string" ? input.profileData["username"].trim() : "";
   const expiry = Date.parse(input.expiresAt);
   const [salt, derived] = input.passwordHash.split(":");
 
@@ -258,7 +262,11 @@ export async function persistInitialAdminBootstrap(input: {
     input.profileData["ageGroup"] !== "teen" ||
     input.profileData["isGuest"] !== false
   ) {
-    throw new AppError(400, "The initial administrator bootstrap payload is invalid.", "INVALID_ADMIN_BOOTSTRAP");
+    throw new AppError(
+      400,
+      "The initial administrator bootstrap payload is invalid.",
+      "INVALID_ADMIN_BOOTSTRAP",
+    );
   }
 
   const { data, error } = await getSupabaseAdminClient().rpc("gl_admin_bootstrap_once", {
