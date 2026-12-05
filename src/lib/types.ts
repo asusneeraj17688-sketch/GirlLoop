@@ -814,7 +814,7 @@ export type CallingEnvStatus = {
   turnEnvConfigured: boolean;
   turnProviderName: string;
   adminPasscodeConfigured: boolean;
-  paymentGatewayMode: "test" | "live";
+  paymentGatewayMode: "disabled";
   paymentWebhookConfigured: boolean;
   adProviderConfigured: boolean;
 };
