@@ -709,6 +709,43 @@ class GirlLoopStore {
     };
   }
 
+  getPublicUserSummary(viewer: StoredUser, targetUserId: string): PublicUserSummary {
+    const target = this.users.get(targetUserId);
+    if (!target) {
+      throw new AppError(404, "User not found.", "USER_NOT_FOUND");
+    }
+    return this.toSummary(viewer, target);
+  }
+
+  notifyPersistentFriendshipChanged(firstUserId: string, secondUserId: string) {
+    this.emit(firstUserId, { type: "friend:update" });
+    this.emit(secondUserId, { type: "friend:update" });
+  }
+
+  publishPersistentDirectMessage(
+    sender: StoredUser,
+    recipient: StoredUser,
+    message: DirectMessage,
+  ) {
+    if (!this.messages.some((existing) => existing.id === message.id)) {
+      this.messages.push(message);
+    }
+
+    this.emit(sender.id, { type: "dm:new", message });
+    this.emit(recipient.id, { type: "dm:new", message });
+
+    const previewAllowed = Boolean(recipient.notificationPreferences?.showMessagePreview);
+    this.pushNotification(recipient.id, {
+      type: "direct_message",
+      title: `New message from ${sender.username}`,
+      body: previewAllowed
+        ? message.body.slice(0, 110) + (message.body.length > 110 ? "…" : "")
+        : "Open Messages to read your new direct message.",
+      targetUrl: `/messages?friend=${encodeURIComponent(sender.id)}`,
+      metadata: { senderId: sender.id, messageId: message.id },
+    });
+  }
+
   private emit(userId: string, event: RealtimeEvent) {
     const subs = this.listeners.get(userId);
     if (!subs) return;

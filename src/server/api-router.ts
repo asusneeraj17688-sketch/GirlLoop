@@ -38,6 +38,17 @@ import {
   persistPersistentAppSession,
   deletePersistentAppSession,
   listAdminWalletData,
+  resolvePersistentAppAccount,
+  getPersistentAppAccountsByIds,
+  listPersistentFriendshipsForUser,
+  listPersistentBlocksForUser,
+  listPersistentlyBannedAppAccountIds,
+  requestPersistentFriendship,
+  respondPersistentFriendship,
+  createPersistentUserBlock,
+  removePersistentUserBlock,
+  listPersistentDirectMessages,
+  sendPersistentDirectMessage,
   requestWalletCredit,
   reviewWalletCreditRequest,
   setPersistentAccountBan,
@@ -660,12 +671,89 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     }
 
     if (method === "GET" && path === "/api/friends") {
-      return jsonResponse(serverStore.listFriendsAndRequests(currentUser));
+      if (!isPersistentAuthConfigured()) {
+        return jsonResponse(serverStore.listFriendsAndRequests(currentUser));
+      }
+
+      const [friendships, blocks] = await Promise.all([
+        listPersistentFriendshipsForUser(currentUser.id),
+        listPersistentBlocksForUser(currentUser.id),
+      ]);
+      const blockedIds = new Set([
+        ...blocks.outgoing.map((block) => block.blocked_user_id),
+        ...blocks.incoming.map((block) => block.blocker_user_id),
+      ]);
+      const profileIds = new Set<string>();
+      for (const friendship of friendships) {
+        profileIds.add(
+          friendship.requester_user_id === currentUser.id
+            ? friendship.addressee_user_id
+            : friendship.requester_user_id,
+        );
+      }
+      for (const block of blocks.outgoing) profileIds.add(block.blocked_user_id);
+
+      const bannedIds = await listPersistentlyBannedAppAccountIds(Array.from(profileIds));
+      const accounts = await getPersistentAppAccountsByIds(Array.from(profileIds));
+      for (const account of accounts) {
+        serverStore.hydratePersistentAccount(account.profile_data, account.password_hash);
+      }
+
+      const friends = [];
+      const requests = [];
+      for (const friendship of friendships) {
+        const otherId =
+          friendship.requester_user_id === currentUser.id
+            ? friendship.addressee_user_id
+            : friendship.requester_user_id;
+        if (blockedIds.has(otherId) || bannedIds.has(otherId)) continue;
+        if (!serverStore.users.has(otherId)) continue;
+        const summary = serverStore.getPublicUserSummary(currentUser, otherId);
+        if (friendship.status === "accepted") {
+          friends.push(summary);
+        } else if (friendship.status === "pending") {
+          requests.push({
+            id: friendship.id,
+            direction: friendship.requester_user_id === currentUser.id ? "outgoing" : "incoming",
+            status: friendship.status,
+            user: summary,
+            createdAt: friendship.created_at,
+          });
+        }
+      }
+
+      const blocked = blocks.outgoing
+        .filter(
+          (block) =>
+            !bannedIds.has(block.blocked_user_id) && serverStore.users.has(block.blocked_user_id),
+        )
+        .map((block) => serverStore.getPublicUserSummary(currentUser, block.blocked_user_id));
+
+      return jsonResponse({ friends, requests, blocked });
     }
 
     if (method === "POST" && path === "/api/friends/request") {
       const body = await readJson<{ target?: string }>(request);
-      const item = serverStore.sendFriendRequest(currentUser, body.target ?? "");
+      if (!isPersistentAuthConfigured()) {
+        const item = serverStore.sendFriendRequest(currentUser, body.target ?? "");
+        return jsonResponse({ request: item }, 201);
+      }
+
+      const account = await resolvePersistentAppAccount(body.target ?? "");
+      if (!account) throw new AppError(404, "User not found.", "USER_NOT_FOUND");
+      serverStore.hydratePersistentAccount(account.profile_data, account.password_hash);
+      const friendship = await requestPersistentFriendship(currentUser.id, account.app_user_id);
+      serverStore.notifyPersistentFriendshipChanged(currentUser.id, account.app_user_id);
+      const item = {
+        id: friendship.id,
+        direction:
+          friendship.requester_user_id === currentUser.id
+            ? ("outgoing" as const)
+            : ("incoming" as const),
+        status: friendship.status,
+        user: serverStore.getPublicUserSummary(currentUser, account.app_user_id),
+        createdAt: friendship.created_at,
+      };
       return jsonResponse({ request: item }, 201);
     }
 
@@ -673,23 +761,51 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       const body = await readJson<{ friendshipId?: string; action?: "accept" | "decline" }>(
         request,
       );
-      serverStore.respondFriendRequest(
-        currentUser,
-        body.friendshipId ?? "",
-        body.action === "accept" ? "accept" : "decline",
-      );
+      const action = body.action === "accept" ? "accept" : "decline";
+      if (!isPersistentAuthConfigured()) {
+        serverStore.respondFriendRequest(currentUser, body.friendshipId ?? "", action);
+        return jsonResponse({ ok: true });
+      }
+
+      const friendship = await respondPersistentFriendship({
+        friendshipId: body.friendshipId ?? "",
+        actorUserId: currentUser.id,
+        action,
+      });
+      const otherId =
+        friendship.requester_user_id === currentUser.id
+          ? friendship.addressee_user_id
+          : friendship.requester_user_id;
+      serverStore.notifyPersistentFriendshipChanged(currentUser.id, otherId);
       return jsonResponse({ ok: true });
     }
 
     if (method === "POST" && path === "/api/friends/block") {
       const body = await readJson<{ userId?: string }>(request);
-      serverStore.blockUser(currentUser, body.userId ?? "");
+      if (!isPersistentAuthConfigured()) {
+        serverStore.blockUser(currentUser, body.userId ?? "");
+        return jsonResponse({ ok: true });
+      }
+
+      const account = await resolvePersistentAppAccount(body.userId ?? "");
+      if (!account) throw new AppError(404, "User not found.", "USER_NOT_FOUND");
+      serverStore.hydratePersistentAccount(account.profile_data, account.password_hash);
+      await createPersistentUserBlock(currentUser.id, account.app_user_id);
+      serverStore.blockUser(currentUser, account.app_user_id);
       return jsonResponse({ ok: true });
     }
 
     if (method === "POST" && path === "/api/friends/unblock") {
       const body = await readJson<{ userId?: string }>(request);
-      serverStore.unblockUser(currentUser, body.userId ?? "");
+      if (!isPersistentAuthConfigured()) {
+        serverStore.unblockUser(currentUser, body.userId ?? "");
+        return jsonResponse({ ok: true });
+      }
+
+      const account = await resolvePersistentAppAccount(body.userId ?? "");
+      if (!account) throw new AppError(404, "User not found.", "USER_NOT_FOUND");
+      await removePersistentUserBlock(currentUser.id, account.app_user_id);
+      serverStore.unblockUser(currentUser, account.app_user_id);
       return jsonResponse({ ok: true });
     }
 
@@ -698,12 +814,34 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     if (dmMatch && dmMatch[1]) {
       const friendId = decodeURIComponent(dmMatch[1]);
       if (method === "GET") {
-        return jsonResponse({ messages: serverStore.getDirectMessages(currentUser, friendId) });
+        const messages = isPersistentAuthConfigured()
+          ? await listPersistentDirectMessages(currentUser.id, friendId)
+          : serverStore.getDirectMessages(currentUser, friendId);
+        return jsonResponse({ messages });
       }
       if (method === "POST") {
         const body = await readJson<{ body?: string }>(request);
-        const msg = serverStore.sendDirectMessage(currentUser, friendId, body.body ?? "");
-        return jsonResponse({ message: msg }, 201);
+        if (!isPersistentAuthConfigured()) {
+          const msg = serverStore.sendDirectMessage(currentUser, friendId, body.body ?? "");
+          return jsonResponse({ message: msg }, 201);
+        }
+
+        const account = await resolvePersistentAppAccount(friendId);
+        if (!account) throw new AppError(404, "Friend not found.", "USER_NOT_FOUND");
+        let target = serverStore.users.get(account.app_user_id);
+        if (!target) {
+          serverStore.hydratePersistentAccount(account.profile_data, account.password_hash);
+          target = serverStore.users.get(account.app_user_id);
+        }
+        if (!target) throw new AppError(404, "Friend not found.", "USER_NOT_FOUND");
+
+        const message = await sendPersistentDirectMessage({
+          senderUserId: currentUser.id,
+          recipientUserId: target.id,
+          body: body.body ?? "",
+        });
+        serverStore.publishPersistentDirectMessage(currentUser, target, message);
+        return jsonResponse({ message }, 201);
       }
     }
 

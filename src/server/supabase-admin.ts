@@ -259,6 +259,9 @@ function throwDatabaseError(error: { code?: string; message?: string }, fallback
   if (error.code === "23505") {
     throw new AppError(409, error.message || "This request already exists.", "DUPLICATE_REQUEST");
   }
+  if (error.code === "42501") {
+    throw new AppError(403, error.message || "This action is not permitted.", "FORBIDDEN");
+  }
   if (error.code === "22023") {
     throw new AppError(400, error.message || "Please check the submitted values.", "INVALID_INPUT");
   }
@@ -568,5 +571,330 @@ export async function setPersistentAccountBan(input: {
     reason: string;
     banned_by_email: string | null;
     banned_at: string | null;
+  };
+}
+
+export type PersistentFriendshipRow = {
+  id: string;
+  requester_user_id: string;
+  addressee_user_id: string;
+  status: "pending" | "accepted" | "declined";
+  created_at: string;
+  updated_at: string;
+};
+
+export type PersistentUserBlockRow = {
+  blocker_user_id: string;
+  blocked_user_id: string;
+  created_at: string;
+};
+
+type PersistentDirectMessageRow = {
+  id: string;
+  sender_user_id: string;
+  recipient_user_id: string;
+  body: string;
+  created_at: string;
+};
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function assertValidAppUserId(value: string, label: string): void {
+  if (!UUID_PATTERN.test(value)) {
+    throw new AppError(400, `Invalid ${label} account identifier.`, "INVALID_ID");
+  }
+}
+
+export async function resolvePersistentAppAccount(
+  identifier: string,
+): Promise<PersistentAppAccountRow | null> {
+  const clean = identifier.trim();
+  if (!clean || clean.length > 80) return null;
+
+  if (UUID_PATTERN.test(clean)) {
+    const client = getSupabaseAdminClient();
+    const { data, error } = await client
+      .from("girlloop_app_accounts")
+      .select(
+        "app_user_id,email,username,password_hash,is_guest,profile_data,created_at,updated_at",
+      )
+      .eq("app_user_id", clean)
+      .maybeSingle();
+    if (error) throwDatabaseError(error, "The selected account could not be loaded.");
+    return (data as PersistentAppAccountRow | null) ?? null;
+  }
+
+  const safePattern = clean.replace(/[\\%_]/g, (character) => `\\${character}`);
+  const client = getSupabaseAdminClient();
+  const { data, error } = await client
+    .from("girlloop_app_accounts")
+    .select("app_user_id,email,username,password_hash,is_guest,profile_data,created_at,updated_at")
+    .ilike("username", safePattern)
+    .order("created_at", { ascending: true })
+    .limit(2);
+
+  if (error) throwDatabaseError(error, "The selected account could not be loaded.");
+  const matches = (data ?? []) as PersistentAppAccountRow[];
+  if (matches.length > 1) {
+    throw new AppError(
+      409,
+      "More than one account uses that username. Use the account's exact ID or ask support.",
+      "USERNAME_AMBIGUOUS",
+    );
+  }
+  return matches[0] ?? null;
+}
+
+export async function getPersistentAppAccountsByIds(
+  userIds: string[],
+): Promise<PersistentAppAccountRow[]> {
+  const ids = Array.from(new Set(userIds.filter((id) => UUID_PATTERN.test(id))));
+  if (ids.length === 0) return [];
+  const client = getSupabaseAdminClient();
+  const { data, error } = await client
+    .from("girlloop_app_accounts")
+    .select("app_user_id,email,username,password_hash,is_guest,profile_data,created_at,updated_at")
+    .in("app_user_id", ids);
+
+  if (error) throwDatabaseError(error, "Friend account profiles could not be loaded.");
+  return (data ?? []) as PersistentAppAccountRow[];
+}
+
+export async function listPersistentFriendshipsForUser(
+  userId: string,
+): Promise<PersistentFriendshipRow[]> {
+  const client = getSupabaseAdminClient();
+  const [outgoing, incoming] = await Promise.all([
+    client
+      .from("girlloop_friendships")
+      .select("id,requester_user_id,addressee_user_id,status,created_at,updated_at")
+      .eq("requester_user_id", userId),
+    client
+      .from("girlloop_friendships")
+      .select("id,requester_user_id,addressee_user_id,status,created_at,updated_at")
+      .eq("addressee_user_id", userId),
+  ]);
+
+  if (outgoing.error) throwDatabaseError(outgoing.error, "Friend connections could not be loaded.");
+  if (incoming.error) throwDatabaseError(incoming.error, "Friend requests could not be loaded.");
+
+  const rows = [...(outgoing.data ?? []), ...(incoming.data ?? [])] as PersistentFriendshipRow[];
+  const unique = new Map(rows.map((row) => [row.id, row]));
+  return Array.from(unique.values()).sort(
+    (left, right) => Date.parse(right.created_at) - Date.parse(left.created_at),
+  );
+}
+
+export async function listPersistentBlocksForUser(userId: string): Promise<{
+  outgoing: PersistentUserBlockRow[];
+  incoming: PersistentUserBlockRow[];
+}> {
+  const client = getSupabaseAdminClient();
+  const [outgoing, incoming] = await Promise.all([
+    client
+      .from("girlloop_user_blocks")
+      .select("blocker_user_id,blocked_user_id,created_at")
+      .eq("blocker_user_id", userId),
+    client
+      .from("girlloop_user_blocks")
+      .select("blocker_user_id,blocked_user_id,created_at")
+      .eq("blocked_user_id", userId),
+  ]);
+
+  if (outgoing.error)
+    throwDatabaseError(outgoing.error, "Your blocked accounts could not be loaded.");
+  if (incoming.error) throwDatabaseError(incoming.error, "Block status could not be loaded.");
+
+  return {
+    outgoing: (outgoing.data ?? []) as PersistentUserBlockRow[],
+    incoming: (incoming.data ?? []) as PersistentUserBlockRow[],
+  };
+}
+
+export async function requestPersistentFriendship(
+  requesterUserId: string,
+  addresseeUserId: string,
+): Promise<PersistentFriendshipRow> {
+  assertValidAppUserId(requesterUserId, "requester");
+  assertValidAppUserId(addresseeUserId, "recipient");
+  if (requesterUserId === addresseeUserId) {
+    throw new AppError(400, "You cannot add yourself.", "INVALID_TARGET");
+  }
+  const client = getSupabaseAdminClient();
+  const { data, error } = await client.rpc("gl_friend_request", {
+    p_requester_user_id: requesterUserId,
+    p_addressee_user_id: addresseeUserId,
+  });
+  if (error) throwDatabaseError(error, "The friend request could not be saved.");
+  return data as PersistentFriendshipRow;
+}
+
+export async function respondPersistentFriendship(input: {
+  friendshipId: string;
+  actorUserId: string;
+  action: "accept" | "decline";
+}): Promise<PersistentFriendshipRow> {
+  assertValidAppUserId(input.actorUserId, "actor");
+  if (!UUID_PATTERN.test(input.friendshipId)) {
+    throw new AppError(400, "Invalid friendship identifier.", "INVALID_ID");
+  }
+  const client = getSupabaseAdminClient();
+  const { data, error } = await client.rpc("gl_friend_respond", {
+    p_friendship_id: input.friendshipId,
+    p_actor_user_id: input.actorUserId,
+    p_action: input.action,
+  });
+  if (error) throwDatabaseError(error, "The friend request response could not be saved.");
+  return data as PersistentFriendshipRow;
+}
+
+export async function createPersistentUserBlock(
+  blockerUserId: string,
+  blockedUserId: string,
+): Promise<void> {
+  assertValidAppUserId(blockerUserId, "blocker");
+  assertValidAppUserId(blockedUserId, "block target");
+  if (blockerUserId === blockedUserId) {
+    throw new AppError(400, "You cannot block yourself.", "INVALID_TARGET");
+  }
+  const client = getSupabaseAdminClient();
+  const { error } = await client.rpc("gl_user_block", {
+    p_blocker_user_id: blockerUserId,
+    p_blocked_user_id: blockedUserId,
+  });
+  if (error) throwDatabaseError(error, "This account could not be blocked.");
+}
+
+export async function removePersistentUserBlock(
+  blockerUserId: string,
+  blockedUserId: string,
+): Promise<void> {
+  assertValidAppUserId(blockerUserId, "blocker");
+  assertValidAppUserId(blockedUserId, "block target");
+  const client = getSupabaseAdminClient();
+  const { error } = await client.rpc("gl_user_unblock", {
+    p_blocker_user_id: blockerUserId,
+    p_blocked_user_id: blockedUserId,
+  });
+  if (error) throwDatabaseError(error, "The account could not be unblocked.");
+}
+
+async function assertPersistentAcceptedFriendship(
+  firstUserId: string,
+  secondUserId: string,
+): Promise<void> {
+  const client = getSupabaseAdminClient();
+  const low = firstUserId < secondUserId ? firstUserId : secondUserId;
+  const high = firstUserId < secondUserId ? secondUserId : firstUserId;
+  const [friendship, firstBlock, secondBlock] = await Promise.all([
+    client
+      .from("girlloop_friendships")
+      .select("id")
+      .eq("user_low_id", low)
+      .eq("user_high_id", high)
+      .eq("status", "accepted")
+      .maybeSingle(),
+    client
+      .from("girlloop_user_blocks")
+      .select("blocker_user_id")
+      .eq("blocker_user_id", firstUserId)
+      .eq("blocked_user_id", secondUserId)
+      .maybeSingle(),
+    client
+      .from("girlloop_user_blocks")
+      .select("blocker_user_id")
+      .eq("blocker_user_id", secondUserId)
+      .eq("blocked_user_id", firstUserId)
+      .maybeSingle(),
+  ]);
+
+  if (friendship.error) throwDatabaseError(friendship.error, "Friendship could not be verified.");
+  if (firstBlock.error || secondBlock.error) {
+    throwDatabaseError(
+      firstBlock.error ?? secondBlock.error,
+      "Block status could not be verified.",
+    );
+  }
+  if (!friendship.data) {
+    throw new AppError(403, "Only accepted friends can message each other.", "FRIENDS_ONLY");
+  }
+  if (firstBlock.data || secondBlock.data) {
+    throw new AppError(403, "Messaging is unavailable with this user.", "USER_BLOCKED");
+  }
+  const bannedIds = await listPersistentlyBannedAppAccountIds([firstUserId, secondUserId]);
+  if (bannedIds.size > 0) {
+    throw new AppError(403, "Messaging is unavailable with this account.", "ACCOUNT_BANNED");
+  }
+}
+
+export async function listPersistentlyBannedAppAccountIds(userIds: string[]): Promise<Set<string>> {
+  const ids = Array.from(new Set(userIds.filter((id) => UUID_PATTERN.test(id))));
+  if (ids.length === 0) return new Set();
+  const client = getSupabaseAdminClient();
+  const { data, error } = await client
+    .from("girlloop_account_moderation")
+    .select("app_user_id")
+    .eq("is_banned", true)
+    .in("app_user_id", ids);
+
+  if (error) throwDatabaseError(error, "Account moderation status could not be checked.");
+  return new Set((data ?? []).map((row) => String(row.app_user_id)));
+}
+
+export async function listPersistentDirectMessages(
+  viewerUserId: string,
+  friendUserId: string,
+): Promise<DirectMessage[]> {
+  assertValidAppUserId(viewerUserId, "viewer");
+  assertValidAppUserId(friendUserId, "message recipient");
+  if (viewerUserId === friendUserId) {
+    throw new AppError(400, "You cannot open a chat with yourself.", "INVALID_TARGET");
+  }
+  await assertPersistentAcceptedFriendship(viewerUserId, friendUserId);
+  const client = getSupabaseAdminClient();
+  const { data, error } = await client
+    .from("girlloop_direct_messages")
+    .select("id,sender_user_id,recipient_user_id,body,created_at")
+    .or(
+      `and(sender_user_id.eq.${viewerUserId},recipient_user_id.eq.${friendUserId}),and(sender_user_id.eq.${friendUserId},recipient_user_id.eq.${viewerUserId})`,
+    )
+    .order("created_at", { ascending: false })
+    .limit(200);
+
+  if (error) throwDatabaseError(error, "Direct messages could not be loaded.");
+  return ((data ?? []) as PersistentDirectMessageRow[]).reverse().map((row) => ({
+    id: row.id,
+    senderId: row.sender_user_id,
+    recipientId: row.recipient_user_id,
+    body: row.body,
+    createdAt: row.created_at,
+  }));
+}
+
+export async function sendPersistentDirectMessage(input: {
+  senderUserId: string;
+  recipientUserId: string;
+  body: string;
+}): Promise<DirectMessage> {
+  assertValidAppUserId(input.senderUserId, "sender");
+  assertValidAppUserId(input.recipientUserId, "recipient");
+  if (input.senderUserId === input.recipientUserId) {
+    throw new AppError(400, "You cannot message yourself.", "INVALID_TARGET");
+  }
+  const client = getSupabaseAdminClient();
+  const { data, error } = await client.rpc("gl_direct_message_send", {
+    p_sender_user_id: input.senderUserId,
+    p_recipient_user_id: input.recipientUserId,
+    p_body: input.body,
+  });
+
+  if (error) throwDatabaseError(error, "The direct message could not be sent.");
+  const row = data as PersistentDirectMessageRow;
+  return {
+    id: row.id,
+    senderId: row.sender_user_id,
+    recipientId: row.recipient_user_id,
+    body: row.body,
+    createdAt: row.created_at,
   };
 }

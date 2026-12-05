@@ -2,9 +2,9 @@ name: GirlLoop CI
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, persistent-account-sessions]
   push:
-    branches: [main, safe-production-hardening, admin-approved-wallet-and-bans, persistent-account-sessions]
+    branches: [main, safe-production-hardening, admin-approved-wallet-and-bans, persistent-account-sessions, durable-friends-direct-messages]
 
 permissions:
   contents: write
@@ -30,13 +30,13 @@ jobs:
 
       # Keep the feature branch formatted without modifying main or pull-request refs.
       - name: Format and commit touched files
-        if: github.event_name == 'push' && (github.ref == 'refs/heads/admin-approved-wallet-and-bans' || github.ref == 'refs/heads/persistent-account-sessions')
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/admin-approved-wallet-and-bans' || github.ref == 'refs/heads/persistent-account-sessions' || github.ref == 'refs/heads/durable-friends-direct-messages')
         run: |
-          bunx prettier --write src/routes/admin.tsx src/routes/wallet.tsx src/server/api-router.ts src/server/ice-config.ts src/server/supabase-admin.ts src/server/store.ts src/test/setup.ts src/test/production-safety-gates.test.ts src/test/admin-wallet-and-bans.test.ts src/test/persistent-account-sessions.test.ts
+          bunx prettier --write src/routes/admin.tsx src/routes/wallet.tsx src/server/api-router.ts src/server/ice-config.ts src/server/supabase-admin.ts src/server/store.ts src/test/setup.ts src/test/production-safety-gates.test.ts src/test/admin-wallet-and-bans.test.ts src/test/persistent-account-sessions.test.ts src/test/durable-friends-direct-messages.test.ts
           if ! git diff --quiet; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add src/routes/admin.tsx src/routes/wallet.tsx src/server/api-router.ts src/server/ice-config.ts src/server/supabase-admin.ts src/server/store.ts src/test/setup.ts src/test/production-safety-gates.test.ts src/test/admin-wallet-and-bans.test.ts src/test/persistent-account-sessions.test.ts
+            git add src/routes/admin.tsx src/routes/wallet.tsx src/server/api-router.ts src/server/ice-config.ts src/server/supabase-admin.ts src/server/store.ts src/test/setup.ts src/test/production-safety-gates.test.ts src/test/admin-wallet-and-bans.test.ts src/test/persistent-account-sessions.test.ts src/test/durable-friends-direct-messages.test.ts
             git commit -m "chore: format admin wallet changes"
             git push
           fi
