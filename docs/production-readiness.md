@@ -21,8 +21,8 @@ Changes in this branch:
 **Do not call the current deployment production-ready yet.** The repository still has important work remaining:
 
 1. `src/server/store.ts` still holds user accounts, sessions, messages, groups, referrals, notifications, presence, and several moderation/premium records in JavaScript Maps/arrays. That state is not durable or shared between multiple server instances. Wallet balances, credit requests, ledger entries, audit events, and registered-account bans are now stored in Supabase.
-2. The connected Supabase project currently has only the five base public tables (`profiles`, `rooms`, `messages`, `reports`, `blocks`). The repository contains additional schema files for wallets, groups, premium, referrals, ads, notifications, and admin settings, but the deployed project does not yet have those tables.
-3. The deployed database's migration history does not match the migration files checked into this repository. Reconcile this with the Lovable-managed database workflow before applying the missing schema. Do not blindly replay the repository migrations against the live database.
+2. The connected Supabase project now has the five original app tables (`profiles`, `rooms`, `messages`, `reports`, `blocks`) plus five persistent wallet/moderation tables. The additional repository migrations for calling, premium membership, groups, referrals, advertising, announcements, and other admin settings are not all deployed. Reconcile those remaining schemas with the Lovable-managed database workflow before applying them; do not blindly replay every repository migration against the live database.
+3. The live database records six applied migrations, including message-visibility hardening and the wallet/ban tables. Keep the live migration history and Git migration files synchronized in the next database work.
 4. The current login flow requires an email address. Username-only login and the proposed password-recovery flow are not implemented. Prefer single-use recovery codes or verified recovery channels over guessable security-question answers.
 5. The age gate currently relies on self-declared age. It is not proof of age. Do not re-enable stranger discovery/video on this age model.
 6. Online payments are removed. Users can only request a balance credit; an administrator must approve it before any balance is added. No payment gateway, UPI transfer, QR checkout, or bank checkout is accepted.
@@ -33,18 +33,18 @@ Changes in this branch:
 
 ## Environment variables
 
-Keep all privileged values server-side. Never expose `SUPABASE_SERVICE_ROLE_KEY`, payment secrets, TURN credentials, or webhook secrets through a `VITE_*` variable.
+Keep all privileged values server-side. Never expose `SUPABASE_SERVICE_ROLE_KEY` or TURN credentials through a `VITE_*` variable. Online payment gateway credentials are not used by this wallet workflow.
 
 `.env.example` is a variable-name template only. Populate production secrets in the hosting provider's secret manager; do not commit secret values.
 
 ## Verification required before launch
 
-- CI passes on the exact commit intended for release.
+- CI passes on the exact commit intended for release. The current branch's lint, production build, and unit-test workflow passed on the latest checked commit.
 - Database schema and app code are in sync.
 - RLS and grants are tested with anon, regular-user, and staff accounts.
 - Restart and multi-instance tests prove user data, wallet balances, credit requests, bans, and sessions persist.
 - Confirm the Render web service points to `asusneeraj17688-sketch/GirlLoop` and the intended release branch. Do not deploy the `chance-meetup-circle` service until its repository link is corrected.
-- Payment webhook replay, duplicate requests, failed settlements, refunds, and concurrent wallet debits are tested.
+- Wallet requests, admin approval/rejection, manual credit/debit, duplicate adjustment retries, concurrent wallet debits, and audit history are tested against a staging database before launch.
 - Real-device tests cover sign-up, logout, account recovery, reports, blocks, mobile navigation, and calling with accepted friends.
 - Privacy policy, terms, community rules, age handling, data deletion, and retention are reviewed for the countries where the service will operate.
 
@@ -62,3 +62,8 @@ Keep all privileged values server-side. Never expose `SUPABASE_SERVICE_ROLE_KEY`
 ## Current deployment blocker
 
 The Render web service inspected during this work is chance-meetup-circle, and it points to a different repository (asusneeraj17688-sketch/chance-meetup-circle) on main. It is not connected to this GirlLoop repository. It also does not currently list SUPABASE_SERVICE_ROLE_KEY. Do not deploy these commits to that service. Create or correct a Render service linked to asusneeraj17688-sketch/GirlLoop, then configure SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY as server-side secrets before testing the wallet or ban endpoints.
+
+
+## Payment display shutdown
+
+The legacy payment summary is disabled in both public and administrator settings responses. UPI identifiers, QR images, bank information, transfer instructions, and top-up presets are blanked before returning settings to clients. The old admin payment-setting mutation endpoints return HTTP 410. Wallet funding is exclusively an administrator-reviewed credit request; no user payment or gateway transaction is accepted.
