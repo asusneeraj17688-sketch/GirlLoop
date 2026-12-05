@@ -148,6 +148,8 @@ Required server-side environment variables:
 - `ADMIN_EMAILS`
 - `SUPER_ADMIN_EMAILS`
 
+Set both admin allowlists privately in Render before enabling any account onboarding. Do not commit admin email values. The API now rejects admin bootstrap for an unlisted account when neither an allowlist nor the optional server-side `ADMIN_PASSCODE` is configured; an empty database must never make the first arbitrary registrant an administrator.
+
 Only add other provider secrets (for example, TURN credentials) once those features are configured and tested. Never expose the Supabase service-role key or TURN credentials in a `VITE_*` variable, browser bundle, screenshot, chat message or source-control file. Enter secrets directly in the Render Dashboard's secret/environment settings; do not paste them into chat.
 
 The release-gates branch adds a production start script and a database-backed readiness endpoint. `GET /api/health` is a liveness check; `GET /api/ready` returns 200 only when persistent auth is configured and the core account/session tables respond. Configure Render's health check to `/api/ready` after secrets are set. This readiness probe is not a substitute for the full launch checklist.
