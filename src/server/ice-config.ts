@@ -86,7 +86,7 @@ export function getSafeCallingEnvStatus(): CallingEnvStatus {
     process.env["TURN_STATIC_SECRET"]?.trim() ||
     (process.env["TURN_USERNAME"]?.trim() && process.env["TURN_CREDENTIAL"]?.trim()),
   );
-  const paymentGatewayMode: "disabled" = "disabled";
+  const paymentGatewayMode = "disabled" as const;
 
   return {
     supabaseConfigured,
