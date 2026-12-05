@@ -283,6 +283,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const loadMoreNotifications = useCallback(async () => {
     const cursor = notificationCursorRef.current;
     if (!cursor || loadingMoreNotifications) return;
+    loadedOlderNotificationsRef.current = true;
     setLoadingMoreNotifications(true);
     try {
       const query = new URLSearchParams({ cursor, limit: "50" });
@@ -366,8 +367,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return;
     }
     setNotifications([]);
-    void refreshNotifications();
-  }, [user?.id, refreshNotifications]);
+  }, [user?.id]);
 
   // Durable polling closes the cross-instance gap left by the process-local SSE relay.
   // Poll only while the tab is visible; reconnect immediately on focus/visibility/online.
