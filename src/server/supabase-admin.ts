@@ -1172,7 +1172,8 @@ export async function getPersistentGroupDetail(
   const pendingRequests: GroupMemberSummary[] = [];
 
   for (const member of memberships) {
-    if (member.status !== "active" && !((isOwner || isAdmin) && member.status === "pending")) continue;
+    if (member.status !== "active" && !((isOwner || isAdmin) && member.status === "pending"))
+      continue;
     const account = accountById.get(member.user_id);
     if (!account) continue;
     const summary: GroupMemberSummary = {
