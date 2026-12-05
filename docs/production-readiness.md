@@ -90,6 +90,7 @@ HTTP 429 responses include Retry-After. The IP identity uses the final address i
 - The API derives the account identity from the authenticated server-side session; clients cannot supply another account ID.
 - The server deletes all durable session rows for that account through the service-role client and clears same-process in-memory sessions. Other app instances reject the deleted durable sessions on their next authenticated request.
 - Guest accounts cannot call the endpoint. The operation is protected by the authenticated mutation rate limit and the existing cookie CSRF check.
+- The session-revocation endpoint remains on the safe allowlist during the public production launch hold, so users can revoke access even while signup and social APIs are closed.
 - This stage requires no database migration. CI verifies the authenticated and unauthenticated API paths; multi-instance behavior still requires staging verification.
 
 ## Verified infrastructure snapshot — 5 December 2026
