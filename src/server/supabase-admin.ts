@@ -795,6 +795,26 @@ async function assertPersistentAcceptedFriendship(
   if (firstBlock.data || secondBlock.data) {
     throw new AppError(403, "Messaging is unavailable with this user.", "USER_BLOCKED");
   }
+  const bannedIds = await listPersistentlyBannedAppAccountIds([firstUserId, secondUserId]);
+  if (bannedIds.size > 0) {
+    throw new AppError(403, "Messaging is unavailable with this account.", "ACCOUNT_BANNED");
+  }
+}
+
+export async function listPersistentlyBannedAppAccountIds(
+  userIds: string[],
+): Promise<Set<string>> {
+  const ids = Array.from(new Set(userIds.filter((id) => UUID_PATTERN.test(id))));
+  if (ids.length === 0) return new Set();
+  const client = getSupabaseAdminClient();
+  const { data, error } = await client
+    .from("girlloop_account_moderation")
+    .select("app_user_id")
+    .eq("is_banned", true)
+    .in("app_user_id", ids);
+
+  if (error) throwDatabaseError(error, "Account moderation status could not be checked.");
+  return new Set((data ?? []).map((row) => String(row.app_user_id)));
 }
 
 export async function listPersistentDirectMessages(
