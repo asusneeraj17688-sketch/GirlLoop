@@ -1180,36 +1180,36 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         body.isBanned !== undefined ||
         body.accountStatus === "banned" ||
         (body.accountStatus === "active" && targetBefore.accountStatus === "banned");
+      if (
+        targetBefore.isGuest &&
+        (body.accountStatus === "banned" || body.isBanned === true)
+      ) {
+        throw new AppError(
+          400,
+          "Permanent bans require a registered account. Use a temporary restriction for guests.",
+          "REGISTERED_ACCOUNT_REQUIRED",
+        );
+      }
       const previousStatus = targetBefore.accountStatus;
       const previousReason = targetBefore.moderationReason;
       const user = serverStore.updateUserRestriction(currentUser, targetId, body);
 
-      if (shouldPersistBan) {
-        if (targetBefore.isGuest) {
-          if (body.accountStatus === "banned" || body.isBanned === true) {
-            throw new AppError(
-              400,
-              "Permanent bans require a registered account. Use a temporary restriction for guests.",
-              "REGISTERED_ACCOUNT_REQUIRED",
-            );
-          }
-        } else {
-          try {
-            await setPersistentAccountBan({
-              email: targetBefore.email,
-              userId: targetBefore.id,
-              username: targetBefore.username,
-              isBanned: user.accountStatus === "banned" || user.isBanned,
-              reason: body.moderationReason ?? previousReason ?? "",
-              adminEmail: currentUser.email,
-            });
-          } catch (error) {
-            serverStore.updateUserRestriction(currentUser, targetId, {
-              accountStatus: previousStatus,
-              moderationReason: previousReason,
-            });
-            throw error;
-          }
+      if (shouldPersistBan && !targetBefore.isGuest) {
+        try {
+          await setPersistentAccountBan({
+            email: targetBefore.email,
+            userId: targetBefore.id,
+            username: targetBefore.username,
+            isBanned: user.accountStatus === "banned" || user.isBanned,
+            reason: body.moderationReason ?? previousReason ?? "",
+            adminEmail: currentUser.email,
+          });
+        } catch (error) {
+          serverStore.updateUserRestriction(currentUser, targetId, {
+            accountStatus: previousStatus,
+            moderationReason: previousReason,
+          });
+          throw error;
         }
       }
       return jsonResponse({ user });
@@ -1234,6 +1234,19 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
           : {}),
         ...(body.banUser !== undefined ? { banUser: body.banUser } : {}),
       });
+      if (body.banUser) {
+        const reportedUser = serverStore.users.get(report.reportedUserId);
+        if (reportedUser && !reportedUser.isGuest) {
+          await setPersistentAccountBan({
+            email: reportedUser.email,
+            userId: reportedUser.id,
+            username: reportedUser.username,
+            isBanned: true,
+            reason: body.adminNotes?.trim() || report.reason || "Account banned after a safety report.",
+            adminEmail: currentUser.email,
+          });
+        }
+      }
       return jsonResponse({ report });
     }
 
