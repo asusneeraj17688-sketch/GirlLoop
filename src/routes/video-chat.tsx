@@ -11,7 +11,9 @@ function PrivateCallsInfo() {
   return (
     <AppShell title="Private calls">
       <section className="mx-auto max-w-2xl rounded-2xl border border-border bg-card p-6 sm:p-8">
-        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-primary">Friends first</p>
+        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-primary">
+          Friends first
+        </p>
         <h1 className="mt-2 font-display text-2xl font-bold">No random video connections</h1>
         <p className="mt-3 text-sm leading-6 text-muted-foreground">
           Random stranger video is unavailable on GirlLoop. Where calling is enabled, use private
