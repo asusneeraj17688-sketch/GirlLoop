@@ -40,15 +40,18 @@ The legacy profile/room rows have **not** been migrated into the new custom app-
 
 Supabase's current security scan still reports **Leaked Password Protection Disabled**. The scan also reports informational RLS-without-policy findings on private tables and unindexed foreign keys. Private service-only tables intentionally have no browser-role access; review each advisory rather than adding broad user policies. Add indexes through the Lovable-managed schema workflow after checking the live migration history.
 
-## Stage 7: durable notifications (schema milestone in review)
+## Stage 7: durable notifications (backend integration in review)
 
-The branch `stage-7-durable-notifications-schema` adds a proposed migration for:
-- `girlloop_notifications`: persistent user notification history, read state, bounded content and same-account ownership.
-- `girlloop_notification_outbox`: deduplicated delivery jobs with retry state, availability time, lease timestamp and delivery state.
-- Recipient/history and ready-queue indexes.
-- Row-level security enabled with all browser-role privileges revoked; only the server-side `service_role` receives table access.
+The branch `stage-7-durable-notifications-schema` now includes:
+- `girlloop_notifications`: persistent user notification history, read state, bounded content and recipient ownership.
+- `girlloop_notification_outbox`: deduplicated delivery events with retry state, availability time, lease timestamp and delivery state.
+- An atomic, retry-idempotent SQL RPC that creates a notification and its outbox event in one database transaction.
+- Server-side list/read APIs for persistent accounts, with recipient-scoped updates.
+- Persistent direct-message notification creation, respecting the recipient's direct-message notification preference and preview setting.
+- RLS enabled and browser-role privileges revoked; only the trusted server-side `service_role` receives access.
+- CI branch filters updated so this development branch can run the repository validation workflow.
 
-**This is a schema milestone, not completed notification delivery.** The API still needs server-side functions to create/list/read notifications, atomic outbox claiming and retry handling, an event publisher, and reconnect/replay tests across separate instances. Do not apply the migration to production until those code paths and tests are reviewed together.
+**Still incomplete:** no outbox worker/claim-and-retry loop, no cross-instance realtime publisher or replay cursor, and no durable fan-out for announcements or all other notification categories. Notification creation is best-effort after a direct message is saved, so a notification persistence failure does not undo or duplicate the message. The proposed migrations have not been applied to the live Supabase project. GitHub Actions has not yet reported a run for this branch; do not treat the work as validated or launch-ready.
 ## Application limitations still to resolve
 
 1. **Age assurance and teen safeguarding.** Age is self-declared. Define an appropriate age-assurance and parental-consent path, report escalation process, community moderation coverage, age-appropriate defaults, privacy/data-minimization policy and applicable legal review before a teen-facing launch.
