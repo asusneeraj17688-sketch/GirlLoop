@@ -1,0 +1,265 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { handleApiRequest } from "@/server/api-router";
+import * as secureAdmin from "@/server/supabase-admin";
+import { AppError, serverStore } from "@/server/store";
+
+function createAccount(label: string, age = 24) {
+  const suffix = crypto.randomUUID().replace(/-/g, "").slice(0, 10);
+  return serverStore.signup({
+    email: `${label}_${suffix}@example.com`,
+    password: "LongTestPassword123!",
+    username: `${label}${suffix}`,
+    gender: "female",
+    age,
+  });
+}
+
+function savedAccount(userId: string) {
+  const snapshot = serverStore.getPersistentAccountSnapshot(userId);
+  if (!snapshot) throw new Error("Account snapshot missing");
+  const profile = snapshot.profileData;
+  return {
+    app_user_id: userId,
+    email: typeof profile["email"] === "string" ? profile["email"] : null,
+    username: String(profile["username"]),
+    password_hash: snapshot.passwordHash,
+    is_guest: Boolean(profile["isGuest"]),
+    profile_data: profile,
+    created_at: String(profile["createdAt"]),
+    updated_at: new Date().toISOString(),
+  };
+}
+
+function enableStoredSession(account: ReturnType<typeof createAccount>) {
+  const expiresAt = serverStore.getSessionExpiry(account.token);
+  if (!expiresAt) throw new Error("Session expiry missing");
+  vi.mocked(secureAdmin.findPersistentAppSession).mockResolvedValue({
+    app_user_id: account.user.id,
+    expires_at: new Date(expiresAt).toISOString(),
+    account: savedAccount(account.user.id),
+  });
+}
+
+async function apiJson<T = Record<string, unknown>>(
+  path: string,
+  options: { method?: string; token?: string; body?: unknown } = {},
+): Promise<{ status: number; data: T }> {
+  const headers = new Headers();
+  if (options.token) headers.set("authorization", `Bearer ${options.token}`);
+  if (options.body !== undefined) headers.set("content-type", "application/json");
+  const response = await handleApiRequest(
+    new Request(`https://girlloop.example${path}`, {
+      method: options.method ?? "GET",
+      headers,
+      ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
+    }),
+  );
+  if (!response) throw new Error(`No API response for ${path}`);
+  return { status: response.status, data: (await response.json()) as T };
+}
+
+describe("durable friend, block and direct-message routes", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(secureAdmin.isPersistentAuthConfigured).mockReturnValue(true);
+    vi.mocked(secureAdmin.requirePersistentAuthConfiguration).mockImplementation(() => {});
+    vi.mocked(secureAdmin.assertAccountNotBanned).mockResolvedValue(undefined);
+    vi.mocked(secureAdmin.findPersistentAppSession).mockResolvedValue(null);
+    vi.mocked(secureAdmin.persistPersistentAppAccount).mockResolvedValue(undefined);
+    vi.mocked(secureAdmin.resolvePersistentAppAccount).mockResolvedValue(null);
+    vi.mocked(secureAdmin.getPersistentAppAccountsByIds).mockResolvedValue([]);
+    vi.mocked(secureAdmin.listPersistentFriendshipsForUser).mockResolvedValue([]);
+    vi.mocked(secureAdmin.listPersistentBlocksForUser).mockResolvedValue({ outgoing: [], incoming: [] });
+    vi.mocked(secureAdmin.listPersistentlyBannedAppAccountIds).mockResolvedValue(new Set());
+    vi.mocked(secureAdmin.requestPersistentFriendship).mockResolvedValue({
+      id: "saved-friend-request",
+      requester_user_id: "00000000-0000-4000-8000-000000000001",
+      addressee_user_id: "00000000-0000-4000-8000-000000000002",
+      status: "pending",
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    });
+    vi.mocked(secureAdmin.respondPersistentFriendship).mockResolvedValue({
+      id: "saved-friend-request",
+      requester_user_id: "00000000-0000-4000-8000-000000000001",
+      addressee_user_id: "00000000-0000-4000-8000-000000000002",
+      status: "accepted",
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    });
+    vi.mocked(secureAdmin.createPersistentUserBlock).mockResolvedValue(undefined);
+    vi.mocked(secureAdmin.removePersistentUserBlock).mockResolvedValue(undefined);
+    vi.mocked(secureAdmin.listPersistentDirectMessages).mockResolvedValue([]);
+    vi.mocked(secureAdmin.sendPersistentDirectMessage).mockResolvedValue({
+      id: "persisted-message",
+      senderId: "00000000-0000-4000-8000-000000000001",
+      recipientId: "00000000-0000-4000-8000-000000000002",
+      body: "Hello",
+      createdAt: new Date().toISOString(),
+    });
+  });
+
+  afterEach(() => {
+    vi.mocked(secureAdmin.isPersistentAuthConfigured).mockReturnValue(false);
+  });
+
+  it("builds friends and pending requests from saved relationships", async () => {
+    const viewer = createAccount("Viewer");
+    const friend = createAccount("Friend");
+    const requester = createAccount("Requester");
+    enableStoredSession(viewer);
+    const createdAt = new Date().toISOString();
+    vi.mocked(secureAdmin.listPersistentFriendshipsForUser).mockResolvedValue([
+      { id: "friend-1", requester_user_id: viewer.user.id, addressee_user_id: friend.user.id, status: "accepted", created_at: createdAt, updated_at: createdAt },
+      { id: "friend-2", requester_user_id: requester.user.id, addressee_user_id: viewer.user.id, status: "pending", created_at: createdAt, updated_at: createdAt },
+    ]);
+    vi.mocked(secureAdmin.getPersistentAppAccountsByIds).mockResolvedValue([
+      savedAccount(friend.user.id),
+      savedAccount(requester.user.id),
+    ]);
+
+    const response = await apiJson<{ friends: Array<{ id: string }>; requests: Array<{ id: string; direction: string }> }>(
+      "/api/friends",
+      { token: viewer.token },
+    );
+
+    expect(response.status).toBe(200);
+    expect(response.data.friends.map((user) => user.id)).toContain(friend.user.id);
+    expect(response.data.requests).toEqual([
+      expect.objectContaining({ id: "friend-2", direction: "incoming" }),
+    ]);
+  });
+
+  it("hides a friend with a persistent account ban", async () => {
+    const viewer = createAccount("ViewerBan");
+    const bannedFriend = createAccount("BannedFriend");
+    enableStoredSession(viewer);
+    const createdAt = new Date().toISOString();
+    vi.mocked(secureAdmin.listPersistentFriendshipsForUser).mockResolvedValue([
+      { id: "friend-banned", requester_user_id: viewer.user.id, addressee_user_id: bannedFriend.user.id, status: "accepted", created_at: createdAt, updated_at: createdAt },
+    ]);
+    vi.mocked(secureAdmin.getPersistentAppAccountsByIds).mockResolvedValue([
+      savedAccount(bannedFriend.user.id),
+    ]);
+    vi.mocked(secureAdmin.listPersistentlyBannedAppAccountIds).mockResolvedValue(
+      new Set([bannedFriend.user.id]),
+    );
+
+    const response = await apiJson<{ friends: Array<{ id: string }> }>("/api/friends", {
+      token: viewer.token,
+    });
+
+    expect(response.status).toBe(200);
+    expect(response.data.friends).toEqual([]);
+  });
+
+  it("creates a friend request through the persistent database service", async () => {
+    const viewer = createAccount("RequestSender");
+    const target = createAccount("RequestTarget");
+    enableStoredSession(viewer);
+    vi.mocked(secureAdmin.resolvePersistentAppAccount).mockResolvedValue(savedAccount(target.user.id));
+    vi.mocked(secureAdmin.requestPersistentFriendship).mockResolvedValue({
+      id: "db-friend-request",
+      requester_user_id: viewer.user.id,
+      addressee_user_id: target.user.id,
+      status: "pending",
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    });
+
+    const response = await apiJson<{ request: { id: string; status: string } }>(
+      "/api/friends/request",
+      { method: "POST", token: viewer.token, body: { target: target.user.username } },
+    );
+
+    expect(response.status).toBe(201);
+    expect(response.data.request).toMatchObject({ id: "db-friend-request", status: "pending" });
+    expect(secureAdmin.requestPersistentFriendship).toHaveBeenCalledWith(viewer.user.id, target.user.id);
+  });
+
+  it("persists a block and applies it to local realtime state", async () => {
+    const viewer = createAccount("Blocker");
+    const target = createAccount("Blocked");
+    enableStoredSession(viewer);
+    vi.mocked(secureAdmin.resolvePersistentAppAccount).mockResolvedValue(savedAccount(target.user.id));
+
+    const response = await apiJson("/api/friends/block", {
+      method: "POST", token: viewer.token, body: { userId: target.user.id },
+    });
+
+    expect(response.status).toBe(200);
+    expect(secureAdmin.createPersistentUserBlock).toHaveBeenCalledWith(viewer.user.id, target.user.id);
+    expect(serverStore.areBlocked(viewer.user.id, target.user.id)).toBe(true);
+  });
+
+  it("loads saved direct messages for accepted friends", async () => {
+    const viewer = createAccount("Reader");
+    const friend = createAccount("Writer");
+    enableStoredSession(viewer);
+    const messages = [{
+      id: "db-message",
+      senderId: friend.user.id,
+      recipientId: viewer.user.id,
+      body: "Saved message",
+      createdAt: new Date().toISOString(),
+    }];
+    vi.mocked(secureAdmin.listPersistentDirectMessages).mockResolvedValue(messages);
+
+    const response = await apiJson<{ messages: typeof messages }>(
+      `/api/messages/${friend.user.id}`,
+      { token: viewer.token },
+    );
+
+    expect(response.status).toBe(200);
+    expect(response.data.messages).toEqual(messages);
+    expect(secureAdmin.listPersistentDirectMessages).toHaveBeenCalledWith(viewer.user.id, friend.user.id);
+  });
+
+  it("stores direct messages before publishing their realtime event", async () => {
+    const viewer = createAccount("Sender");
+    const friend = createAccount("Recipient");
+    enableStoredSession(viewer);
+    vi.mocked(secureAdmin.resolvePersistentAppAccount).mockResolvedValue(savedAccount(friend.user.id));
+    const message = {
+      id: "saved-before-broadcast",
+      senderId: viewer.user.id,
+      recipientId: friend.user.id,
+      body: "Hello from persistent storage",
+      createdAt: new Date().toISOString(),
+    };
+    vi.mocked(secureAdmin.sendPersistentDirectMessage).mockResolvedValue(message);
+
+    const response = await apiJson<{ message: typeof message }>(
+      `/api/messages/${friend.user.id}`,
+      { method: "POST", token: viewer.token, body: { body: message.body } },
+    );
+
+    expect(response.status).toBe(201);
+    expect(response.data.message).toEqual(message);
+    expect(secureAdmin.sendPersistentDirectMessage).toHaveBeenCalledWith({
+      senderUserId: viewer.user.id,
+      recipientUserId: friend.user.id,
+      body: message.body,
+    });
+    expect(serverStore.messages.some((entry) => entry.id === message.id)).toBe(true);
+  });
+
+  it("preserves the database age-separation denial for messaging", async () => {
+    const teen = createAccount("TeenSender", 16);
+    const adult = createAccount("AdultPeer", 24);
+    enableStoredSession(teen);
+    vi.mocked(secureAdmin.resolvePersistentAppAccount).mockResolvedValue(savedAccount(adult.user.id));
+    vi.mocked(secureAdmin.sendPersistentDirectMessage).mockRejectedValue(
+      new AppError(403, "Age-group separation prevents this message.", "FORBIDDEN"),
+    );
+
+    const response = await apiJson<{ code: string }>(
+      `/api/messages/${adult.user.id}`,
+      { method: "POST", token: teen.token, body: { body: "Must be blocked" } },
+    );
+
+    expect(response.status).toBe(403);
+    expect(response.data.code).toBe("FORBIDDEN");
+  });
+});
