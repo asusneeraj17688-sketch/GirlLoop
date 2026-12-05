@@ -251,7 +251,10 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     path.startsWith("/api/admin/wallet/transactions/") ||
     path.startsWith("/api/admin/premium-requests/") ||
     (path.startsWith("/api/admin/users/") && path.endsWith("/premium")) ||
-    (path.startsWith("/api/admin/referrals/") && path.endsWith("/reverse"));
+    (path.startsWith("/api/admin/referrals/") && path.endsWith("/reverse")) ||
+    (!isPersistentAuthConfigured() &&
+      ((method === "POST" && path === "/api/groups") ||
+        (method === "POST" && path.startsWith("/api/groups/") && path.endsWith("/join"))));
 
   const persistenceUserIds = new Set<string>();
 
