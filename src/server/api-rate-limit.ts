@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHmac } from "node:crypto";
 import { AppError } from "./store";
 import { getSupabaseAdminClient } from "./supabase-admin";
 
@@ -13,7 +13,15 @@ export async function consumeApiRateLimit(input: {
   limit: number;
   windowSeconds: number;
 }): Promise<ApiRateLimitResult> {
-  const bucketHash = createHash("sha256")
+  const hashSecret = process.env["SUPABASE_SERVICE_ROLE_KEY"];
+  if (!hashSecret) {
+    throw new AppError(
+      503,
+      "This action is temporarily unavailable. Please try again shortly.",
+      "RATE_LIMIT_SERVICE_UNAVAILABLE",
+    );
+  }
+  const bucketHash = createHmac("sha256", hashSecret)
     .update(`girlloop-rate-v1:${input.scope}:${input.identifier}`, "utf8")
     .digest("hex");
   const { data, error } = await getSupabaseAdminClient().rpc("gl_api_rate_limit_consume", {
