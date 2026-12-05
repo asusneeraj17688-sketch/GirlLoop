@@ -2,12 +2,12 @@ name: GirlLoop CI
 
 on:
   pull_request:
-    branches: [main, persistent-account-sessions, durable-friends-direct-messages]
+    branches: [main, persistent-account-sessions, durable-friends-direct-messages, durable-age-separated-groups]
   push:
-    branches: [main, safe-production-hardening, admin-approved-wallet-and-bans, persistent-account-sessions, durable-friends-direct-messages, durable-age-separated-groups]
+    branches: [main, safe-production-hardening, admin-approved-wallet-and-bans, persistent-account-sessions, durable-friends-direct-messages, durable-age-separated-groups, release-gates-and-deployment-readiness]
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: girlloop-ci-${{ github.ref }}
@@ -23,30 +23,49 @@ jobs:
       - name: Install Bun
         uses: oven-sh/setup-bun@v2
         with:
-          bun-version: latest
+          bun-version: 1.4.5
 
       - name: Install locked dependencies
         run: bun install --frozen-lockfile
 
-      # Keep the feature branch formatted without modifying main or pull-request refs.
-      - name: Format and commit touched files
-        if: github.event_name == 'push' && (github.ref == 'refs/heads/admin-approved-wallet-and-bans' || github.ref == 'refs/heads/persistent-account-sessions' || github.ref == 'refs/heads/durable-friends-direct-messages' || github.ref == 'refs/heads/durable-age-separated-groups')
-        run: |
-          bunx prettier --write src/routes/admin.tsx src/routes/wallet.tsx src/server/api-router.ts src/server/ice-config.ts src/server/supabase-admin.ts src/server/store.ts src/test/setup.ts src/test/production-safety-gates.test.ts src/test/admin-wallet-and-bans.test.ts src/test/persistent-account-sessions.test.ts src/test/durable-friends-direct-messages.test.ts src/test/persistent-groups.test.ts
-          if ! git diff --quiet; then
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add src/routes/admin.tsx src/routes/wallet.tsx src/server/api-router.ts src/server/ice-config.ts src/server/supabase-admin.ts src/server/store.ts src/test/setup.ts src/test/production-safety-gates.test.ts src/test/admin-wallet-and-bans.test.ts src/test/persistent-account-sessions.test.ts src/test/durable-friends-direct-messages.test.ts src/test/persistent-groups.test.ts
-            git commit -m "chore: format admin wallet changes"
-            git push
-          fi
+      - name: Check formatting
+        run: >
+          bunx prettier --check
+          README.md
+          package.json
+          src/routes/admin.tsx
+          src/routes/wallet.tsx
+          src/server/api-router.ts
+          src/server/ice-config.ts
+          src/server/supabase-admin.ts
+          src/server/store.ts
+          src/test/setup.ts
+          src/test/production-safety-gates.test.ts
+          src/test/admin-wallet-and-bans.test.ts
+          src/test/persistent-account-sessions.test.ts
+          src/test/durable-friends-direct-messages.test.ts
+          src/test/persistent-groups.test.ts
 
       - name: Lint
         run: bun run lint
 
-      # Generate TanStack's route tree before route-matching tests run.
       - name: Production build
         run: bun run build
+
+      - name: Production server smoke test
+        run: |
+          PORT=3100 HOST=127.0.0.1 node .output/server/index.mjs > /tmp/girlloop-server.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 30); do
+            if health="$(curl --silent --show-error --fail http://127.0.0.1:3100/api/health)"; then
+              printf '%s' "$health" | grep -q '"status":"alive"'
+              exit 0
+            fi
+            sleep 1
+          done
+          cat /tmp/girlloop-server.log
+          exit 1
 
       - name: Unit tests
         run: bun run test

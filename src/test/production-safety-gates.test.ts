@@ -1,9 +1,54 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { checkPersistentAuthStorage, isPersistentAuthConfigured } from "@/server/supabase-admin";
 
 import { handleApiRequest } from "@/server/api-router";
 import { serverStore } from "@/server/store";
 
 describe("production safety gates", () => {
+  beforeEach(() => {
+    vi.mocked(isPersistentAuthConfigured).mockReturnValue(false);
+    vi.mocked(checkPersistentAuthStorage).mockResolvedValue(undefined);
+  });
+
+  it("keeps the liveness endpoint independent of database readiness", async () => {
+    const response = await handleApiRequest(new Request("https://girlloop.example/api/health"));
+
+    expect(response?.status).toBe(200);
+    await expect(response?.json()).resolves.toEqual({ ok: true, status: "alive" });
+  });
+
+  it("fails readiness when persistent storage is not configured", async () => {
+    vi.mocked(isPersistentAuthConfigured).mockReturnValue(false);
+
+    const response = await handleApiRequest(new Request("https://girlloop.example/api/ready"));
+
+    expect(response?.status).toBe(503);
+    await expect(response?.json()).resolves.toEqual({ ready: false });
+    expect(checkPersistentAuthStorage).not.toHaveBeenCalled();
+  });
+
+  it("reports readiness only when persistent account storage responds", async () => {
+    vi.mocked(isPersistentAuthConfigured).mockReturnValue(true);
+    vi.mocked(checkPersistentAuthStorage).mockResolvedValue(undefined);
+
+    const response = await handleApiRequest(new Request("https://girlloop.example/api/ready"));
+
+    expect(response?.status).toBe(200);
+    await expect(response?.json()).resolves.toEqual({ ready: true });
+    expect(checkPersistentAuthStorage).toHaveBeenCalledOnce();
+  });
+
+  it("fails readiness when persistent account storage is unavailable", async () => {
+    vi.mocked(isPersistentAuthConfigured).mockReturnValue(true);
+    vi.mocked(checkPersistentAuthStorage).mockRejectedValue(new Error("database unavailable"));
+
+    const response = await handleApiRequest(new Request("https://girlloop.example/api/ready"));
+
+    expect(response?.status).toBe(503);
+    await expect(response?.json()).resolves.toEqual({ ready: false });
+  });
+
   it.each([
     "/api/random-chat/active",
     "/api/random-chat/join",
