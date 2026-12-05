@@ -108,7 +108,7 @@ function isConfiguredSuperAdminEmail(email: string): boolean {
 
 async function requestTargetsAllowlistedAdmin(request: Request): Promise<boolean> {
   try {
-    const body = (await request.clone().json()) as { email?: unknown };
+    const body = await readJson<{ email?: unknown }>(request.clone());
     return isConfiguredAdminEmail(normalizedEmail(body.email));
   } catch {
     return false;
