@@ -478,31 +478,63 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       const expectedToken = process.env["ADMIN_BOOTSTRAP_TOKEN"]?.trim() ?? "";
       const suppliedToken = request.headers.get("x-girlloop-bootstrap-token")?.trim() ?? "";
       if (expectedToken.length < 32) {
-        throw new AppError(503, "Private administrator setup is not configured.", "ADMIN_BOOTSTRAP_NOT_CONFIGURED");
+        throw new AppError(
+          503,
+          "Private administrator setup is not configured.",
+          "ADMIN_BOOTSTRAP_NOT_CONFIGURED",
+        );
       }
       if (!constantTimeStringEquals(suppliedToken, expectedToken)) {
-        throw new AppError(403, "Administrator setup authorization failed.", "ADMIN_BOOTSTRAP_FORBIDDEN");
+        throw new AppError(
+          403,
+          "Administrator setup authorization failed.",
+          "ADMIN_BOOTSTRAP_FORBIDDEN",
+        );
       }
 
-      const body = await readJson<{ email?: string; password?: string; username?: string }>(request);
+      const body = await readJson<{
+        email?: string;
+        password?: string;
+        username?: string;
+      }>(request);
       const email = normalizedEmail(body.email);
       if (!isConfiguredSuperAdminEmail(email)) {
-        throw new AppError(403, "This email is not configured for initial Super Admin access.", "ADMIN_NOT_ALLOWLISTED");
+        throw new AppError(
+          403,
+          "This email is not configured for initial Super Admin access.",
+          "ADMIN_NOT_ALLOWLISTED",
+        );
       }
       if (
         typeof body.password !== "string" ||
         body.password.length < 12 ||
         body.password.length > 128
       ) {
-        throw new AppError(400, "Administrator password must be between 12 and 128 characters.", "INVALID_PASSWORD");
+        throw new AppError(
+          400,
+          "Administrator password must be between 12 and 128 characters.",
+          "INVALID_PASSWORD",
+        );
       }
-      if (typeof body.username !== "string" || body.username.trim().length < 2 || body.username.trim().length > 24) {
-        throw new AppError(400, "Administrator name must be between 2 and 24 characters.", "INVALID_NAME");
+      if (
+        typeof body.username !== "string" ||
+        body.username.trim().length < 2 ||
+        body.username.trim().length > 24
+      ) {
+        throw new AppError(
+          400,
+          "Administrator name must be between 2 and 24 characters.",
+          "INVALID_NAME",
+        );
       }
 
       const existingAccount = await findPersistentAppAccountByEmail(email);
       if (existingAccount) {
-        throw new AppError(409, "An account already exists for the configured administrator email.", "EMAIL_TAKEN");
+        throw new AppError(
+          409,
+          "An account already exists for the configured administrator email.",
+          "EMAIL_TAKEN",
+        );
       }
 
       const result = serverStore.createInitialSuperAdmin({
@@ -514,7 +546,11 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       const expiresAt = serverStore.getSessionExpiry(result.token);
       if (!snapshot?.passwordHash || expiresAt === null) {
         serverStore.discardInitialSuperAdmin(result.user.id, result.token);
-        throw new AppError(503, "The administrator account could not be prepared for secure storage.", "ADMIN_BOOTSTRAP_FAILED");
+        throw new AppError(
+          503,
+          "The administrator account could not be prepared for secure storage.",
+          "ADMIN_BOOTSTRAP_FAILED",
+        );
       }
 
       try {
