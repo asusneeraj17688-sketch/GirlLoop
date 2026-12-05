@@ -12,7 +12,7 @@ Teen and adult groups are separated in the database by a declared age-space valu
 
 ## Work completed and verified
 
-- Six stacked draft PRs implement safety hardening, admin-approved wallet credits and persistent bans, persistent app accounts/sessions, durable same-age friendships/blocks/direct messages, durable age-separated groups, and production startup/readiness gates. A seventh draft PR is being prepared for durable notification storage.
+- The initial six stacked draft PRs implement safety hardening, admin-approved wallet credits and persistent bans, persistent app accounts/sessions, durable same-age friendships/blocks/direct messages, durable age-separated groups, and production startup/readiness gates. Later stacked draft PRs add durable notification storage, polling/reconnect recovery and shared rate limits.
 - GitHub Actions CI run #102 passed on the release-gates PR head. This proves the checks configured in that workflow only; it is not a launch sign-off.
 - Supabase project `bobrhaixjifhxjsxeabj` is active in Singapore. Eleven migrations are currently recorded through `20261205113445_durable_age_separated_groups`. The Stage 7 notification/outbox migration is proposed in GitHub and has not been applied to the live database.
 - The live schema includes private account/session, wallet/moderation, friendship/block/DM, and group tables. All are configured for server-side access rather than direct browser-role access.
@@ -74,6 +74,23 @@ Initial limits:
 HTTP 429 responses include Retry-After. The IP identity uses the final address in the proxy-appended X-Forwarded-For chain (or X-Real-IP); this assumption must be checked against the actual hosting proxy before launch. These are initial operational thresholds, not a substitute for CAPTCHA/risk scoring, spam detection, moderator response, or account-level abuse investigation. Monitor table size and tune cleanup under real traffic.
 
 **Deployment gate:** migration 20261205140000_api_rate_limits.sql is proposed in this draft branch only. It has not been applied to staging or production. Do not deploy the app changes until this migration is applied and the RPC is verified in a separate staging Supabase project.
+
+## Stage 8 production safety gates and request hardening
+
+- Production user-facing APIs are held closed with HTTP 503 until age assurance is integrated and teen-safety and privacy/jurisdiction reviews are signed off. The hold is deliberately code-level and cannot be bypassed with an environment variable. Health, readiness, public site configuration, download settings and logout remain available.
+- The current name/age screen still accepts a self-entered age. That is not verification. Do not enable public registration or teen/adult social access until a provider-backed age-assurance flow, age-appropriate consent process where required, escalation/moderation procedures and independent review are complete.
+- API JSON bodies are capped at 128 KiB. Both the declared Content-Length and streamed byte count are checked; oversize requests return HTTP 413.
+- Every API, sitemap, SSR and error response receives baseline security headers: nosniff, frame denial, strict-origin referrer policy and a restrictive camera/microphone/geolocation/payment/USB Permissions Policy. HTTPS production responses also receive HSTS for the serving host (without forcing unverified subdomains).
+- The readiness probe now verifies the account/session tables plus durable notification, outbox and shared rate-limit tables. Production readiness additionally reports the hard-coded age-assurance and review blockers.
+- Migration `20261205150000_index_uncovered_foreign_keys.sql` adds indexes for the six foreign keys identified by the live Supabase performance advisor. It is proposed only; it has not been applied.
+
+## Verified infrastructure snapshot — 5 December 2026
+
+- Only one Supabase project is connected: `bobrhaixjifhxjsxeabj` in Singapore. No separate staging Supabase project exists. Its applied migration history stops at `20261205113445_durable_age_separated_groups`; notification/outbox, API rate-limit and Stage 8 index migrations remain unapplied.
+- The connected Render workspace contains `chance-circle-community` (static site) and `chance-meetup-circle` (web service). These belong to the older, unrelated project. There is no GirlLoop Render web service or notification worker. Do not reuse those services.
+- PRs #1–#12 are stacked draft PRs and remain unmerged. Stage 8 is stacked on Stage 7G. A green CI run validates the configured automated checks only; it does not replace staging, security, safety or legal review.
+- Supabase currently warns that leaked-password protection is disabled. Enable it in Supabase Auth password/security settings before production. The 14 RLS-without-policy notices refer to server-only tables; do not add broad browser policies to silence them. Six unindexed foreign keys are addressed by the proposed Stage 8 migration; verify the advisor after staging application.
+- No staging migration rehearsal, production data import, backup restore rehearsal, monitoring/alerting drill, multi-instance deployment test or rollback drill has been completed.
 
 ## Stage 7F client reconnect and polling
 
