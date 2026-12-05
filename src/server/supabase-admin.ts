@@ -229,6 +229,27 @@ export async function requestWalletCredit(input: {
   return mapCreditRequest(data as DbWalletRequest);
 }
 
+export async function findWalletAccountByAppUserId(userId: string): Promise<{
+  email: string;
+  userId: string;
+  username: string;
+} | null> {
+  const client = getSupabaseAdminClient();
+  const { data, error } = await client
+    .from("girlloop_wallet_accounts")
+    .select("user_email, app_user_id, username")
+    .eq("app_user_id", userId)
+    .maybeSingle();
+
+  if (error) throwDatabaseError(error, "The saved wallet account could not be found.");
+  if (!data) return null;
+  return {
+    email: data.user_email,
+    userId: data.app_user_id,
+    username: data.username,
+  };
+}
+
 export async function listAdminWalletData(): Promise<AdminWalletData> {
   const client = getSupabaseAdminClient();
   const [accountsResult, requestsResult, ledgerResult] = await Promise.all([
