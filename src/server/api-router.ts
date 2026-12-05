@@ -877,6 +877,22 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       serverStore.requireAdmin(currentUser);
     }
 
+    // The bootstrap Super Admin is an operations identity, not a social account.
+    // Keep it out of discovery, profiles, friendships, messaging, calls, groups,
+    // wallet and other member-facing APIs even if the public launch gate is later lifted.
+    const isOperationsAdminRoute =
+      path.startsWith("/api/admin/") ||
+      (path === "/api/auth/me" && method === "GET") ||
+      (path === "/api/auth/logout" && method === "POST") ||
+      (path === "/api/auth/logout-all" && method === "POST");
+    if (currentUser.role === "super_admin" && !isOperationsAdminRoute) {
+      throw new AppError(
+        403,
+        "This operations account cannot use member-facing features.",
+        "OPERATIONS_ACCOUNT_ONLY",
+      );
+    }
+
     if (isPersistentAuthConfigured() && ["POST", "PUT", "PATCH", "DELETE"].includes(method)) {
       const policy =
         path.includes("/messages") || path.includes("/direct-messages")

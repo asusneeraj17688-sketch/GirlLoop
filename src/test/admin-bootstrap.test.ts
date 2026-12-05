@@ -212,6 +212,25 @@ describe("private initial Super Admin bootstrap", () => {
     expect(result.data.user.role).toBe("super_admin");
   });
 
+  it("keeps the Super Admin operations identity out of member-facing discovery after launch hold is lifted", async () => {
+    vi.stubEnv("NODE_ENV", "test");
+    vi.mocked(secureAdmin.isPersistentAuthConfigured).mockReturnValue(false);
+    const admin = serverStore.signup({
+      email: ownerEmail,
+      password: "LongAdminPassword123!",
+      username: "OperationsOwner",
+      gender: "female",
+    });
+
+    expect(admin.user.role).toBe("super_admin");
+    const result = await apiJson<{ code: string }>("/api/discovery", {
+      token: admin.token,
+    });
+
+    expect(result.status).toBe(403);
+    expect(result.data.code).toBe("OPERATIONS_ACCOUNT_ONLY");
+  });
+
   it("does not let an allowlisted regular account sign in during the launch hold", async () => {
     vi.mocked(secureAdmin.isPersistentAuthConfigured).mockReturnValue(false);
     const email = "old-regular-account@example.test";
