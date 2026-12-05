@@ -155,9 +155,9 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     path === "/api/premium/requests" ||
     path === "/api/premium/pay-wallet" ||
     path === "/api/admin/wallet/adjust" ||
-    /^\\/api\\/admin\\/wallet\\/transactions\\/[^/]+\\/(review|refund)$/.test(path) ||
-    /^\\/api\\/admin\\/premium-requests\\/[^/]+$/.test(path) ||
-    /^\\/api\\/admin\\/users\\/[^/]+\\/premium$/.test(path);
+    path.startsWith("/api/admin/wallet/transactions/") ||
+    path.startsWith("/api/admin/premium-requests/") ||
+    (path.startsWith("/api/admin/users/") && path.endsWith("/premium"));
 
   if (isPaymentMutation) {
     return jsonResponse(
