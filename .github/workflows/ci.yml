@@ -54,6 +54,7 @@ jobs:
           src/test/persistent-groups.test.ts
           src/test/api-rate-limit.test.ts
           src/test/server-response-security.test.ts
+          src/test/admin-bootstrap.test.ts
           src/test/setup.ts
 
       - name: Lint

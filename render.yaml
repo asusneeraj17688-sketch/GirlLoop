@@ -12,7 +12,7 @@ projects:
             region: singapore
             plan: free
             repo: https://github.com/asusneeraj17688-sketch/GirlLoop
-            branch: stage-12-admin-bootstrap-hardening
+            branch: stage-13-private-admin-bootstrap
             buildCommand: bun install --frozen-lockfile && bun run build
             startCommand: bun run start
             healthCheckPath: /api/ready
@@ -27,6 +27,8 @@ projects:
               - key: ADMIN_EMAILS
                 sync: false
               - key: SUPER_ADMIN_EMAILS
+                sync: false
+              - key: ADMIN_BOOTSTRAP_TOKEN
                 sync: false
               - key: VITE_SUPABASE_URL
                 value: https://suciwzjforsnhklfwcvm.supabase.co

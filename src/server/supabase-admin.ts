@@ -229,6 +229,66 @@ export async function persistPersistentAppSession(
   if (error) throwDatabaseError(error, "The sign-in session could not be saved securely.");
 }
 
+export async function persistInitialAdminBootstrap(input: {
+  profileData: Record<string, unknown>;
+  passwordHash: string;
+  token: string;
+  expiresAt: string;
+}): Promise<void> {
+  const appUserId = typeof input.profileData["id"] === "string" ? input.profileData["id"] : "";
+  const email =
+    typeof input.profileData["email"] === "string"
+      ? normalizeEmail(input.profileData["email"])
+      : "";
+  const username =
+    typeof input.profileData["username"] === "string" ? input.profileData["username"].trim() : "";
+  const expiry = Date.parse(input.expiresAt);
+  const [salt, derived] = input.passwordHash.split(":");
+
+  if (
+    !appUserId ||
+    !email ||
+    !username ||
+    !salt ||
+    !/^[0-9a-f]{32}$/i.test(salt) ||
+    !derived ||
+    !/^[0-9a-f]{128}$/i.test(derived) ||
+    !input.token ||
+    !Number.isFinite(expiry) ||
+    expiry <= Date.now() ||
+    expiry > Date.now() + 8 * 24 * 60 * 60 * 1000 ||
+    input.profileData["role"] !== "super_admin" ||
+    input.profileData["ageVerified"] !== false ||
+    input.profileData["ageGroup"] !== "teen" ||
+    input.profileData["isGuest"] !== false
+  ) {
+    throw new AppError(
+      400,
+      "The initial administrator bootstrap payload is invalid.",
+      "INVALID_ADMIN_BOOTSTRAP",
+    );
+  }
+
+  const { data, error } = await getSupabaseAdminClient().rpc("gl_admin_bootstrap_once", {
+    p_app_user_id: appUserId,
+    p_email: email,
+    p_username: username,
+    p_password_hash: input.passwordHash,
+    p_profile_data: input.profileData,
+    p_session_token_hash: hashSessionToken(input.token),
+    p_expires_at: new Date(expiry).toISOString(),
+  });
+
+  if (error) throwDatabaseError(error, "The initial administrator could not be saved securely.");
+  if (data !== true) {
+    throw new AppError(
+      409,
+      "Initial administrator setup has already been used or an administrator already exists.",
+      "ADMIN_BOOTSTRAP_ALREADY_USED",
+    );
+  }
+}
+
 export async function deletePersistentAppSession(token: string): Promise<void> {
   if (!token || token.length > 512) return;
   const client = getSupabaseAdminClient();

@@ -16,8 +16,10 @@ const SAFE_DURING_LAUNCH_HOLD = new Set([
   "GET /api/ready",
   "GET /api/site-config",
   "GET /api/download",
+  "GET /api/auth/me",
   "POST /api/auth/logout",
   "POST /api/auth/logout-all",
+  "POST /api/admin/bootstrap",
 ]);
 
 export function getProductionLaunchBlockers(): string[] {
@@ -29,5 +31,15 @@ export function isProductionLaunchHeld(): boolean {
 }
 
 export function isSafeDuringProductionLaunchHold(method: string, path: string): boolean {
-  return SAFE_DURING_LAUNCH_HOLD.has(`${method.toUpperCase()} ${path}`);
+  const normalizedMethod = method.toUpperCase();
+  if (SAFE_DURING_LAUNCH_HOLD.has(`${normalizedMethod} ${path}`)) return true;
+
+  // Admin APIs remain reachable during the public launch hold only so a
+  // previously authenticated administrator can manage launch operations.
+  // The API router enforces an administrator role before dispatching them.
+  return (
+    path.startsWith("/api/admin/") &&
+    path !== "/api/admin/claim" &&
+    path !== "/api/admin/claim-super-admin"
+  );
 }

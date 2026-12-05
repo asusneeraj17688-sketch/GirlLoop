@@ -1001,7 +1001,9 @@ class GirlLoopStore {
       }
     }
 
-    const gender = parseGenderCategory(input.gender);
+    const gender: GenderCategory = input.operationsOnly
+      ? "not_applicable"
+      : parseGenderCategory(input.gender);
     const id = crypto.randomUUID();
     const displayName =
       rawName !== undefined && rawName.trim() !== ""
@@ -1114,6 +1116,69 @@ class GirlLoopStore {
     this.referrals.set(record.id, record);
   }
 
+  createInitialSuperAdmin(input: { email: string; password: string; username: string }): {
+    user: UserProfile;
+    token: string;
+  } {
+    const email = input.email.trim().toLowerCase();
+    if (!this.isSuperAdminEmail(email)) {
+      throw new AppError(
+        403,
+        "This email is not configured for initial administrator access.",
+        "ADMIN_NOT_ALLOWLISTED",
+      );
+    }
+    if (input.password.length < 12 || input.password.length > 128) {
+      throw new AppError(
+        400,
+        "Administrator password must be between 12 and 128 characters.",
+        "INVALID_PASSWORD",
+      );
+    }
+
+    const result = this.signup({
+      email,
+      password: input.password,
+      username: input.username,
+      operationsOnly: true,
+    });
+    const user = this.users.get(result.user.id);
+    if (!user) {
+      this.logout(result.token);
+      throw new AppError(
+        500,
+        "The initial administrator account could not be prepared.",
+        "ADMIN_BOOTSTRAP_FAILED",
+      );
+    }
+
+    // This is an operations-only account, not an age-verified social profile.
+    // Keep it in the teen safety partition and unverified until provider-backed
+    // age assurance is integrated and independently reviewed.
+    user.role = "super_admin";
+    user.ageGroup = "teen";
+    user.ageYears = null;
+    user.ageVerified = false;
+    user.ageVerifiedAt = null;
+    user.ageLocked = false;
+
+    return { user: this.sanitizeUser(user), token: result.token };
+  }
+
+  discardInitialSuperAdmin(userId: string, token: string): void {
+    const session = this.sessions.get(token);
+    if (session?.userId === userId) this.logout(token);
+
+    const user = this.users.get(userId);
+    if (!user || user.role !== "super_admin" || !this.isSuperAdminEmail(user.email)) return;
+
+    this.emailToUserId.delete(user.email);
+    this.usernameToUserId.delete(user.username.toLowerCase());
+    this.referralCodeToUserId.delete(user.referralCode);
+    this.wallets.delete(user.id);
+    this.users.delete(user.id);
+  }
+
   signup(input: {
     email: string;
     password: string;
@@ -1126,8 +1191,16 @@ class GirlLoopStore {
     interests?: string[];
     referralCode?: string;
     existingToken?: string | null;
+    operationsOnly?: boolean;
   }): { user: UserProfile; token: string } {
     const email = input.email.trim().toLowerCase();
+    if (input.operationsOnly && !this.isSuperAdminEmail(email)) {
+      throw new AppError(
+        403,
+        "Operations-only accounts must use the configured Super Admin email.",
+        "ADMIN_NOT_ALLOWLISTED",
+      );
+    }
     if (!email || !email.includes("@")) {
       throw new AppError(400, "Valid email is required.", "INVALID_EMAIL");
     }
@@ -1197,7 +1270,9 @@ class GirlLoopStore {
       }
     }
 
-    const gender = parseGenderCategory(input.gender);
+    const gender: GenderCategory = input.operationsOnly
+      ? "not_applicable"
+      : parseGenderCategory(input.gender);
 
     const id = crypto.randomUUID();
     const displayName =
