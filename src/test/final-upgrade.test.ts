@@ -380,8 +380,8 @@ describe("GirlLoop Final Functional Upgrade, Super Admin RBAC, Legal Pages & Dyn
       token: referred.data.token,
       body: { amountInr: 200 },
     });
-    expect(topupPaused.status).toBe(503);
-    expect(topupPaused.data.code).toBe("PAYMENTS_NOT_READY");
+    expect(topupPaused.status).toBe(410);
+    expect(topupPaused.data.code).toBe("PAYMENT_GATEWAY_REMOVED");
 
     const premiumPaused = await apiJson<{ code: string }>("/api/premium/pay-wallet", {
       method: "POST",
