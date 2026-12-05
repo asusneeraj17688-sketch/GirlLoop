@@ -1,6 +1,16 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { handleApiRequest } from "@/server/api-router";
 import { serverStore } from "@/server/store";
+
+vi.mock("@/server/supabase-admin", () => ({
+  assertAccountNotBanned: vi.fn(async () => undefined),
+  adjustWalletBalance: vi.fn(),
+  getWalletOverviewData: vi.fn(),
+  listAdminWalletData: vi.fn(),
+  requestWalletCredit: vi.fn(),
+  reviewWalletCreditRequest: vi.fn(),
+  setPersistentAccountBan: vi.fn(),
+}));
 
 describe("production safety gates", () => {
   it.each([
@@ -27,11 +37,28 @@ describe("production safety gates", () => {
     "/api/wallet/topup/upi",
     "/api/premium/requests",
     "/api/premium/pay-wallet",
-    "/api/admin/wallet/adjust",
     "/api/admin/wallet/transactions/tx_1/review",
     "/api/admin/wallet/transactions/tx_1/refund",
     "/api/admin/premium-requests/req_1",
     "/api/admin/users/user_1/premium",
+  it("requires administrator authorization for a manual wallet adjustment", async () => {
+    const account = serverStore.signup({
+      email: "regular_wallet_user@example.com",
+      password: "TestPassword123!",
+      username: "RegularWalletUser",
+      gender: "female",
+      age: 24,
+    });
+    const response = await handleApiRequest(
+      new Request("https://girlloop.example/api/admin/wallet/adjust", {
+        method: "POST",
+        headers: { authorization: `Bearer ${account.token}` },
+        body: JSON.stringify({ userId: account.user.id, kind: "credit", amountInr: 10, reason: "Test request" }),
+      }),
+    );
+    expect(response?.status).toBe(403);
+  });
+
   ])("does not accept money changes through the unfinished ledger: %s", async (path) => {
     const isWebhook = path === "/api/payments/webhook";
     const account = isWebhook
