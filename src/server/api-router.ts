@@ -175,6 +175,20 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     );
   }
 
+  if (
+    method === "PATCH" &&
+    (path === "/api/admin/premium-settings" ||
+      path === "/api/admin/website-settings/payments_bank")
+  ) {
+    return jsonResponse(
+      {
+        error: "Gateway, UPI, QR, and bank payment settings have been removed.",
+        code: "PAYMENT_GATEWAY_REMOVED",
+      },
+      410,
+    );
+  }
+
   // The following operations mutate an in-memory wallet, purchase state, or paid access.
   // Keep them disabled until balances and settlements are persisted and reconciled.
   const isPaymentMutation =
