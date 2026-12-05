@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import type { WalletCreditRequest, WalletTransaction } from "../lib/types";
+import type { AgeGroup, CallReportStatus, CommunityGroup, GroupMemberSummary, GroupMessage, GroupReport, GroupStatus, GroupVisibility, UserProfile, WalletCreditRequest, WalletTransaction } from "../lib/types";
 import { AppError } from "./store";
 
 type DbWalletAccount = {
@@ -897,4 +897,550 @@ export async function sendPersistentDirectMessage(input: {
     body: row.body,
     createdAt: row.created_at,
   };
+}
+
+
+type DbPersistentGroup = {
+  id: string;
+  slug: string | null;
+  name: string;
+  description: string;
+  category: string;
+  cover_image_url: string | null;
+  rules: string[];
+  is_official: boolean;
+  visibility: GroupVisibility;
+  age_space: AgeGroup;
+  entry_fee_inr: number | string;
+  creation_fee_inr: number | string;
+  owner_user_id: string | null;
+  status: GroupStatus;
+  is_enabled: boolean;
+  created_at: string;
+  updated_at: string;
+};
+
+type DbPersistentGroupMember = {
+  id: string;
+  group_id: string;
+  user_id: string;
+  age_space: AgeGroup;
+  role: "owner" | "member";
+  status: "active" | "pending" | "declined" | "removed" | "left";
+  joined_at: string;
+  updated_at: string;
+};
+
+type DbPersistentGroupMessage = {
+  id: string;
+  group_id: string;
+  sender_user_id: string;
+  age_space: AgeGroup;
+  body: string;
+  deleted_by_user_id: string | null;
+  deleted_at: string | null;
+  created_at: string;
+};
+
+type DbPersistentGroupReport = {
+  id: string;
+  group_id: string;
+  message_id: string | null;
+  reporter_user_id: string;
+  reason: string;
+  details: string;
+  status: CallReportStatus;
+  admin_notes: string;
+  reviewed_by_user_id: string | null;
+  created_at: string;
+  reviewed_at: string | null;
+};
+
+const GROUP_UUID_PATTERN = UUID_PATTERN;
+
+function assertValidGroupId(groupId: string): void {
+  if (!GROUP_UUID_PATTERN.test(groupId)) {
+    throw new AppError(400, "Invalid group identifier.", "INVALID_ID");
+  }
+}
+
+function isPersistentGroupAdmin(user: UserProfile): boolean {
+  return user.role === "admin" || user.role === "super_admin";
+}
+
+function mapPersistentGroup(
+  row: DbPersistentGroup,
+  viewer: UserProfile | null,
+  memberships: DbPersistentGroupMember[],
+  ownerUsername: string | null,
+): CommunityGroup {
+  const activeMembers = memberships.filter(
+    (member) => member.group_id === row.id && member.status === "active",
+  );
+  const ownMembership = viewer
+    ? memberships.find((member) => member.group_id === row.id && member.user_id === viewer.id)
+    : undefined;
+  return {
+    id: row.id,
+    slug: row.slug,
+    name: row.name,
+    description: row.description,
+    category: row.category,
+    coverImageUrl: row.cover_image_url,
+    rules: Array.isArray(row.rules) ? row.rules : [],
+    isOfficial: row.is_official,
+    visibility: row.visibility,
+    entryFeeInr: 0,
+    creationFeeInr: 0,
+    ownerUserId: row.owner_user_id,
+    ownerUsername: row.owner_user_id ? ownerUsername ?? "Member" : "GirlLoop Official",
+    status: row.status,
+    isEnabled: row.is_enabled,
+    memberCount: activeMembers.length,
+    myMembershipStatus: ownMembership?.status ?? null,
+    myRole: ownMembership?.role ?? null,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function profileIsPremium(profile: Record<string, unknown>): boolean {
+  return profile["isPremium"] === true || profile["premiumStatus"] === "active";
+}
+
+function mapPersistentGroupReport(
+  row: DbPersistentGroupReport,
+  groupName: string,
+  reporterUsername: string,
+): GroupReport {
+  return {
+    id: row.id,
+    groupId: row.group_id,
+    groupName,
+    messageId: row.message_id,
+    reporterId: row.reporter_user_id,
+    reporterUsername,
+    reason: row.reason,
+    details: row.details,
+    status: row.status,
+    adminNotes: row.admin_notes,
+    createdAt: row.created_at,
+    reviewedAt: row.reviewed_at,
+  };
+}
+
+export async function listPersistentGroups(
+  viewer: UserProfile | null,
+  includeAllAgeSpaces = false,
+): Promise<CommunityGroup[]> {
+  if (!viewer) return [];
+  if (includeAllAgeSpaces && !isPersistentGroupAdmin(viewer)) {
+    throw new AppError(403, "Administrator access is required.", "FORBIDDEN");
+  }
+
+  const client = getSupabaseAdminClient();
+  let groupsQuery = client
+    .from("girlloop_groups")
+    .select("id,slug,name,description,category,cover_image_url,rules,is_official,visibility,age_space,entry_fee_inr,creation_fee_inr,owner_user_id,status,is_enabled,created_at,updated_at")
+    .neq("status", "deleted")
+    .order("is_official", { ascending: false })
+    .order("created_at", { ascending: false });
+
+  if (!includeAllAgeSpaces) {
+    groupsQuery = groupsQuery.eq("age_space", viewer.ageGroup);
+  }
+
+  const { data: groupRows, error: groupsError } = await groupsQuery;
+  if (groupsError) throwDatabaseError(groupsError, "Community groups could not be loaded.");
+  const groups = (groupRows ?? []) as DbPersistentGroup[];
+  if (groups.length === 0) return [];
+
+  const groupIds = groups.map((group) => group.id);
+  const { data: memberRows, error: membersError } = await client
+    .from("girlloop_group_members")
+    .select("id,group_id,user_id,age_space,role,status,joined_at,updated_at")
+    .in("group_id", groupIds);
+  if (membersError) throwDatabaseError(membersError, "Group memberships could not be loaded.");
+  const memberships = (memberRows ?? []) as DbPersistentGroupMember[];
+
+  const ownerIds = Array.from(
+    new Set(groups.map((group) => group.owner_user_id).filter((id): id is string => Boolean(id))),
+  );
+  const ownerAccounts = await getPersistentAppAccountsByIds(ownerIds);
+  const owners = new Map(ownerAccounts.map((account) => [account.app_user_id, account.username]));
+
+  return groups
+    .filter((group) => {
+      if (includeAllAgeSpaces) return true;
+      const own = memberships.find(
+        (member) => member.group_id === group.id && member.user_id === viewer.id,
+      );
+      return (
+        (group.is_enabled && group.status === "active") ||
+        group.owner_user_id === viewer.id ||
+        Boolean(own && ["active", "pending"].includes(own.status))
+      );
+    })
+    .map((group) =>
+      mapPersistentGroup(group, viewer, memberships, group.owner_user_id ? owners.get(group.owner_user_id) ?? null : null),
+    );
+}
+
+export async function getPersistentGroupDetail(
+  viewer: UserProfile,
+  groupId: string,
+): Promise<{
+  group: CommunityGroup;
+  messages: GroupMessage[];
+  members: GroupMemberSummary[];
+  pendingRequests: GroupMemberSummary[];
+}> {
+  assertValidAppUserId(viewer.id, "viewer");
+  assertValidGroupId(groupId);
+  const client = getSupabaseAdminClient();
+  const { data: groupData, error: groupError } = await client
+    .from("girlloop_groups")
+    .select("id,slug,name,description,category,cover_image_url,rules,is_official,visibility,age_space,entry_fee_inr,creation_fee_inr,owner_user_id,status,is_enabled,created_at,updated_at")
+    .eq("id", groupId)
+    .eq("age_space", viewer.ageGroup)
+    .neq("status", "deleted")
+    .maybeSingle();
+
+  if (groupError) throwDatabaseError(groupError, "The group could not be loaded.");
+  if (!groupData) throw new AppError(404, "Group not found.", "GROUP_NOT_FOUND");
+  const group = groupData as DbPersistentGroup;
+
+  const { data: membershipData, error: membershipError } = await client
+    .from("girlloop_group_members")
+    .select("id,group_id,user_id,age_space,role,status,joined_at,updated_at")
+    .eq("group_id", groupId)
+    .eq("age_space", viewer.ageGroup);
+  if (membershipError) throwDatabaseError(membershipError, "Group membership could not be loaded.");
+  const memberships = (membershipData ?? []) as DbPersistentGroupMember[];
+  const own = memberships.find((member) => member.user_id === viewer.id);
+  const isOwner = group.owner_user_id === viewer.id;
+  if (!isOwner && own?.status !== "active") {
+    throw new AppError(403, "Join this group to view messages and members.", "MEMBERS_ONLY");
+  }
+
+  const { data: messageData, error: messageError } = await client
+    .from("girlloop_group_messages")
+    .select("id,group_id,sender_user_id,age_space,body,deleted_by_user_id,deleted_at,created_at")
+    .eq("group_id", groupId)
+    .eq("age_space", viewer.ageGroup)
+    .is("deleted_at", null)
+    .order("created_at", { ascending: false })
+    .limit(80);
+  if (messageError) throwDatabaseError(messageError, "Group messages could not be loaded.");
+  const messageRows = ((messageData ?? []) as DbPersistentGroupMessage[]).reverse();
+
+  const participantIds = Array.from(new Set([
+    ...memberships.filter((member) => member.status === "active" || (isOwner && member.status === "pending")).map((member) => member.user_id),
+    ...messageRows.map((message) => message.sender_user_id),
+    ...(group.owner_user_id ? [group.owner_user_id] : []),
+  ]));
+  const accounts = await getPersistentAppAccountsByIds(participantIds);
+  const accountById = new Map(accounts.map((account) => [account.app_user_id, account]));
+  const members: GroupMemberSummary[] = [];
+  const pendingRequests: GroupMemberSummary[] = [];
+
+  for (const member of memberships) {
+    if (member.status !== "active" && !(isOwner && member.status === "pending")) continue;
+    const account = accountById.get(member.user_id);
+    if (!account) continue;
+    const summary: GroupMemberSummary = {
+      userId: member.user_id,
+      username: account.username,
+      avatarUrl: typeof account.profile_data["avatarUrl"] === "string" ? account.profile_data["avatarUrl"] : null,
+      isPremium: profileIsPremium(account.profile_data),
+      role: member.role,
+      status: member.status === "pending" ? "pending" : "active",
+      joinedAt: member.joined_at,
+    };
+    if (member.status === "active") members.push(summary);
+    else pendingRequests.push(summary);
+  }
+
+  const messages: GroupMessage[] = messageRows.map((message) => {
+    const account = accountById.get(message.sender_user_id);
+    return {
+      id: message.id,
+      groupId: message.group_id,
+      senderId: message.sender_user_id,
+      senderUsername: account?.username ?? "Member",
+      senderIsPremium: account ? profileIsPremium(account.profile_data) : false,
+      ageSpace: message.age_space,
+      body: message.body,
+      createdAt: message.created_at,
+    };
+  });
+
+  const owner = group.owner_user_id ? accountById.get(group.owner_user_id) : undefined;
+  return {
+    group: mapPersistentGroup(group, viewer, memberships, owner?.username ?? null),
+    messages,
+    members,
+    pendingRequests,
+  };
+}
+
+export async function createPersistentGroup(input: {
+  user: UserProfile;
+  name: string;
+  description: string;
+  category: string;
+  visibility: GroupVisibility;
+  coverImageUrl: string | null;
+  rules: string[];
+}): Promise<{ group: CommunityGroup; walletBalanceInr: number }> {
+  assertValidAppUserId(input.user.id, "owner");
+  const name = input.name.trim().replace(/\s+/g, " ");
+  const description = input.description.trim();
+  const category = input.category.trim().slice(0, 48) || "Community";
+  if (name.length < 3 || name.length > 48) {
+    throw new AppError(400, "Group name must be 3–48 characters.", "INVALID_GROUP_NAME");
+  }
+  if (description.length < 10 || description.length > 280) {
+    throw new AppError(400, "Description must be 10–280 characters.", "INVALID_DESCRIPTION");
+  }
+  if (input.visibility !== "public" && input.visibility !== "private") {
+    throw new AppError(400, "Group visibility is invalid.", "INVALID_VISIBILITY");
+  }
+  if (input.coverImageUrl && (!input.coverImageUrl.startsWith("https://") || input.coverImageUrl.length > 2048)) {
+    throw new AppError(400, "Group cover image URL must use HTTPS.", "INVALID_IMAGE_URL");
+  }
+  const rules = input.rules.map((rule) => rule.trim()).filter(Boolean).slice(0, 6);
+  const client = getSupabaseAdminClient();
+  const { data, error } = await client.rpc("gl_group_create", {
+    p_owner_user_id: input.user.id,
+    p_name: name,
+    p_description: description,
+    p_category: category,
+    p_visibility: input.visibility,
+    p_cover_image_url: input.coverImageUrl,
+    p_rules: rules,
+  });
+  if (error) throwDatabaseError(error, "The group could not be created.");
+  const created = data as DbPersistentGroup;
+  const group: CommunityGroup = {
+    id: created.id,
+    slug: created.slug,
+    name: created.name,
+    description: created.description,
+    category: created.category,
+    coverImageUrl: created.cover_image_url,
+    rules: created.rules ?? [],
+    isOfficial: created.is_official,
+    visibility: created.visibility,
+    entryFeeInr: 0,
+    creationFeeInr: 0,
+    ownerUserId: created.owner_user_id,
+    ownerUsername: input.user.username,
+    status: created.status,
+    isEnabled: created.is_enabled,
+    memberCount: 1,
+    myMembershipStatus: "active",
+    myRole: "owner",
+    createdAt: created.created_at,
+    updatedAt: created.updated_at,
+  };
+  return { group, walletBalanceInr: input.user.walletBalanceInr };
+}
+
+export async function joinPersistentGroup(
+  user: UserProfile,
+  groupId: string,
+): Promise<{ group: CommunityGroup; status: "active" | "pending"; walletBalanceInr: number }> {
+  assertValidAppUserId(user.id, "member");
+  assertValidGroupId(groupId);
+  const client = getSupabaseAdminClient();
+  const { data, error } = await client.rpc("gl_group_join", {
+    p_user_id: user.id,
+    p_group_id: groupId,
+  });
+  if (error) throwDatabaseError(error, "The group join request could not be saved.");
+  const result = data as { status: "active" | "pending" };
+  const groups = await listPersistentGroups(user);
+  const group = groups.find((item) => item.id === groupId);
+  if (!group) throw new AppError(404, "Group not found.", "GROUP_NOT_FOUND");
+  return {
+    group,
+    status: result.status,
+    walletBalanceInr: user.walletBalanceInr,
+  };
+}
+
+export async function leavePersistentGroup(user: UserProfile, groupId: string): Promise<void> {
+  assertValidAppUserId(user.id, "member");
+  assertValidGroupId(groupId);
+  const client = getSupabaseAdminClient();
+  const { error } = await client.rpc("gl_group_leave", {
+    p_user_id: user.id,
+    p_group_id: groupId,
+  });
+  if (error) throwDatabaseError(error, "You could not leave this group.");
+}
+
+export async function sendPersistentGroupMessage(
+  user: UserProfile,
+  groupId: string,
+  body: string,
+): Promise<GroupMessage> {
+  assertValidAppUserId(user.id, "sender");
+  assertValidGroupId(groupId);
+  const clean = body.trim();
+  if (!clean || clean.length > 1200) {
+    throw new AppError(400, "Message must be 1–1200 characters.", "INVALID_MESSAGE");
+  }
+  const client = getSupabaseAdminClient();
+  const { data, error } = await client.rpc("gl_group_send_message", {
+    p_sender_user_id: user.id,
+    p_group_id: groupId,
+    p_body: clean,
+  });
+  if (error) throwDatabaseError(error, "The group message could not be saved.");
+  const row = data as DbPersistentGroupMessage;
+  return {
+    id: row.id,
+    groupId: row.group_id,
+    senderId: row.sender_user_id,
+    senderUsername: user.username,
+    senderIsPremium: user.isPremium,
+    ageSpace: row.age_space,
+    body: row.body,
+    createdAt: row.created_at,
+  };
+}
+
+export async function reportPersistentGroup(
+  user: UserProfile,
+  groupId: string,
+  input: { messageId?: string | null; reason: string; details?: string },
+): Promise<GroupReport> {
+  assertValidAppUserId(user.id, "reporter");
+  assertValidGroupId(groupId);
+  const reason = input.reason.trim();
+  if (reason.length < 3 || reason.length > 140) {
+    throw new AppError(400, "Please enter a brief report reason.", "INVALID_REASON");
+  }
+  const messageId = input.messageId ?? null;
+  if (messageId) assertValidGroupId(messageId);
+  const client = getSupabaseAdminClient();
+  const { data, error } = await client.rpc("gl_group_report", {
+    p_reporter_user_id: user.id,
+    p_group_id: groupId,
+    p_message_id: messageId,
+    p_reason: reason,
+    p_details: (input.details ?? "").trim().slice(0, 800),
+  });
+  if (error) throwDatabaseError(error, "The group report could not be submitted.");
+  const report = data as DbPersistentGroupReport;
+  const [{ data: groupData, error: groupError }] = await Promise.all([
+    client.from("girlloop_groups").select("name").eq("id", groupId).single(),
+  ]);
+  if (groupError) throwDatabaseError(groupError, "The reported group could not be loaded.");
+  return mapPersistentGroupReport(report, String(groupData.name), user.username);
+}
+
+export async function moderatePersistentGroup(input: {
+  actor: UserProfile;
+  groupId: string;
+  action: "approve_member" | "decline_member" | "remove_member" | "delete_message";
+  targetUserId?: string;
+  messageId?: string;
+}): Promise<void> {
+  assertValidAppUserId(input.actor.id, "moderator");
+  assertValidGroupId(input.groupId);
+  if (input.targetUserId) assertValidAppUserId(input.targetUserId, "target member");
+  if (input.messageId) assertValidGroupId(input.messageId);
+  const client = getSupabaseAdminClient();
+  const { error } = await client.rpc("gl_group_moderate", {
+    p_actor_user_id: input.actor.id,
+    p_group_id: input.groupId,
+    p_action: input.action,
+    p_target_user_id: input.targetUserId ?? null,
+    p_message_id: input.messageId ?? null,
+  });
+  if (error) throwDatabaseError(error, "The group moderation action could not be saved.");
+}
+
+export async function adminUpdatePersistentGroup(input: {
+  admin: UserProfile;
+  groupId: string;
+  entryFeeInr?: number;
+  isEnabled?: boolean;
+  status?: GroupStatus;
+}): Promise<CommunityGroup> {
+  if (!isPersistentGroupAdmin(input.admin)) {
+    throw new AppError(403, "Administrator access is required.", "FORBIDDEN");
+  }
+  assertValidGroupId(input.groupId);
+  if (input.entryFeeInr !== undefined && Number(input.entryFeeInr) !== 0) {
+    throw new AppError(400, "Group fees are disabled. All groups are free.", "GROUP_FEES_DISABLED");
+  }
+  const client = getSupabaseAdminClient();
+  const { error } = await client.rpc("gl_group_admin_update", {
+    p_actor_user_id: input.admin.id,
+    p_group_id: input.groupId,
+    p_is_enabled: input.isEnabled ?? null,
+    p_status: input.status ?? null,
+  });
+  if (error) throwDatabaseError(error, "The group settings could not be saved.");
+  const groups = await listPersistentGroups(input.admin, true);
+  const updated = groups.find((group) => group.id === input.groupId);
+  if (!updated) throw new AppError(404, "Group not found.", "GROUP_NOT_FOUND");
+  return updated;
+}
+
+export async function listPersistentGroupReports(): Promise<GroupReport[]> {
+  const client = getSupabaseAdminClient();
+  const { data, error } = await client
+    .from("girlloop_group_reports")
+    .select("id,group_id,message_id,reporter_user_id,reason,details,status,admin_notes,reviewed_by_user_id,created_at,reviewed_at")
+    .order("created_at", { ascending: false })
+    .limit(300);
+  if (error) throwDatabaseError(error, "Group reports could not be loaded.");
+  const rows = (data ?? []) as DbPersistentGroupReport[];
+  if (rows.length === 0) return [];
+  const groupIds = Array.from(new Set(rows.map((row) => row.group_id)));
+  const reporterIds = Array.from(new Set(rows.map((row) => row.reporter_user_id)));
+  const [{ data: groupRows, error: groupError }, reporterAccounts] = await Promise.all([
+    client.from("girlloop_groups").select("id,name").in("id", groupIds),
+    getPersistentAppAccountsByIds(reporterIds),
+  ]);
+  if (groupError) throwDatabaseError(groupError, "Reported groups could not be loaded.");
+  const groupNames = new Map((groupRows ?? []).map((row) => [String(row.id), String(row.name)]));
+  const usernames = new Map(reporterAccounts.map((account) => [account.app_user_id, account.username]));
+  return rows.map((row) =>
+    mapPersistentGroupReport(
+      row,
+      groupNames.get(row.group_id) ?? "Group",
+      usernames.get(row.reporter_user_id) ?? "Member",
+    ),
+  );
+}
+
+export async function reviewPersistentGroupReport(input: {
+  admin: UserProfile;
+  reportId: string;
+  status: CallReportStatus;
+  adminNotes?: string;
+  suspendGroup?: boolean;
+}): Promise<GroupReport> {
+  if (!isPersistentGroupAdmin(input.admin)) {
+    throw new AppError(403, "Administrator access is required.", "FORBIDDEN");
+  }
+  assertValidGroupId(input.reportId);
+  const client = getSupabaseAdminClient();
+  const { error } = await client.rpc("gl_group_review_report", {
+    p_actor_user_id: input.admin.id,
+    p_report_id: input.reportId,
+    p_status: input.status,
+    p_admin_notes: input.adminNotes ?? "",
+    p_suspend_group: Boolean(input.suspendGroup),
+  });
+  if (error) throwDatabaseError(error, "The group report review could not be saved.");
+  const report = (await listPersistentGroupReports()).find((item) => item.id === input.reportId);
+  if (!report) throw new AppError(404, "Group report not found.", "NOT_FOUND");
+  return report;
 }
