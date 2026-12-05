@@ -116,8 +116,11 @@ type AuthContextValue = {
   presenceStatus: PresenceStatus;
   notifications: AppNotification[];
   unreadNotificationsCount: number;
+  hasMoreNotifications: boolean;
+  loadingMoreNotifications: boolean;
   refreshMe: () => Promise<UserProfile | null>;
   refreshNotifications: () => Promise<void>;
+  loadMoreNotifications: () => Promise<void>;
   markNotificationsRead: (ids?: string[]) => Promise<void>;
   verifyAge: (input: {
     age: number;
@@ -235,6 +238,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [activeUsersCount, setActiveUsersCount] = useState<number | null>(null);
   const [presenceStatus, setPresenceStatus] = useState<PresenceStatus>("loading");
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
+  const [notificationCursor, setNotificationCursor] = useState<string | null>(null);
+  const [hasMoreNotifications, setHasMoreNotifications] = useState(false);
+  const [loadingMoreNotifications, setLoadingMoreNotifications] = useState(false);
+  const notificationCursorRef = useRef<string | null>(null);
+  const loadedOlderNotificationsRef = useRef(false);
 
   const listenersRef = useRef<Set<(event: RealtimeEvent) => void>>(new Set());
   const anonClientIdRef = useRef<string>(createClientId());
@@ -248,12 +256,59 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const refreshNotifications = useCallback(async () => {
     try {
-      const res = await apiRequest<{ notifications: AppNotification[] }>("/api/notifications");
-      setNotifications(res.notifications);
+      const res = await apiRequest<{
+        notifications: AppNotification[];
+        nextCursor?: string | null;
+        hasMore?: boolean;
+      }>("/api/notifications?limit=50");
+      setNotifications((prev) => {
+        const byId = new Map<string, AppNotification>();
+        for (const item of prev) byId.set(item.id, item);
+        for (const item of res.notifications) byId.set(item.id, item);
+        return [...byId.values()].sort(
+          (a, b) =>
+            Date.parse(b.createdAt) - Date.parse(a.createdAt) || b.id.localeCompare(a.id),
+        );
+      });
+      if (!loadedOlderNotificationsRef.current) {
+        notificationCursorRef.current = res.nextCursor ?? null;
+        setNotificationCursor(res.nextCursor ?? null);
+        setHasMoreNotifications(Boolean(res.hasMore));
+      }
     } catch {
-      // ignore unauthenticated or transient errors
+      // Keep the last successful notification snapshot during transient failures.
     }
   }, []);
+
+  const loadMoreNotifications = useCallback(async () => {
+    const cursor = notificationCursorRef.current;
+    if (!cursor || loadingMoreNotifications) return;
+    setLoadingMoreNotifications(true);
+    try {
+      const query = new URLSearchParams({ cursor, limit: "50" });
+      const page = await apiRequest<{
+        notifications: AppNotification[];
+        nextCursor: string | null;
+        hasMore: boolean;
+      }>(`/api/notifications?${query.toString()}`);
+      setNotifications((prev) => {
+        const byId = new Map(prev.map((item) => [item.id, item]));
+        for (const item of page.notifications) byId.set(item.id, item);
+        return [...byId.values()].sort(
+          (a, b) =>
+            Date.parse(b.createdAt) - Date.parse(a.createdAt) || b.id.localeCompare(a.id),
+        );
+      });
+      notificationCursorRef.current = page.nextCursor;
+      setNotificationCursor(page.nextCursor);
+      setHasMoreNotifications(page.hasMore);
+      loadedOlderNotificationsRef.current = true;
+    } catch {
+      // Preserve the cursor so the user can retry.
+    } finally {
+      setLoadingMoreNotifications(false);
+    }
+  }, [loadingMoreNotifications]);
 
   const markNotificationsRead = useCallback(async (ids?: string[]) => {
     await apiRequest("/api/notifications/read", {
@@ -302,11 +357,56 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [refreshMe]);
 
   useEffect(() => {
+    loadedOlderNotificationsRef.current = false;
+    notificationCursorRef.current = null;
+    setNotificationCursor(null);
+    setHasMoreNotifications(false);
     if (!user?.id) {
       setNotifications([]);
       return;
     }
+    setNotifications([]);
     void refreshNotifications();
+  }, [user?.id, refreshNotifications]);
+
+  // Durable polling closes the cross-instance gap left by the process-local SSE relay.
+  // Poll only while the tab is visible; reconnect immediately on focus/visibility/online.
+  useEffect(() => {
+    if (!user?.id || typeof window === "undefined") return undefined;
+    let closed = false;
+    let inFlight = false;
+    let timer: ReturnType<typeof setInterval> | null = null;
+
+    const sync = async () => {
+      if (closed || inFlight || document.visibilityState === "hidden" || !navigator.onLine) {
+        return;
+      }
+      inFlight = true;
+      try {
+        await refreshNotifications();
+      } finally {
+        inFlight = false;
+      }
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") void sync();
+    };
+    const onOnline = () => void sync();
+    const onFocus = () => void sync();
+
+    void sync();
+    timer = setInterval(() => void sync(), 30_000);
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("online", onOnline);
+    window.addEventListener("focus", onFocus);
+
+    return () => {
+      closed = true;
+      if (timer) clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("focus", onFocus);
+    };
   }, [user?.id, refreshNotifications]);
 
   // Apply dynamic website branding colors & favicon when customized in Admin
@@ -627,6 +727,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setMemoryBearerToken(null);
     setUser(null);
     setNotifications([]);
+    notificationCursorRef.current = null;
+    setNotificationCursor(null);
+    setHasMoreNotifications(false);
+    loadedOlderNotificationsRef.current = false;
   }, []);
 
   const updateProfile = useCallback(
@@ -697,8 +801,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         presenceStatus,
         notifications,
         unreadNotificationsCount,
+        hasMoreNotifications,
+        loadingMoreNotifications,
         refreshMe,
         refreshNotifications,
+        loadMoreNotifications,
         markNotificationsRead,
         verifyAge,
         signup,
