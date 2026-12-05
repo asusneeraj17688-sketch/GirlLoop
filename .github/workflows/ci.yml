@@ -2,9 +2,9 @@ name: GirlLoop CI
 
 on:
   pull_request:
-    branches: [main, persistent-account-sessions, durable-friends-direct-messages, durable-age-separated-groups, release-gates-and-deployment-readiness, stage-7-durable-notifications-schema, stage-7c-outbox-claim-retry-rpcs, stage-7d-notification-outbox-worker, stage-7e-notification-replay-cursors, stage-7f-notification-client-reconnect, stage-7g-api-rate-limits-abuse-controls, stage-8-production-safety-gates-and-request-hardening]
+    branches: [main, persistent-account-sessions, durable-friends-direct-messages, durable-age-separated-groups, release-gates-and-deployment-readiness, stage-7-durable-notifications-schema, stage-7c-outbox-claim-retry-rpcs, stage-7d-notification-outbox-worker, stage-7e-notification-replay-cursors, stage-7f-notification-client-reconnect, stage-7g-api-rate-limits-abuse-controls, stage-8-production-safety-gates-and-request-hardening, stage-9-account-session-revocation]
   push:
-    branches: [main, safe-production-hardening, admin-approved-wallet-and-bans, persistent-account-sessions, durable-friends-direct-messages, durable-age-separated-groups, release-gates-and-deployment-readiness, stage-7-durable-notifications-schema, stage-7d-notification-outbox-worker, stage-7e-notification-replay-cursors, stage-7g-api-rate-limits-abuse-controls, stage-8-production-safety-gates-and-request-hardening]
+    branches: [main, safe-production-hardening, admin-approved-wallet-and-bans, persistent-account-sessions, durable-friends-direct-messages, durable-age-separated-groups, release-gates-and-deployment-readiness, stage-7-durable-notifications-schema, stage-7d-notification-outbox-worker, stage-7e-notification-replay-cursors, stage-7g-api-rate-limits-abuse-controls, stage-8-production-safety-gates-and-request-hardening, stage-9-account-session-revocation]
 
 permissions:
   contents: read
@@ -40,6 +40,8 @@ jobs:
           src/server/launch-gates.ts
           src/server/response-security.ts
           src/server/api-rate-limit.ts
+          src/context/AuthContext.tsx
+          src/routes/profile.tsx
           src/server/ice-config.ts
           src/server/supabase-admin.ts
           src/server/store.ts
@@ -52,6 +54,7 @@ jobs:
           src/test/persistent-groups.test.ts
           src/test/api-rate-limit.test.ts
           src/test/server-response-security.test.ts
+          src/test/setup.ts
 
       - name: Lint
         run: bun run lint

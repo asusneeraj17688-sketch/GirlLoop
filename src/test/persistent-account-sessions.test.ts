@@ -66,6 +66,8 @@ describe("persistent app accounts and hashed sessions", () => {
     vi.mocked(secureAdmin.persistPersistentAppAccount).mockResolvedValue(undefined);
     vi.mocked(secureAdmin.persistPersistentAppSession).mockResolvedValue(undefined);
     vi.mocked(secureAdmin.deletePersistentAppSession).mockResolvedValue(undefined);
+    vi.mocked(secureAdmin.revokePersistentAppSessions).mockClear();
+    vi.mocked(secureAdmin.revokePersistentAppSessions).mockResolvedValue(undefined);
   });
 
   afterEach(() => {
@@ -166,6 +168,50 @@ describe("persistent app accounts and hashed sessions", () => {
       created.user.id,
       expect.any(String),
     );
+  });
+
+  it("revokes every persisted and in-process session for the authenticated account", async () => {
+    const identity = uniqueIdentity();
+    const first = serverStore.signup({
+      email: identity.email,
+      password: "LongTestPassword123!",
+      username: identity.username,
+      gender: "female",
+      age: 24,
+    });
+    const second = serverStore.login({
+      email: identity.email,
+      password: "LongTestPassword123!",
+    });
+    const snapshot = serverStore.getPersistentAccountSnapshot(first.user.id)!;
+    const savedAccount = makePersistedAccount(snapshot.profileData, snapshot.passwordHash!);
+    const expiresAt = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+    vi.mocked(secureAdmin.findPersistentAppSession).mockResolvedValue({
+      app_user_id: first.user.id,
+      expires_at: expiresAt,
+      account: savedAccount,
+    });
+
+    const result = await apiJson<{ ok: boolean }>("/api/auth/logout-all", {
+      method: "POST",
+      token: first.token,
+    });
+
+    expect(result.status).toBe(200);
+    expect(result.data.ok).toBe(true);
+    expect(secureAdmin.revokePersistentAppSessions).toHaveBeenCalledWith(first.user.id);
+    expect(() => serverStore.requireUser(first.token)).toThrow();
+    expect(() => serverStore.requireUser(second.token)).toThrow();
+  });
+
+  it("does not allow unauthenticated users to revoke account sessions", async () => {
+    const result = await apiJson<{ code: string }>("/api/auth/logout-all", {
+      method: "POST",
+    });
+
+    expect(result.status).toBe(401);
+    expect(result.data.code).toBe("UNAUTHORIZED");
+    expect(secureAdmin.revokePersistentAppSessions).not.toHaveBeenCalled();
   });
 
   it("restores a hashed database session for /api/auth/me", async () => {

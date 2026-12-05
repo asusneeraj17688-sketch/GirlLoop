@@ -17,6 +17,7 @@ const SAFE_DURING_LAUNCH_HOLD = new Set([
   "GET /api/site-config",
   "GET /api/download",
   "POST /api/auth/logout",
+  "POST /api/auth/logout-all",
 ]);
 
 export function getProductionLaunchBlockers(): string[] {

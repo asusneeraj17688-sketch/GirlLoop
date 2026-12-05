@@ -146,6 +146,22 @@ describe("production safety gates", () => {
     }
   });
 
+  it("allows account session revocation while the public production launch is held", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    try {
+      const response = await handleApiRequest(
+        new Request("https://girlloop.example/api/auth/logout-all", { method: "POST" }),
+      );
+
+      expect(response?.status).toBe(401);
+      await expect(response?.json()).resolves.toMatchObject({
+        code: "UNAUTHORIZED",
+      });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("keeps readiness closed in production even when the database responds", async () => {
     vi.stubEnv("NODE_ENV", "production");
     vi.mocked(isPersistentAuthConfigured).mockReturnValue(true);

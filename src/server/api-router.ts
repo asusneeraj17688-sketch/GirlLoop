@@ -44,6 +44,7 @@ import {
   persistPersistentAppAccount,
   persistPersistentAppSession,
   deletePersistentAppSession,
+  revokePersistentAppSessions,
   listAdminWalletData,
   resolvePersistentAppAccount,
   getPersistentAppAccountsByIds,
@@ -699,6 +700,23 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
           { "retry-after": String(limit.retryAfterSeconds) },
         );
       }
+    }
+
+    if (method === "POST" && path === "/api/auth/logout-all") {
+      if (currentUser.isGuest) {
+        throw new AppError(
+          403,
+          "Create a registered account before managing account sessions.",
+          "ACCOUNT_REQUIRED",
+        );
+      }
+      if (isPersistentAuthConfigured()) {
+        await revokePersistentAppSessions(currentUser.id);
+      }
+      serverStore.logoutAll(currentUser.id);
+      return jsonResponse({ ok: true }, 200, {
+        "set-cookie": buildSessionCookie(request, "", 0),
+      });
     }
 
     if (isPaymentMutation) {
