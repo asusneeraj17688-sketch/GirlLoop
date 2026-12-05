@@ -56,7 +56,6 @@ export type AdminWalletData = {
   walletCreditRequests: WalletCreditRequest[];
 };
 
-
 export type PersistentAppAccountRow = {
   app_user_id: string;
   email: string | null;
@@ -76,11 +75,7 @@ export type PersistentAppSessionAccount = {
 
 function persistentAuthIsConfigured(): boolean {
   const url = process.env["SUPABASE_URL"] || process.env["VITE_SUPABASE_URL"];
-  return Boolean(
-    url &&
-      url.startsWith("https://") &&
-      process.env["SUPABASE_SERVICE_ROLE_KEY"],
-  );
+  return Boolean(url && url.startsWith("https://") && process.env["SUPABASE_SERVICE_ROLE_KEY"]);
 }
 
 export function isPersistentAuthConfigured(): boolean {
@@ -169,7 +164,11 @@ export async function persistPersistentAppAccount(input: {
     !username ||
     (isGuest ? Boolean(rawEmail) || input.passwordHash !== null : !email || !input.passwordHash)
   ) {
-    throw new AppError(400, "The account cannot be saved because its identity is invalid.", "INVALID_ACCOUNT");
+    throw new AppError(
+      400,
+      "The account cannot be saved because its identity is invalid.",
+      "INVALID_ACCOUNT",
+    );
   }
 
   const { error } = await client.from("girlloop_app_accounts").upsert(

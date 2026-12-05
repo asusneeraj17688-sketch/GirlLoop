@@ -144,15 +144,8 @@ async function restorePersistentSession(token: string | null): Promise<void> {
     serverStore.logout(token);
     return;
   }
-  serverStore.hydratePersistentAccount(
-    saved.account.profile_data,
-    saved.account.password_hash,
-  );
-  serverStore.restorePersistentSession(
-    token,
-    saved.app_user_id,
-    Date.parse(saved.expires_at),
-  );
+  serverStore.hydratePersistentAccount(saved.account.profile_data, saved.account.password_hash);
+  serverStore.restorePersistentSession(token, saved.app_user_id, Date.parse(saved.expires_at));
 }
 
 async function persistUserAndSession(userId: string, token: string): Promise<void> {
