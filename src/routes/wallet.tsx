@@ -1,40 +1,312 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { AppShell } from "@/components/gl/AppShell";
+import { useCallback, useEffect, useState } from "react";
+import { CheckCircle2, Clock3, Wallet as WalletIcon, XCircle } from "lucide-react";
+import { AppShell, Panel } from "@/components/gl/AppShell";
+import { useAuth } from "@/context/AuthContext";
+import { ApiRequestError, apiRequest } from "@/lib/api-client";
 import { pageHead } from "@/lib/seo";
+import type { WalletCreditRequest, WalletTransaction } from "@/lib/types";
 
 export const Route = createFileRoute("/wallet")({
-  head: () => pageHead("Wallet", "Wallet payments are temporarily unavailable."),
+  head: () =>
+    pageHead("Wallet", "View your GirlLoop balance and request an administrator-approved credit."),
   component: WalletPage,
 });
 
+type WalletData = {
+  balanceInr: number;
+  totalCreditedInr: number;
+  totalDebitedInr: number;
+  pendingRequest: WalletCreditRequest | null;
+  creditRequests: WalletCreditRequest[];
+  transactions: WalletTransaction[];
+};
+
+function formatDate(value: string): string {
+  return new Date(value).toLocaleString("en-IN", {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
+}
+
+function statusLabel(status: WalletCreditRequest["status"]): string {
+  if (status === "approved") return "Approved";
+  if (status === "rejected") return "Not approved";
+  return "Waiting for review";
+}
+
 function WalletPage() {
+  const { user, loading } = useAuth();
+  const [wallet, setWallet] = useState<WalletData | null>(null);
+  const [amount, setAmount] = useState("100");
+  const [reason, setReason] = useState("");
+  const [loadingWallet, setLoadingWallet] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState("");
+
+  const loadWallet = useCallback(async () => {
+    if (!user || user.isGuest) return;
+    setLoadingWallet(true);
+    try {
+      const data = await apiRequest<WalletData>("/api/wallet");
+      setWallet(data);
+      setError("");
+    } catch (err) {
+      setError(
+        err instanceof ApiRequestError
+          ? err.message
+          : "Wallet information could not be loaded. Please try again.",
+      );
+    } finally {
+      setLoadingWallet(false);
+    }
+  }, [user]);
+
+  useEffect(() => {
+    void loadWallet();
+  }, [loadWallet]);
+
+  const submitRequest = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const amountNumber = Number(amount);
+    if (!Number.isInteger(amountNumber) || amountNumber < 1 || amountNumber > 50000) {
+      setError("Enter a whole-number amount between ₹1 and ₹50,000.");
+      return;
+    }
+    if (reason.trim().length < 3) {
+      setError("Please explain why you are requesting this balance credit.");
+      return;
+    }
+
+    setSubmitting(true);
+    setError("");
+    try {
+      await apiRequest("/api/wallet/credit-requests", {
+        method: "POST",
+        body: JSON.stringify({ amountInr: amountNumber, reason: reason.trim() }),
+      });
+      setReason("");
+      await loadWallet();
+    } catch (err) {
+      setError(
+        err instanceof ApiRequestError
+          ? err.message
+          : "Your request could not be submitted. Please try again.",
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   return (
     <AppShell title="Wallet">
-      <section
-        role="status"
-        className="mx-auto max-w-2xl rounded-2xl border border-amber-500/30 bg-card p-6 sm:p-8"
-      >
-        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-amber-500">
-          Temporarily paused
-        </p>
-        <h1 className="mt-2 font-display text-2xl font-bold">
-          Wallet payments are not available yet
-        </h1>
-        <p className="mt-3 text-sm leading-6 text-muted-foreground">
-          GirlLoop is completing its secure, permanent balance and payment records. You cannot add
-          money, spend a balance, or receive a wallet credit while this work is in progress.
-        </p>
-        <p className="mt-3 text-sm leading-6 text-muted-foreground">
-          Please do not transfer money to any payment address claiming to be GirlLoop. No payment
-          will be requested from this screen.
-        </p>
-        <Link
-          to="/groups"
-          className="mt-6 inline-flex items-center rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground hover:brightness-110"
-        >
-          Explore communities
-        </Link>
-      </section>
+      {loading ? (
+        <Panel>
+          <p className="text-sm text-muted-foreground">Loading your account…</p>
+        </Panel>
+      ) : !user || user.isGuest ? (
+        <Panel className="mx-auto max-w-xl text-center">
+          <WalletIcon className="mx-auto h-9 w-9 text-primary" />
+          <h1 className="mt-3 font-display text-xl font-bold">Account required</h1>
+          <p className="mt-2 text-sm text-muted-foreground">
+            Create an account or sign in to view your wallet and request a balance credit.
+          </p>
+          <Link
+            to="/auth"
+            search={{ mode: "signup" }}
+            className="mt-5 inline-flex rounded-lg bg-gradient-brand px-4 py-2.5 text-sm font-semibold text-primary-foreground"
+          >
+            Create account
+          </Link>
+        </Panel>
+      ) : (
+        <div className="mx-auto max-w-5xl space-y-5">
+          <section className="rounded-2xl border border-primary/20 bg-gradient-to-br from-primary/10 via-card to-card p-5 sm:p-7">
+            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-primary">
+              Your GirlLoop balance
+            </p>
+            <p className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">
+              ₹{(wallet?.balanceInr ?? user.walletBalanceInr ?? 0).toLocaleString("en-IN")}
+            </p>
+            <p className="mt-2 text-xs text-muted-foreground">
+              Balance credits are added only after an administrator reviews and approves your
+              request.
+            </p>
+            <div className="mt-5 grid grid-cols-2 gap-3">
+              <div className="rounded-xl border border-border bg-background/60 p-3">
+                <p className="text-xs text-muted-foreground">Total credited</p>
+                <p className="mt-1 font-semibold">
+                  ₹{(wallet?.totalCreditedInr ?? 0).toLocaleString("en-IN")}
+                </p>
+              </div>
+              <div className="rounded-xl border border-border bg-background/60 p-3">
+                <p className="text-xs text-muted-foreground">Total debited</p>
+                <p className="mt-1 font-semibold">
+                  ₹{(wallet?.totalDebitedInr ?? 0).toLocaleString("en-IN")}
+                </p>
+              </div>
+            </div>
+          </section>
+
+          <div className="grid gap-5 lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)]">
+            <Panel title="Request a balance credit">
+              {wallet?.pendingRequest ? (
+                <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4">
+                  <div className="flex items-center gap-2 font-semibold text-amber-500">
+                    <Clock3 className="h-4 w-4" /> Request waiting for review
+                  </div>
+                  <p className="mt-2 text-2xl font-bold">
+                    ₹{wallet.pendingRequest.amountInr.toLocaleString("en-IN")}
+                  </p>
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    {wallet.pendingRequest.reason}
+                  </p>
+                  <p className="mt-2 text-xs text-muted-foreground">
+                    Submitted {formatDate(wallet.pendingRequest.createdAt)}
+                  </p>
+                  <p className="mt-3 text-xs text-muted-foreground">
+                    You can submit another request after this one has been reviewed.
+                  </p>
+                </div>
+              ) : (
+                <form onSubmit={submitRequest} className="space-y-3">
+                  <label className="block text-sm font-medium">
+                    Amount (₹)
+                    <input
+                      type="number"
+                      min={1}
+                      max={50000}
+                      step={1}
+                      required
+                      value={amount}
+                      onChange={(event) => setAmount(event.target.value)}
+                      className="mt-1.5 w-full rounded-lg border border-input bg-background px-3 py-2.5"
+                    />
+                  </label>
+                  <label className="block text-sm font-medium">
+                    Reason for the request
+                    <textarea
+                      required
+                      minLength={3}
+                      maxLength={160}
+                      rows={3}
+                      value={reason}
+                      onChange={(event) => setReason(event.target.value)}
+                      placeholder="Write a short reason for the administrator…"
+                      className="mt-1.5 w-full rounded-lg border border-input bg-background px-3 py-2.5 text-sm"
+                    />
+                  </label>
+                  <p className="text-xs leading-5 text-muted-foreground">
+                    Submitting this form does not add money. Your balance changes only after an
+                    administrator approves the request.
+                  </p>
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    className="w-full rounded-lg bg-gradient-brand px-4 py-2.5 text-sm font-semibold text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {submitting ? "Submitting…" : "Submit for admin approval"}
+                  </button>
+                </form>
+              )}
+              {error && (
+                <p
+                  role="alert"
+                  className="mt-3 rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive"
+                >
+                  {error}
+                </p>
+              )}
+              <button
+                type="button"
+                onClick={() => void loadWallet()}
+                disabled={loadingWallet}
+                className="mt-3 text-xs font-medium text-primary hover:underline disabled:opacity-50"
+              >
+                {loadingWallet ? "Refreshing…" : "Refresh wallet"}
+              </button>
+            </Panel>
+
+            <Panel title="Your credit requests">
+              {!wallet?.creditRequests.length ? (
+                <p className="text-sm text-muted-foreground">
+                  You have not submitted any requests.
+                </p>
+              ) : (
+                <ul className="divide-y divide-border">
+                  {wallet.creditRequests.map((request) => (
+                    <li
+                      key={request.id}
+                      className="flex items-start justify-between gap-3 py-3 first:pt-0 last:pb-0"
+                    >
+                      <div className="min-w-0">
+                        <p className="font-semibold">
+                          ₹{request.amountInr.toLocaleString("en-IN")}
+                        </p>
+                        <p className="mt-0.5 text-xs text-muted-foreground">{request.reason}</p>
+                        <p className="mt-1 text-[11px] text-muted-foreground">
+                          {formatDate(request.createdAt)}
+                        </p>
+                        {request.adminNote && (
+                          <p className="mt-1 text-xs text-muted-foreground">
+                            Admin note: {request.adminNote}
+                          </p>
+                        )}
+                      </div>
+                      <span
+                        className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold ${
+                          request.status === "approved"
+                            ? "bg-emerald-500/10 text-emerald-500"
+                            : request.status === "rejected"
+                              ? "bg-destructive/10 text-destructive"
+                              : "bg-amber-500/10 text-amber-500"
+                        }`}
+                      >
+                        {request.status === "approved" ? (
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                        ) : request.status === "rejected" ? (
+                          <XCircle className="h-3.5 w-3.5" />
+                        ) : (
+                          <Clock3 className="h-3.5 w-3.5" />
+                        )}
+                        {statusLabel(request.status)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Panel>
+          </div>
+
+          <Panel title="Balance history">
+            {!wallet?.transactions.length ? (
+              <p className="text-sm text-muted-foreground">No balance changes yet.</p>
+            ) : (
+              <ul className="divide-y divide-border">
+                {wallet.transactions.map((transaction) => (
+                  <li
+                    key={transaction.id}
+                    className="flex items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium">{transaction.description}</p>
+                      <p className="mt-0.5 text-xs text-muted-foreground">
+                        {formatDate(transaction.createdAt)}
+                      </p>
+                    </div>
+                    <p
+                      className={`shrink-0 font-semibold ${transaction.kind === "credit" ? "text-emerald-500" : "text-foreground"}`}
+                    >
+                      {transaction.kind === "credit" ? "+" : "−"}₹
+                      {transaction.amountInr.toLocaleString("en-IN")}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Panel>
+        </div>
+      )}
     </AppShell>
   );
 }

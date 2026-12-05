@@ -86,13 +86,7 @@ export function getSafeCallingEnvStatus(): CallingEnvStatus {
     process.env["TURN_STATIC_SECRET"]?.trim() ||
     (process.env["TURN_USERNAME"]?.trim() && process.env["TURN_CREDENTIAL"]?.trim()),
   );
-  const paymentModeRaw = process.env["PAYMENT_GATEWAY_MODE"]?.trim().toLowerCase();
-  const hasGatewayKeys = Boolean(
-    process.env["PAYMENT_GATEWAY_KEY_ID"]?.trim() &&
-    process.env["PAYMENT_GATEWAY_KEY_SECRET"]?.trim(),
-  );
-  const paymentGatewayMode: "test" | "live" =
-    paymentModeRaw === "live" && hasGatewayKeys ? "live" : "test";
+  const paymentGatewayMode = "disabled" as const;
 
   return {
     supabaseConfigured,
@@ -100,7 +94,7 @@ export function getSafeCallingEnvStatus(): CallingEnvStatus {
     turnProviderName: process.env["TURN_PROVIDER_NAME"]?.trim() || "unconfigured",
     adminPasscodeConfigured: Boolean(process.env["ADMIN_PASSCODE"]?.trim()),
     paymentGatewayMode,
-    paymentWebhookConfigured: Boolean(process.env["PAYMENT_WEBHOOK_SECRET"]?.trim()),
+    paymentWebhookConfigured: false,
     adProviderConfigured: Boolean(process.env["AD_PROVIDER_CLIENT_ID"]?.trim()),
   };
 }
