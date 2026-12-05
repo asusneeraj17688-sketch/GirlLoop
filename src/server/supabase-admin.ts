@@ -605,7 +605,6 @@ function assertValidAppUserId(value: string, label: string): void {
   }
 }
 
-
 export async function resolvePersistentAppAccount(
   identifier: string,
 ): Promise<PersistentAppAccountRow | null> {
