@@ -287,7 +287,10 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         });
         if (!limit.allowed) {
           return jsonResponse(
-            { error: "Too many attempts. Please wait before trying again.", code: "RATE_LIMITED" },
+            {
+              error: "Too many attempts. Please wait before trying again.",
+              code: "RATE_LIMITED",
+            },
             429,
             { "retry-after": String(limit.retryAfterSeconds) },
           );
@@ -616,7 +619,10 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       });
       if (!limit.allowed) {
         return jsonResponse(
-          { error: "You are doing that too often. Please wait before trying again.", code: "RATE_LIMITED" },
+          {
+            error: "You are doing that too often. Please wait before trying again.",
+            code: "RATE_LIMITED",
+          },
           429,
           { "retry-after": String(limit.retryAfterSeconds) },
         );
