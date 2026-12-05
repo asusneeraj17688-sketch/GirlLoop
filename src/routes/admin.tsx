@@ -95,7 +95,6 @@ import type {
   ModerationSettings,
   NotificationConfigSettings,
   PaymentBankSettings,
-  PaymentOrder,
   PremiumFeatureFlags,
   PremiumPaymentRequest,
   PremiumSettings,
@@ -175,7 +174,7 @@ const NAV_ITEMS: ReadonlyArray<{
   },
   {
     key: "payments_bank",
-    label: "Payments & Bank",
+    label: "Wallet Credit Policy",
     icon: Landmark,
     minRoles: ["super_admin", "admin"],
   },
@@ -415,7 +414,6 @@ function Admin() {
   });
   const [walletTransactions, setWalletTransactions] = useState<WalletTransaction[]>([]);
   const [walletCreditRequests, setWalletCreditRequests] = useState<WalletCreditRequest[]>([]);
-  const [paymentOrders, setPaymentOrders] = useState<PaymentOrder[]>([]);
   const [wallets, setWallets] = useState<
     Array<{ userId: string; username: string; email: string; balanceInr: number }>
   >([]);
@@ -435,10 +433,6 @@ function Admin() {
   const [providerMode, setProviderMode] = useState<CallingProviderMode>("webrtc-stun-turn");
   const [minAgeInput, setMinAgeInput] = useState(13);
   const [autoThresholdInput, setAutoThresholdInput] = useState(3);
-  const [priceInrInput, setPriceInrInput] = useState(99);
-  const [durationDaysInput, setDurationDaysInput] = useState(30);
-  const [upiIdInput, setUpiIdInput] = useState("girlloop.pay@upi");
-  const [payeeNameInput, setPayeeNameInput] = useState("GirlLoop Membership");
   const [ticketReplies, setTicketReplies] = useState<Record<string, string>>({});
 
   // Wallet adjustment form state
@@ -481,7 +475,6 @@ function Admin() {
     createDefaultPaymentBankSettings,
   );
   const [quickAmountsInput, setQuickAmountsInput] = useState("100, 200, 500, 1000");
-  const [revealBankAccount, setRevealBankAccount] = useState(false);
   const [referralDraft, setReferralDraft] = useState<ReferralConfigSettings>(
     createDefaultReferralConfigSettings,
   );
@@ -567,7 +560,6 @@ function Admin() {
         premiumStats: PremiumStats;
         walletTransactions: WalletTransaction[];
         walletCreditRequests: WalletCreditRequest[];
-        paymentOrders: PaymentOrder[];
         wallets: Array<{ userId: string; username: string; email: string; balanceInr: number }>;
         groups: CommunityGroup[];
         groupReports: GroupReport[];
@@ -594,7 +586,6 @@ function Admin() {
       setPremiumStats(data.premiumStats);
       setWalletTransactions(data.walletTransactions ?? []);
       setWalletCreditRequests(data.walletCreditRequests ?? []);
-      setPaymentOrders(data.paymentOrders ?? []);
       setWallets(data.wallets ?? []);
       setGroups(data.groups ?? []);
       setGroupReports(data.groupReports ?? []);
@@ -613,10 +604,6 @@ function Admin() {
       setProviderMode(data.callingSettings.providerMode);
       setMinAgeInput(data.moderationSettings.minAge);
       setAutoThresholdInput(data.moderationSettings.autoRestrictThreshold);
-      setPriceInrInput(data.premiumSettings.priceInr);
-      setDurationDaysInput(data.premiumSettings.durationDays);
-      setUpiIdInput(data.premiumSettings.upiId);
-      setPayeeNameInput(data.premiumSettings.payeeName);
 
       if (data.appDownloadSettings) {
         setDlVersion(data.appDownloadSettings.version);
@@ -976,17 +963,6 @@ function Admin() {
     }
   };
 
-  const handleQrUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    readSafeImageFile(
-      file,
-      (dataUrl) => void updatePremiumConfig({ qrImageUrl: dataUrl }),
-      "QR image",
-    );
-    e.target.value = "";
-  };
-
   const reviewPaymentRequest = async (
     reqItem: PremiumPaymentRequest,
     status: "approved" | "rejected",
@@ -1066,19 +1042,6 @@ function Admin() {
       await Promise.all([loadOverview(), refreshMe()]);
     } catch (err) {
       toast.error(err instanceof ApiRequestError ? err.message : "Could not review request.");
-    }
-  };
-
-  const refundWalletTx = async (txId: string) => {
-    try {
-      await apiRequest(`/api/admin/wallet/transactions/${encodeURIComponent(txId)}/refund`, {
-        method: "POST",
-        body: JSON.stringify({ reason: "Admin refund" }),
-      });
-      toast.success("Transaction refunded to user wallet.");
-      await Promise.all([loadOverview(), refreshMe()]);
-    } catch (err) {
-      toast.error(err instanceof ApiRequestError ? err.message : "Could not refund transaction.");
     }
   };
 
@@ -1376,55 +1339,6 @@ function Admin() {
     { name: "Video Chats", value: analytics.activeRandomVideoSessions },
     { name: "Calls", value: analytics.activeFriendCalls },
   ];
-
-  const handleSavePaymentsBank = (e: React.FormEvent) => {
-    e.preventDefault();
-    const parsedQuick = quickAmountsInput
-      .split(",")
-      .map((s) => Math.round(Number(s.trim())))
-      .filter((n) => Number.isFinite(n) && n >= Math.max(100, paymentDraft.minTopupInr));
-    const patch: Record<string, unknown> = {
-      upiEnabled: paymentDraft.upiEnabled,
-      gatewayEnabled: paymentDraft.gatewayEnabled,
-      walletEnabled: paymentDraft.walletEnabled,
-      bankTransferEnabled: paymentDraft.bankTransferEnabled,
-      upiId: paymentDraft.upiId,
-      upiLink: paymentDraft.upiLink,
-      payeeName: paymentDraft.payeeName,
-      qrImageUrl: paymentDraft.qrImageUrl,
-      upiInstructions: paymentDraft.upiInstructions,
-      bankAccountHolderName: paymentDraft.bankAccountHolderName,
-      bankName: paymentDraft.bankName,
-      bankIfscCode: paymentDraft.bankIfscCode,
-      bankAccountType: paymentDraft.bankAccountType,
-      bankBranchName: paymentDraft.bankBranchName,
-      bankInstructions: paymentDraft.bankInstructions,
-      minTopupInr: paymentDraft.minTopupInr,
-      quickTopupAmounts: parsedQuick.length > 0 ? parsedQuick : paymentDraft.quickTopupAmounts,
-      refundPolicyText: paymentDraft.refundPolicyText,
-    };
-    // Only overwrite raw account number if user explicitly revealed/edited it
-    if (revealBankAccount) {
-      patch["bankAccountNumber"] = paymentDraft.bankAccountNumber;
-    }
-
-    setConfirmSecretInput("");
-    setConfirmDialog({
-      title: "Authorize Payment & Bank Configuration Change",
-      description:
-        "Updating UPI, Gateway, Wallet limits, or Bank Account details requires re-entering your password or ADMIN_PASSCODE.",
-      actionLabel: "Save Payments & Bank",
-      onConfirm: async (secret) => {
-        await saveWebsiteSection(
-          "payments_bank",
-          patch,
-          "Updated payments & bank configuration",
-          secret,
-        );
-        setRevealBankAccount(false);
-      },
-    });
-  };
 
   return (
     <AppShell
@@ -2193,271 +2107,22 @@ function Admin() {
             )}
 
             {tab === "payments_bank" && (
-              <Panel
-                title={`Payment Methods, UPI, QR & Bank Details (v${websiteConfig?.versions.payments_bank ?? 1})`}
-              >
-                <form onSubmit={handleSavePaymentsBank} className="space-y-5 text-sm">
-                  <div className="flex items-start gap-2 rounded-xl border border-amber-400/35 bg-amber-500/10 p-3 text-xs text-amber-200">
-                    <Lock className="mt-0.5 h-4 w-4 shrink-0" />
-                    <span>
-                      Security protection: Saving or restoring payment &amp; bank details requires
-                      password/passcode confirmation and creates an immutable audit log. Bank
-                      account numbers stay masked (XXXX1234) unless explicitly revealed for editing.
-                    </span>
-                  </div>
-
-                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                    {(
-                      [
-                        ["upiEnabled", "UPI / QR"],
-                        ["gatewayEnabled", "Online Gateway"],
-                        ["walletEnabled", "Wallet Checkout"],
-                        ["bankTransferEnabled", "Bank Transfer"],
-                      ] as const
-                    ).map(([field, label]) => (
-                      <div
-                        key={field}
-                        className="flex items-center justify-between rounded-xl border border-border p-3"
-                      >
-                        <span className="text-xs font-medium">{label}</span>
-                        <button
-                          type="button"
-                          role="switch"
-                          aria-checked={paymentDraft[field]}
-                          onClick={() =>
-                            setPaymentDraft((prev) => ({ ...prev, [field]: !prev[field] }))
-                          }
-                          className={`relative h-6 w-11 rounded-full transition-colors ${
-                            paymentDraft[field] ? "bg-primary" : "bg-muted"
-                          }`}
-                        >
-                          <span
-                            className={`absolute top-0.5 h-5 w-5 rounded-full bg-foreground transition-all ${
-                              paymentDraft[field] ? "left-5" : "left-0.5"
-                            }`}
-                          />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <label className="block text-xs">
-                      UPI ID
-                      <input
-                        value={paymentDraft.upiId}
-                        onChange={(e) =>
-                          setPaymentDraft((prev) => ({ ...prev, upiId: e.target.value }))
-                        }
-                        className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2 font-mono text-xs"
-                      />
-                    </label>
-                    <label className="block text-xs">
-                      UPI Payee / Account Label
-                      <input
-                        value={paymentDraft.payeeName}
-                        onChange={(e) =>
-                          setPaymentDraft((prev) => ({ ...prev, payeeName: e.target.value }))
-                        }
-                        className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2 text-xs"
-                      />
-                    </label>
-                    <label className="block text-xs">
-                      Optional UPI Deep Link (upi://pay?...)
-                      <input
-                        value={paymentDraft.upiLink}
-                        onChange={(e) =>
-                          setPaymentDraft((prev) => ({ ...prev, upiLink: e.target.value }))
-                        }
-                        placeholder="upi://pay?pa=..."
-                        className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2 font-mono text-xs"
-                      />
-                    </label>
-                    <label className="block text-xs">
-                      Minimum Wallet Top-Up (₹ INR)
-                      <input
-                        type="number"
-                        min={100}
-                        max={5000}
-                        value={paymentDraft.minTopupInr}
-                        onChange={(e) =>
-                          setPaymentDraft((prev) => ({
-                            ...prev,
-                            minTopupInr: Number(e.target.value),
-                          }))
-                        }
-                        className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2 text-xs"
-                      />
-                    </label>
-                  </div>
-
-                  <ImageAssetField
-                    label="UPI Payment QR Code Image"
-                    value={paymentDraft.qrImageUrl}
-                    onChange={(qrImageUrl) => setPaymentDraft((prev) => ({ ...prev, qrImageUrl }))}
-                    previewClass="h-20 w-20 rounded-lg border border-border bg-white object-contain p-1"
-                  />
-
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <label className="block text-xs">
-                      Quick Top-up Amounts (comma-separated ₹)
-                      <input
-                        value={quickAmountsInput}
-                        onChange={(e) => setQuickAmountsInput(e.target.value)}
-                        className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2 text-xs"
-                      />
-                    </label>
-                    <label className="block text-xs">
-                      UPI Payment Instructions
-                      <input
-                        value={paymentDraft.upiInstructions}
-                        onChange={(e) =>
-                          setPaymentDraft((prev) => ({ ...prev, upiInstructions: e.target.value }))
-                        }
-                        className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2 text-xs"
-                      />
-                    </label>
-                  </div>
-
-                  {/* Masked Bank Details Section */}
-                  <div className="space-y-3 rounded-xl border border-border bg-background/40 p-4">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <p className="font-semibold">Bank Transfer Settlement Details</p>
-                      <button
-                        type="button"
-                        onClick={() => setRevealBankAccount((v) => !v)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-border px-2.5 py-1 text-xs hover:bg-accent"
-                      >
-                        {revealBankAccount ? (
-                          <>
-                            <EyeOff className="h-3.5 w-3.5" /> Hide Account Number
-                          </>
-                        ) : (
-                          <>
-                            <Eye className="h-3.5 w-3.5" /> Reveal / Edit Account Number
-                          </>
-                        )}
-                      </button>
-                    </div>
-                    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                      <label className="block text-xs">
-                        Account Holder Name
-                        <input
-                          value={paymentDraft.bankAccountHolderName}
-                          onChange={(e) =>
-                            setPaymentDraft((prev) => ({
-                              ...prev,
-                              bankAccountHolderName: e.target.value,
-                            }))
-                          }
-                          className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-1.5 text-xs"
-                        />
-                      </label>
-                      <label className="block text-xs">
-                        Bank Name
-                        <input
-                          value={paymentDraft.bankName}
-                          onChange={(e) =>
-                            setPaymentDraft((prev) => ({ ...prev, bankName: e.target.value }))
-                          }
-                          className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-1.5 text-xs"
-                        />
-                      </label>
-                      <label className="block text-xs">
-                        Bank Account Number {revealBankAccount ? "(Editing)" : "(Masked)"}
-                        {revealBankAccount ? (
-                          <input
-                            value={paymentDraft.bankAccountNumber}
-                            onChange={(e) =>
-                              setPaymentDraft((prev) => ({
-                                ...prev,
-                                bankAccountNumber: e.target.value,
-                              }))
-                            }
-                            placeholder="Enter account number"
-                            className="mt-1 w-full rounded-lg border border-primary bg-background px-3 py-1.5 font-mono text-xs"
-                          />
-                        ) : (
-                          <div className="mt-1 rounded-lg border border-input bg-muted/40 px-3 py-1.5 font-mono text-xs text-muted-foreground">
-                            {paymentDraft.maskedBankAccountNumber || "Not set"}
-                          </div>
-                        )}
-                      </label>
-                      <label className="block text-xs">
-                        IFSC Code
-                        <input
-                          value={paymentDraft.bankIfscCode}
-                          onChange={(e) =>
-                            setPaymentDraft((prev) => ({
-                              ...prev,
-                              bankIfscCode: e.target.value.toUpperCase(),
-                            }))
-                          }
-                          className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-1.5 font-mono text-xs"
-                        />
-                      </label>
-                      <label className="block text-xs">
-                        Account Type
-                        <select
-                          value={paymentDraft.bankAccountType}
-                          onChange={(e) =>
-                            setPaymentDraft((prev) => ({
-                              ...prev,
-                              bankAccountType: e.target.value,
-                            }))
-                          }
-                          className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-1.5 text-xs"
-                        >
-                          <option value="Current">Current</option>
-                          <option value="Savings">Savings</option>
-                        </select>
-                      </label>
-                      <label className="block text-xs">
-                        Branch Name
-                        <input
-                          value={paymentDraft.bankBranchName}
-                          onChange={(e) =>
-                            setPaymentDraft((prev) => ({ ...prev, bankBranchName: e.target.value }))
-                          }
-                          className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-1.5 text-xs"
-                        />
-                      </label>
-                    </div>
-                    <label className="block text-xs">
-                      Bank Transfer Instructions
-                      <input
-                        value={paymentDraft.bankInstructions}
-                        onChange={(e) =>
-                          setPaymentDraft((prev) => ({ ...prev, bankInstructions: e.target.value }))
-                        }
-                        className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-1.5 text-xs"
-                      />
-                    </label>
-                  </div>
-
-                  <label className="block text-xs">
-                    Wallet & Group Refund Policy Text
-                    <textarea
-                      rows={2}
-                      value={paymentDraft.refundPolicyText}
-                      onChange={(e) =>
-                        setPaymentDraft((prev) => ({ ...prev, refundPolicyText: e.target.value }))
-                      }
-                      className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2 text-xs"
-                    />
-                  </label>
-
-                  <button
-                    type="submit"
-                    disabled={savingSection === "payments_bank"}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-brand px-5 py-2 text-xs font-semibold text-primary-foreground shadow-glow disabled:opacity-50"
-                  >
-                    <Lock className="h-3.5 w-3.5" />
-                    {savingSection === "payments_bank"
-                      ? "Saving…"
-                      : "Verify & Save Payments & Bank"}
-                  </button>
-                </form>
+              <Panel title="Wallet credit policy">
+                <div className="space-y-3 text-sm">
+                  <p>
+                    GirlLoop does not accept online gateway, UPI, QR, or bank checkout payments.
+                    Users can request a wallet balance credit from their Wallet page.
+                  </p>
+                  <p className="text-muted-foreground">
+                    A request remains pending until an administrator reviews it. Only approval
+                    changes the stored balance; every approval, rejection, credit, and debit is
+                    written to the permanent wallet ledger and administrator audit history.
+                  </p>
+                  <p className="text-muted-foreground">
+                    Use the Wallet &amp; Orders section to review requests or make an audited
+                    manual balance adjustment.
+                  </p>
+                </div>
               </Panel>
             )}
 
@@ -3321,138 +2986,15 @@ function Admin() {
                     </div>
 
                     <div className="grid gap-5 lg:grid-cols-2">
-                      <Panel title="Subscription Plan, Pricing & UPI">
-                        <div className="mb-4 flex items-center justify-between border-b border-border pb-3 text-sm">
-                          <div>
-                            <p className="font-medium">Enable Premium Subscriptions</p>
-                            <p className="text-xs text-muted-foreground">
-                              Allow users to submit ₹{premiumSettings.priceInr}/month subscriptions
-                              & renewals.
-                            </p>
-                          </div>
-                          <button
-                            type="button"
-                            role="switch"
-                            aria-checked={premiumSettings.premiumEnabled}
-                            onClick={() =>
-                              void updatePremiumConfig({
-                                premiumEnabled: !premiumSettings.premiumEnabled,
-                              })
-                            }
-                            className={`relative h-6 w-11 rounded-full transition-colors ${
-                              premiumSettings.premiumEnabled ? "bg-amber-400" : "bg-muted"
-                            }`}
-                          >
-                            <span
-                              className={`absolute top-0.5 h-5 w-5 rounded-full bg-background transition-all ${
-                                premiumSettings.premiumEnabled ? "left-5" : "left-0.5"
-                              }`}
-                            />
-                          </button>
-                        </div>
-
-                        <form
-                          onSubmit={(e) => {
-                            e.preventDefault();
-                            void updatePremiumConfig({
-                              priceInr: priceInrInput,
-                              durationDays: durationDaysInput,
-                              upiId: upiIdInput,
-                              payeeName: payeeNameInput,
-                            });
-                          }}
-                          className="space-y-3 text-sm"
-                        >
-                          <div className="grid grid-cols-2 gap-3">
-                            <label className="block">
-                              Monthly Price (₹ INR)
-                              <input
-                                type="number"
-                                min={1}
-                                max={9999}
-                                value={priceInrInput}
-                                onChange={(e) => setPriceInrInput(Number(e.target.value))}
-                                className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm"
-                              />
-                            </label>
-                            <label className="block">
-                              Duration (Days)
-                              <input
-                                type="number"
-                                min={1}
-                                max={365}
-                                value={durationDaysInput}
-                                onChange={(e) => setDurationDaysInput(Number(e.target.value))}
-                                className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm"
-                              />
-                            </label>
-                          </div>
-                          <label className="block">
-                            UPI ID
-                            <input
-                              value={upiIdInput}
-                              onChange={(e) => setUpiIdInput(e.target.value)}
-                              className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2 font-mono text-xs"
-                            />
-                          </label>
-                          <label className="block">
-                            Payee Name
-                            <input
-                              value={payeeNameInput}
-                              onChange={(e) => setPayeeNameInput(e.target.value)}
-                              className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2 text-xs"
-                            />
-                          </label>
-                          <button
-                            type="submit"
-                            className="rounded-lg bg-gradient-to-r from-amber-500 to-yellow-500 px-4 py-2 text-xs font-bold text-slate-950"
-                          >
-                            Save Pricing & UPI
-                          </button>
-                        </form>
-
-                        <div className="mt-5 border-t border-border pt-4">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <p className="flex items-center gap-1.5 text-sm font-medium">
-                              <QrCode className="h-4 w-4 text-primary" />
-                              Payment QR Code Image (PNG / JPEG / WebP · max 250 KB)
-                            </p>
-                            {premiumSettings.qrImageUrl && (
-                              <button
-                                type="button"
-                                onClick={() => void updatePremiumConfig({ qrImageUrl: null })}
-                                className="inline-flex items-center gap-1 rounded-lg border border-destructive/40 px-2.5 py-1 text-xs text-destructive hover:bg-destructive/15"
-                              >
-                                <Trash2 className="h-3 w-3" /> Remove QR
-                              </button>
-                            )}
-                          </div>
-                          <div className="mt-3 flex flex-wrap items-center gap-4">
-                            {premiumSettings.qrImageUrl ? (
-                              <div className="rounded-xl border border-border bg-white p-2">
-                                <img
-                                  src={premiumSettings.qrImageUrl}
-                                  alt="Uploaded UPI Payment QR"
-                                  className="h-28 w-28 object-contain"
-                                />
-                              </div>
-                            ) : (
-                              <div className="grid h-28 w-28 place-items-center rounded-xl border border-dashed border-border text-xs text-muted-foreground">
-                                No QR set
-                              </div>
-                            )}
-                            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-border px-3.5 py-2 text-xs font-medium hover:bg-accent">
-                              <Upload className="h-3.5 w-3.5" />
-                              {premiumSettings.qrImageUrl ? "Replace QR image" : "Upload QR image"}
-                              <input
-                                type="file"
-                                accept="image/png,image/jpeg,image/webp"
-                                onChange={handleQrUpload}
-                                className="hidden"
-                              />
-                            </label>
-                          </div>
-                        </div>
+                      <Panel title="Premium purchases are paused">
+                        <p className="text-sm">
+                          Membership checkout is disabled. GirlLoop does not collect UPI,
+                          QR, bank-transfer, or gateway payments.
+                        </p>
+                        <p className="mt-2 text-xs text-muted-foreground">
+                          Wallet balances are managed separately through administrator-approved
+                          credit requests and the audited balance ledger.
+                        </p>
                       </Panel>
 
                       <Panel title="Enable / Disable Individual Premium Features">
@@ -3758,34 +3300,26 @@ function Admin() {
                               {new Date(tx.createdAt).toLocaleString()}
                             </p>
                           </div>
-                          {tx.kind === "debit" && tx.status === "succeeded" && (
-                            <button
-                              type="button"
-                              onClick={() => void refundWalletTx(tx.id)}
-                              className="inline-flex items-center gap-1 rounded-lg border border-primary/50 px-3 py-1.5 text-xs text-primary hover:bg-primary/15"
-                            >
-                              <RotateCcw className="h-3.5 w-3.5" /> Refund
-                            </button>
-                          )}
                         </li>
                       ))}
                     </ul>
                   )}
                 </Panel>
 
-                <Panel
-                  title={`Payment Gateway Orders (${paymentOrders.length}) · Wallets (${wallets.length})`}
-                >
-                  {paymentOrders.length === 0 ? (
-                    <p className="text-sm text-muted-foreground">No payment gateway orders yet.</p>
+                <Panel title={`Wallet accounts (${wallets.length})`}>
+                  {wallets.length === 0 ? (
+                    <p className="text-sm text-muted-foreground">
+                      Wallet accounts appear after a user submits a balance credit request or an administrator makes an adjustment.
+                    </p>
                   ) : (
-                    <ul className="divide-y divide-border text-xs">
-                      {paymentOrders.slice(0, 20).map((ord) => (
-                        <li key={ord.id} className="flex flex-wrap justify-between gap-2 py-2.5">
-                          <span className="font-mono">
-                            {ord.providerOrderId} · ₹{ord.amountInr} · {ord.provider}
-                          </span>
-                          <span className="font-semibold capitalize">{ord.status}</span>
+                    <ul className="divide-y divide-border text-sm">
+                      {wallets.slice(0, 100).map((wallet) => (
+                        <li key={wallet.userId} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+                          <div className="min-w-0">
+                            <p className="font-medium">{wallet.username}</p>
+                            <p className="break-all text-xs text-muted-foreground">{wallet.email}</p>
+                          </div>
+                          <p className="font-semibold">₹{wallet.balanceInr.toLocaleString("en-IN")}</p>
                         </li>
                       ))}
                     </ul>
