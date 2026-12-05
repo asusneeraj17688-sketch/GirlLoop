@@ -301,10 +301,7 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
 
   // A self-entered age is not age assurance. Keep user-facing APIs closed in
   // production until a real provider and independent teen-safety/privacy reviews exist.
-  if (
-    isProductionLaunchHeld() &&
-    !isSafeDuringProductionLaunchHold(method, path)
-  ) {
+  if (isProductionLaunchHeld() && !isSafeDuringProductionLaunchHold(method, path)) {
     return jsonResponse(
       {
         error: "GirlLoop is not open for public accounts yet. Please check back later.",
