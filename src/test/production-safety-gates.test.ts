@@ -1,9 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import {
-  checkPersistentAuthStorage,
-  isPersistentAuthConfigured,
-} from "@/server/supabase-admin";
+import { checkPersistentAuthStorage, isPersistentAuthConfigured } from "@/server/supabase-admin";
 
 import { handleApiRequest } from "@/server/api-router";
 import { serverStore } from "@/server/store";
