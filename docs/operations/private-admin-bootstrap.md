@@ -15,7 +15,7 @@ Keep `ADMIN_EMAILS` separate for any additional ordinary administrators. The boo
 
 ## Apply and deploy
 
-1. Apply migration `20261205170000_secure_initial_admin_bootstrap.sql` to the **staging** Supabase project.
+1. Apply migration `20261205162447_secure_initial_admin_bootstrap.sql` to the **staging** Supabase project.
 2. Deploy the Stage 13 branch to the staging Render service.
 3. Confirm `GET /api/ready` returns `ready: true`.
 4. Make one HTTPS request to the bootstrap endpoint, using the token in a header rather than in the request body:
