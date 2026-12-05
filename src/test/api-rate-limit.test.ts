@@ -6,6 +6,7 @@ import * as secureAdmin from "@/server/supabase-admin";
 
 describe("API rate-limit enforcement", () => {
   beforeEach(() => {
+    vi.clearAllMocks();
     vi.mocked(secureAdmin.isPersistentAuthConfigured).mockReturnValue(true);
     vi.mocked(consumeApiRateLimit).mockResolvedValue({
       allowed: false,
