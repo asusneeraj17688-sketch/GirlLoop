@@ -16,6 +16,7 @@ const SAFE_DURING_LAUNCH_HOLD = new Set([
   "GET /api/ready",
   "GET /api/site-config",
   "GET /api/download",
+  "GET /api/auth/me",
   "POST /api/auth/logout",
   "POST /api/auth/logout-all",
   "POST /api/admin/bootstrap",
