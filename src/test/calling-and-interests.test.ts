@@ -1,7 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { serverStore, AppError } from "@/server/store";
 
 describe("Optional interests & Real-time calling backend", () => {
+  afterEach(() => vi.unstubAllEnvs());
   it("allows registration and discovery with zero interests, and switches cleanly when interests are added", () => {
     const u1 = serverStore.signup({
       email: "opt1@example.com",
@@ -116,6 +117,7 @@ describe("Optional interests & Real-time calling backend", () => {
     expect(bobNotifications.some((n) => n.type === "missed_video_call")).toBe(true);
 
     // 6. Admin controls: disable video calling independently while audio remains enabled
+    vi.stubEnv("ADMIN_EMAILS", "alice_call@example.com");
     const admin = serverStore.claimAdmin(alice);
     expect(admin.role).toBe("admin");
     serverStore.updateCallingSettings(alice, {
