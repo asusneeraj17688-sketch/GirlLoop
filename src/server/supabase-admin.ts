@@ -1423,10 +1423,32 @@ export async function adminUpdatePersistentGroup(input: {
     p_status: input.status ?? null,
   });
   if (error) throwDatabaseError(error, "The group settings could not be saved.");
-  const groups = await listPersistentGroups(input.admin, true);
-  const updated = groups.find((group) => group.id === input.groupId);
-  if (!updated) throw new AppError(404, "Group not found.", "GROUP_NOT_FOUND");
-  return updated;
+  const { data: groupData, error: groupError } = await client
+    .from("girlloop_groups")
+    .select(
+      "id,slug,name,description,category,cover_image_url,rules,is_official,visibility,age_space,entry_fee_inr,creation_fee_inr,owner_user_id,status,is_enabled,created_at,updated_at",
+    )
+    .eq("id", input.groupId)
+    .maybeSingle();
+  if (groupError) throwDatabaseError(groupError, "The updated group could not be loaded.");
+  if (!groupData) throw new AppError(404, "Group not found.", "GROUP_NOT_FOUND");
+  const updatedRow = groupData as DbPersistentGroup;
+  const [{ data: memberData, error: memberError }, ownerAccounts] = await Promise.all([
+    client
+      .from("girlloop_group_members")
+      .select("id,group_id,user_id,age_space,role,status,joined_at,updated_at")
+      .eq("group_id", input.groupId),
+    updatedRow.owner_user_id
+      ? getPersistentAppAccountsByIds([updatedRow.owner_user_id])
+      : Promise.resolve([] as PersistentAppAccountRow[]),
+  ]);
+  if (memberError) throwDatabaseError(memberError, "Updated group membership could not be loaded.");
+  return mapPersistentGroup(
+    updatedRow,
+    input.admin,
+    (memberData ?? []) as DbPersistentGroupMember[],
+    ownerAccounts[0]?.username ?? null,
+  );
 }
 
 export async function listPersistentGroupReports(): Promise<GroupReport[]> {
