@@ -46,7 +46,9 @@ async function retry(job, code) {
     p_error_code: code,
   });
   if (error) throw new Error(`Retry RPC failed: ${error.code ?? "DATABASE_ERROR"}`);
-  if (data !== true) console.warn("[notification-worker] Retry skipped; lease is no longer current.");
+  if (data !== true) {
+    console.warn("[notification-worker] Retry skipped; lease is no longer current.");
+  }
 }
 
 async function acknowledge(job) {
@@ -54,8 +56,12 @@ async function acknowledge(job) {
     p_outbox_id: job.id,
     p_lease_token: job.lease_token,
   });
-  if (error) throw new Error(`Acknowledgement RPC failed: ${error.code ?? "DATABASE_ERROR"}`);
-  if (data !== true) console.warn("[notification-worker] Acknowledgement skipped; lease is no longer current.");
+  if (error) {
+    throw new Error(`Acknowledgement RPC failed: ${error.code ?? "DATABASE_ERROR"}`);
+  }
+  if (data !== true) {
+    console.warn("[notification-worker] Acknowledgement skipped; lease is no longer current.");
+  }
 }
 
 async function processJob(job) {
@@ -91,18 +97,26 @@ async function runBatch() {
     p_batch_size: batchSize,
     p_lease_seconds: leaseSeconds,
   });
-  if (error) throw new Error(`Outbox claim RPC failed: ${error.code ?? "DATABASE_ERROR"}`);
+  if (error) {
+    throw new Error(`Outbox claim RPC failed: ${error.code ?? "DATABASE_ERROR"}`);
+  }
 
   const jobs = data ?? [];
   for (const job of jobs) {
     try {
       await processJob(job);
     } catch (error) {
-      console.error("[notification-worker] Job processing error:", error instanceof Error ? error.message : "UNKNOWN");
+      console.error(
+        "[notification-worker] Job processing error:",
+        error instanceof Error ? error.message : "UNKNOWN",
+      );
       try {
         await retry(job, "WORKER_PROCESSING_ERROR");
       } catch (retryError) {
-        console.error("[notification-worker] Retry operation failed:", retryError instanceof Error ? retryError.message : "UNKNOWN");
+        console.error(
+          "[notification-worker] Retry operation failed:",
+          retryError instanceof Error ? retryError.message : "UNKNOWN",
+        );
       }
     }
   }
@@ -118,7 +132,10 @@ while (!stopping) {
     try {
       await runBatch();
     } catch (error) {
-      console.error("[notification-worker] Poll cycle failed:", error instanceof Error ? error.message : "UNKNOWN");
+      console.error(
+        "[notification-worker] Poll cycle failed:",
+        error instanceof Error ? error.message : "UNKNOWN",
+      );
     } finally {
       active = false;
     }
