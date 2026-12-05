@@ -144,6 +144,31 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     );
   }
 
+  // The current wallet and payment handlers still use process memory and a test-order
+  // implementation. Never accept, approve, refund, or adjust real money until the
+  // durable ledger and a verified payment provider are connected.
+  const isPaymentMutation =
+    path === "/api/payments/webhook" ||
+    path === "/api/wallet/topup/order" ||
+    path === "/api/wallet/topup/test-confirm" ||
+    path === "/api/wallet/topup/upi" ||
+    path === "/api/premium/requests" ||
+    path === "/api/premium/pay-wallet" ||
+    path === "/api/admin/wallet/adjust" ||
+    /^\\/api\\/admin\\/wallet\\/transactions\\/[^/]+\\/(review|refund)$/.test(path) ||
+    /^\\/api\\/admin\\/premium-requests\\/[^/]+$/.test(path) ||
+    /^\\/api\\/admin\\/users\\/[^/]+\\/premium$/.test(path);
+
+  if (isPaymentMutation) {
+    return jsonResponse(
+      {
+        error: "Payments and wallet changes are temporarily paused. Your money and balance will not be changed.",
+        code: "PAYMENTS_NOT_READY",
+      },
+      503,
+    );
+  }
+
   try {
     // External payment gateway webhooks authenticate via raw-body HMAC signature, never cookies
     if (method === "POST" && path === "/api/payments/webhook") {
