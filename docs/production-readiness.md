@@ -148,6 +148,8 @@ Required server-side environment variables:
 - `ADMIN_EMAILS`
 - `SUPER_ADMIN_EMAILS`
 
+Set both admin allowlists privately in Render before enabling any account onboarding. Do not commit admin email values. The API now rejects admin bootstrap for an unlisted account when neither an allowlist nor the optional server-side `ADMIN_PASSCODE` is configured; an empty database must never make the first arbitrary registrant an administrator.
+
 Only add other provider secrets (for example, TURN credentials) once those features are configured and tested. Never expose the Supabase service-role key or TURN credentials in a `VITE_*` variable, browser bundle, screenshot, chat message or source-control file. Enter secrets directly in the Render Dashboard's secret/environment settings; do not paste them into chat.
 
 The release-gates branch adds a production start script and a database-backed readiness endpoint. `GET /api/health` is a liveness check; `GET /api/ready` returns 200 only when persistent auth is configured and the core account/session tables respond. Configure Render's health check to `/api/ready` after secrets are set. This readiness probe is not a substitute for the full launch checklist.
@@ -181,3 +183,42 @@ The Render health check uses `GET /api/ready`. Its HTTP status now reflects only
 The public launch hold remains enforced at the API boundary. Signup and other user-facing social APIs continue returning HTTP 503 with `PUBLIC_LAUNCH_HOLD` until the required age-assurance integration and independent reviews are complete. A healthy Render status is an infrastructure signal only, not permission to open the service to the public.
 
 The production-safety test now verifies both conditions: the health check returns HTTP 200 when persistent storage responds, while the public signup API remains closed. The database-unavailable and missing-configuration paths continue returning HTTP 503.
+
+
+## Stage 12: administrator bootstrap hardening and staging deployment — 5 December 2026
+
+This section supersedes earlier Stage 10/11 hosting snapshots above where their deployment status differs from the current state.
+
+### Verified in GitHub
+
+- Stage 12 branch: `stage-12-admin-bootstrap-hardening`.
+- Commit deployed to staging: `db69340fd3a9d957e25c29dd2bc780de67d80534`.
+- Draft PR #17 remains open and unmerged.
+- GitHub Actions CI run #224 completed with conclusion `success` for the Stage 12 head. This covers the configured CI jobs only; it is not production approval.
+- Admin bootstrap now requires an explicit server-side email allowlist or a configured server-side admin passcode. An arbitrary first account cannot become an administrator. `ADMIN_EMAILS` and `SUPER_ADMIN_EMAILS` are separate Render settings; never commit their values.
+
+### Staging database and hosting observations
+
+- Staging Supabase project `suciwzjforsnhklfwcvm` was `ACTIVE_HEALTHY` at verification.
+- The five readiness dependencies—`girlloop_app_accounts`, `girlloop_app_sessions`, `girlloop_notifications`, `girlloop_notification_outbox`, and `girlloop_api_rate_limits`—exist in `public` and have RLS enabled.
+- Supabase warning-level issue scan returned no issues; the security, performance and health checks completed.
+- Dedicated Render staging service `girlloop-staging-web-sd96` now points at `stage-12-admin-bootstrap-hardening`. Its service plan remains Free, region Singapore, automatic deploys off, and health-check path `/api/ready`.
+- Render confirmed the Stage 12 build succeeded and the server process started, listening on port 10000. However, the deployment API still reported `update_in_progress` at the latest check. A terminal `live` state and successful HTTP readiness response have **not** been confirmed; do not mark staging deployment complete.
+- The Render service environment currently includes the key names `NODE_ENV`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, and `VITE_SUPABASE_URL`. The `ADMIN_EMAILS` and `SUPER_ADMIN_EMAILS` keys are not yet present. Presence of a secret key name does not prove its value is valid.
+- No request-log evidence for a successful `GET /api/ready` response was available during this check. Runtime logs showed startup and no error-level entries in the queried interval; that is not a substitute for the readiness response.
+
+### Next staging gate
+
+1. In the Render Dashboard, set `ADMIN_EMAILS` and `SUPER_ADMIN_EMAILS` privately to the designated administrator address(es). Do not paste email allowlists or secrets into chat or source control.
+2. Confirm the queued deployment reaches `live` and that `GET /api/ready` returns HTTP 200 with `ready: true`. Confirm that `launchEligible` remains false while the public launch blockers are unresolved.
+3. Verify administrator bootstrap only for the explicitly allowlisted account, then verify an unlisted test account cannot claim administrator privileges. Use staging test accounts only.
+4. Keep public signup and stranger chat/video disabled. Do not merge or release to a public production environment based on a successful build or staging health check alone.
+
+### Public launch remains blocked
+
+The hard-coded production launch blockers remain:
+- Provider-backed age assurance is not integrated.
+- Independent teen-safety review is not signed off.
+- Privacy and jurisdictional review is not signed off.
+
+The app currently uses self-declared age, which is not verified age assurance. A successful staging deployment does not establish that teen/adult spaces are reliably age-separated. Public launch also still requires operational recovery/restore, monitoring and alerting, abuse/moderation operations, remaining persistence and account-recovery work, device QA, and a documented rollback rehearsal. Do not remove the production launch hold until these gates have been independently completed and verified.

@@ -465,11 +465,27 @@ export async function checkPersistentAuthStorage(): Promise<void> {
     "girlloop_notification_outbox",
     "girlloop_api_rate_limits",
   ];
+  // Bound the readiness probe so an unreachable Supabase endpoint cannot
+  // leave the platform health check hanging until the deployment times out.
+  const timeoutSignal = AbortSignal.timeout(8_000);
   const checks = await Promise.all(
-    requiredTables.map((table) => client.from(table).select("*", { head: true }).limit(1)),
+    requiredTables.map((table) =>
+      client.from(table).select("*", { head: true }).limit(1).abortSignal(timeoutSignal),
+    ),
   );
+  if (timeoutSignal.aborted) {
+    throw new AppError(
+      503,
+      "The database readiness check timed out.",
+      "DATABASE_READINESS_TIMEOUT",
+    );
+  }
   const failedCheck = checks.find((check) => check.error);
   if (failedCheck?.error) {
+    // Log only the database error code; never emit SQL, credentials, or row data.
+    console.warn("[readiness] Supabase table probe failed", {
+      code: failedCheck.error.code ?? "UNKNOWN",
+    });
     throwDatabaseError(
       failedCheck.error,
       "A required production database table is missing or unavailable.",

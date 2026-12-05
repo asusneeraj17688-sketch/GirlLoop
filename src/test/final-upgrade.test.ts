@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import serverEntry from "@/server";
 import { handleApiRequest } from "@/server/api-router";
 import { serverStore } from "@/server/store";
@@ -36,6 +36,7 @@ async function apiJson<T = Record<string, unknown>>(
 }
 
 describe("GirlLoop Final Functional Upgrade, Super Admin RBAC, Legal Pages & Dynamic Sitemap", () => {
+  afterEach(() => vi.unstubAllEnvs());
   it("enforces Super Admin hierarchical RBAC, sensitive re-auth, and last-super-admin protection", async () => {
     const ownerSignup = serverStore.signup({
       email: "sa_owner@example.com",
@@ -45,7 +46,8 @@ describe("GirlLoop Final Functional Upgrade, Super Admin RBAC, Legal Pages & Dyn
       age: 28,
     });
 
-    // First HTTP admin claim becomes super_admin
+    // Only the configured Super Admin email may bootstrap the Super Admin role.
+    vi.stubEnv("SUPER_ADMIN_EMAILS", "sa_owner@example.com");
     const claimRes = await apiJson<{ user: { role: string } }>("/api/admin/claim", {
       method: "POST",
       token: ownerSignup.token,

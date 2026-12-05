@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { handleApiRequest } from "@/server/api-router";
 import { serverStore } from "@/server/store";
 
@@ -36,7 +36,12 @@ async function apiJson<T = Record<string, unknown>>(
 }
 
 describe("GirlLoop Wallet, Groups (₹15/₹10), Referrals (₹20), Ads, QR Upload, Download & Real Analytics", () => {
+  afterAll(() => vi.unstubAllEnvs());
   let sharedAdminToken = "";
+
+  beforeAll(() => {
+    vi.stubEnv("ADMIN_EMAILS", "wallet_admin@example.com");
+  });
 
   function ensureAdminToken(): string {
     if (sharedAdminToken) return sharedAdminToken;
