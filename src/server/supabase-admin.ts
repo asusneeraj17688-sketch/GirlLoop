@@ -280,6 +280,87 @@ export async function listPersistentNotifications(userId: string): Promise<AppNo
   return ((data ?? []) as DbNotification[]).map(mapPersistentNotification);
 }
 
+export type PersistentNotificationPage = {
+  notifications: AppNotification[];
+  nextCursor: string | null;
+  hasMore: boolean;
+};
+
+const NOTIFICATION_CURSOR_VERSION = 1;
+const NOTIFICATION_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function encodeNotificationCursor(row: Pick<DbNotification, "created_at" | "id">): string {
+  return Buffer.from(
+    JSON.stringify({ v: NOTIFICATION_CURSOR_VERSION, createdAt: row.created_at, id: row.id }),
+    "utf8",
+  ).toString("base64url");
+}
+
+function decodeNotificationCursor(cursor: string): { createdAt: string; id: string } {
+  if (!cursor || cursor.length > 512 || !/^[A-Za-z0-9_-]+$/.test(cursor)) {
+    throw new AppError(400, "Notification cursor is invalid.", "INVALID_NOTIFICATION_CURSOR");
+  }
+  try {
+    const parsed = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8")) as {
+      v?: unknown;
+      createdAt?: unknown;
+      id?: unknown;
+    };
+    if (
+      parsed.v !== NOTIFICATION_CURSOR_VERSION ||
+      typeof parsed.createdAt !== "string" ||
+      !Number.isFinite(Date.parse(parsed.createdAt)) ||
+      new Date(parsed.createdAt).toISOString() !== parsed.createdAt ||
+      typeof parsed.id !== "string" ||
+      !NOTIFICATION_ID_PATTERN.test(parsed.id)
+    ) {
+      throw new Error("invalid cursor fields");
+    }
+    return { createdAt: parsed.createdAt, id: parsed.id };
+  } catch {
+    throw new AppError(400, "Notification cursor is invalid.", "INVALID_NOTIFICATION_CURSOR");
+  }
+}
+
+export async function listPersistentNotificationsPage(
+  userId: string,
+  cursor: string | null,
+  pageSize: number,
+): Promise<PersistentNotificationPage> {
+  if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > 100) {
+    throw new AppError(400, "Notification page size must be between 1 and 100.", "INVALID_NOTIFICATION_LIMIT");
+  }
+  const client = getSupabaseAdminClient();
+  let query = client
+    .from("girlloop_notifications")
+    .select(
+      "id,recipient_user_id,notification_type,title,body,target_url,metadata,read_at,created_at",
+    )
+    .eq("recipient_user_id", userId);
+  if (cursor) {
+    const decoded = decodeNotificationCursor(cursor);
+    query = query.or(
+      `created_at.lt.${decoded.createdAt},and(created_at.eq.${decoded.createdAt},id.lt.${decoded.id})`,
+    );
+  }
+  const { data, error } = await query
+    .order("created_at", { ascending: false })
+    .order("id", { ascending: false })
+    .limit(pageSize + 1);
+  if (error) throwDatabaseError(error, "Notifications could not be loaded.");
+  const rows = (data ?? []) as DbNotification[];
+  const hasMore = rows.length > pageSize;
+  const pageRows = hasMore ? rows.slice(0, pageSize) : rows;
+  return {
+    notifications: pageRows.map(mapPersistentNotification),
+    nextCursor:
+      hasMore && pageRows.length > 0
+        ? encodeNotificationCursor(pageRows[pageRows.length - 1]!)
+        : null,
+    hasMore,
+  };
+}
+
 export async function markPersistentNotificationsRead(
   userId: string,
   ids?: string[],
