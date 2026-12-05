@@ -52,5 +52,20 @@ jobs:
       - name: Production build
         run: bun run build
 
+      - name: Production server smoke test
+        run: |
+          PORT=3100 HOST=127.0.0.1 node .output/server/index.mjs > /tmp/girlloop-server.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 30); do
+            if health="$(curl --silent --show-error --fail http://127.0.0.1:3100/api/health)"; then
+              printf '%s' "$health" | grep -q '"status":"alive"'
+              exit 0
+            fi
+            sleep 1
+          done
+          cat /tmp/girlloop-server.log
+          exit 1
+
       - name: Unit tests
         run: bun run test
