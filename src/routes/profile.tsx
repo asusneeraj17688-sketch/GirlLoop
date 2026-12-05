@@ -1,6 +1,17 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { Camera, Check, Crown, Eye, Globe, Lock, Shield, Sparkles, UsersRound } from "lucide-react";
+import {
+  Camera,
+  Check,
+  Crown,
+  Eye,
+  Globe,
+  Lock,
+  LogOut,
+  Shield,
+  Sparkles,
+  UsersRound,
+} from "lucide-react";
 import { toast } from "sonner";
 import { Logo } from "@/components/gl/Logo";
 import { useAuth } from "@/context/AuthContext";
@@ -33,7 +44,7 @@ export const Route = createFileRoute("/profile")({
 
 function Profile() {
   const navigate = useNavigate();
-  const { user, premiumSettings, updateProfile } = useAuth();
+  const { user, premiumSettings, updateProfile, logoutAllSessions } = useAuth();
 
   const [username, setUsername] = useState(user?.username ?? "");
   const [bio, setBio] = useState(user?.bio ?? "");
@@ -56,6 +67,7 @@ function Profile() {
   const [profileTheme, setProfileTheme] = useState<ProfileTheme>(user?.profileTheme ?? "default");
   const [joinedGroups, setJoinedGroups] = useState<CommunityGroup[]>([]);
   const [busy, setBusy] = useState(false);
+  const [sessionActionBusy, setSessionActionBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -146,6 +158,26 @@ function Profile() {
       setError(err instanceof ApiRequestError ? err.message : "Could not save profile.");
     } finally {
       setBusy(false);
+    }
+  };
+
+  const handleSignOutEverywhere = async () => {
+    const confirmed = window.confirm(
+      "This will sign out your account on every device, including this one. Continue?",
+    );
+    if (!confirmed) return;
+
+    setSessionActionBusy(true);
+    try {
+      await logoutAllSessions();
+      toast.success("All active sessions were revoked. Sign in again to continue.");
+      await navigate({ to: "/auth" });
+    } catch (err) {
+      toast.error(
+        err instanceof ApiRequestError ? err.message : "Could not revoke all active sessions.",
+      );
+    } finally {
+      setSessionActionBusy(false);
     }
   };
 
@@ -498,6 +530,30 @@ function Profile() {
         </form>
 
         {user && !user.isGuest && (
+          <section className="mt-6 rounded-2xl border border-border bg-card p-6">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="max-w-md">
+                <h2 className="flex items-center gap-2 font-display text-lg font-semibold">
+                  <Shield className="h-4 w-4 text-primary" />
+                  Account security
+                </h2>
+                <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                  Sign out your account on every device. This also ends the current session, and
+                  you will need to sign in again.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => void handleSignOutEverywhere()}
+                disabled={sessionActionBusy}
+                className="inline-flex items-center gap-2 rounded-lg border border-destructive/40 px-3 py-2 text-sm font-medium text-destructive transition-colors hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <LogOut className="h-4 w-4" />
+                {sessionActionBusy ? "Signing out…" : "Sign out everywhere"}
+              </button>
+            </div>
+          </section>
+
           <section className="mt-6 rounded-2xl border border-border bg-card p-6">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
