@@ -96,7 +96,6 @@ import type {
   NotificationConfigSettings,
   PaymentBankSettings,
   PremiumFeatureFlags,
-  PremiumPaymentRequest,
   PremiumSettings,
   PremiumStats,
   PremiumSupportTicket,
@@ -402,7 +401,6 @@ function Admin() {
   const [callingSettings, setCallingSettings] = useState<CallingSettings | null>(null);
   const [moderationSettings, setModerationSettings] = useState<ModerationSettings | null>(null);
   const [premiumSettings, setPremiumSettings] = useState<PremiumSettings | null>(null);
-  const [premiumRequests, setPremiumRequests] = useState<PremiumPaymentRequest[]>([]);
   const [premiumTickets, setPremiumTickets] = useState<PremiumSupportTicket[]>([]);
   const [premiumStats, setPremiumStats] = useState<PremiumStats>({
     activePremiumUsers: 0,
@@ -555,7 +553,6 @@ function Admin() {
         callingSettings: CallingSettings;
         moderationSettings: ModerationSettings;
         premiumSettings: PremiumSettings;
-        premiumRequests: PremiumPaymentRequest[];
         premiumSupportTickets: PremiumSupportTicket[];
         premiumStats: PremiumStats;
         walletTransactions: WalletTransaction[];
@@ -581,7 +578,6 @@ function Admin() {
       setCallingSettings(data.callingSettings);
       setModerationSettings(data.moderationSettings);
       setPremiumSettings(data.premiumSettings);
-      setPremiumRequests(data.premiumRequests);
       setPremiumTickets(data.premiumSupportTickets);
       setPremiumStats(data.premiumStats);
       setWalletTransactions(data.walletTransactions ?? []);
@@ -960,26 +956,6 @@ function Admin() {
       toast.error(
         err instanceof ApiRequestError ? err.message : "Could not update Premium config.",
       );
-    }
-  };
-
-  const reviewPaymentRequest = async (
-    reqItem: PremiumPaymentRequest,
-    status: "approved" | "rejected",
-  ) => {
-    try {
-      await apiRequest(`/api/admin/premium-requests/${encodeURIComponent(reqItem.id)}`, {
-        method: "PATCH",
-        body: JSON.stringify({ status }),
-      });
-      await Promise.all([loadOverview(), refreshMe()]);
-      toast.success(
-        status === "approved"
-          ? `Approved & activated Premium for ${reqItem.username}.`
-          : `Rejected payment submission from ${reqItem.username}.`,
-      );
-    } catch (err) {
-      toast.error(err instanceof ApiRequestError ? err.message : "Could not review request.");
     }
   };
 
@@ -2952,9 +2928,9 @@ function Admin() {
                           "Verified active accounts",
                         ],
                         [
-                          "Pending UTRs",
-                          `${premiumStats.pendingPaymentRequests}`,
-                          "Awaiting review",
+                          "Pending Wallet Credits",
+                          `${pendingWalletCount}`,
+                          "Awaiting administrator approval",
                         ],
                         [
                           "Verified Revenue",
@@ -3038,59 +3014,7 @@ function Admin() {
                       </Panel>
                     </div>
 
-                    <Panel title={`Payment Verification Queue (${premiumRequests.length})`}>
-                      {premiumRequests.length === 0 ? (
-                        <p className="text-sm text-muted-foreground">
-                          No UPI UTR payment requests submitted yet.
-                        </p>
-                      ) : (
-                        <ul className="divide-y divide-border text-sm">
-                          {premiumRequests.map((reqItem) => (
-                            <li
-                              key={reqItem.id}
-                              className="flex flex-wrap items-center justify-between gap-3 py-3"
-                            >
-                              <div>
-                                <p className="flex flex-wrap items-center gap-2 font-medium">
-                                  <span>{reqItem.username}</span>
-                                  <span className="font-mono text-xs text-amber-300">
-                                    UTR: {reqItem.utrNumber}
-                                  </span>
-                                  <span className="rounded-full bg-accent px-2 py-0.5 text-[11px]">
-                                    ₹{reqItem.amountInr} · {reqItem.kind}
-                                  </span>
-                                </p>
-                                <p className="text-xs text-muted-foreground">
-                                  {reqItem.paymentApp} ·{" "}
-                                  {new Date(reqItem.createdAt).toLocaleString()} · Status:{" "}
-                                  <span className="font-semibold capitalize text-foreground">
-                                    {reqItem.status}
-                                  </span>
-                                </p>
-                              </div>
-                              {reqItem.status === "pending" && (
-                                <div className="flex gap-2">
-                                  <button
-                                    type="button"
-                                    onClick={() => void reviewPaymentRequest(reqItem, "approved")}
-                                    className="inline-flex items-center gap-1 rounded-lg bg-gradient-to-r from-amber-500 to-yellow-500 px-3 py-1.5 text-xs font-bold text-slate-950"
-                                  >
-                                    <Check className="h-3.5 w-3.5" /> Approve & Activate
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => void reviewPaymentRequest(reqItem, "rejected")}
-                                    className="inline-flex items-center gap-1 rounded-lg border border-destructive/50 px-3 py-1.5 text-xs text-destructive hover:bg-destructive/15"
-                                  >
-                                    <X className="h-3.5 w-3.5" /> Reject
-                                  </button>
-                                </div>
-                              )}
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                    </Panel>
+
                   </>
                 )}
 
