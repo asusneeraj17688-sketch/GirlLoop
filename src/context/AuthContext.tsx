@@ -141,6 +141,7 @@ type AuthContextValue = {
   }) => Promise<UserProfile>;
   login: (input: { email: string; password: string }) => Promise<UserProfile>;
   logout: () => Promise<void>;
+  logoutAllSessions: () => Promise<void>;
   updateProfile: (patch: {
     username?: string;
     bio?: string;
@@ -728,6 +729,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     loadedOlderNotificationsRef.current = false;
   }, []);
 
+  const logoutAllSessions = useCallback(async () => {
+    await apiRequest("/api/auth/logout-all", { method: "POST" });
+    if (isSupabaseConfigured) {
+      const sb = getSupabaseClient();
+      if (sb) await sb.auth.signOut().catch(() => null);
+    }
+    setMemoryBearerToken(null);
+    setUser(null);
+    setNotifications([]);
+    notificationCursorRef.current = null;
+    setNotificationCursor(null);
+    setHasMoreNotifications(false);
+    loadedOlderNotificationsRef.current = false;
+  }, []);
+
   const updateProfile = useCallback(
     async (patch: {
       username?: string;
@@ -806,6 +822,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         signup,
         login,
         logout,
+        logoutAllSessions,
         updateProfile,
         updatePrivacy,
         updateNotificationPreferences,
