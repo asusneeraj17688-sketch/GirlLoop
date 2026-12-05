@@ -31,8 +31,9 @@ jobs:
       - name: Lint
         run: bun run lint
 
-      - name: Unit tests
-        run: bun run test
-
+      # Generate TanStack's route tree before route-matching tests run.
       - name: Production build
         run: bun run build
+
+      - name: Unit tests
+        run: bun run test
