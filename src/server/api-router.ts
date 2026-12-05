@@ -177,8 +177,7 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
 
   if (
     method === "PATCH" &&
-    (path === "/api/admin/premium-settings" ||
-      path === "/api/admin/website-settings/payments_bank")
+    (path === "/api/admin/premium-settings" || path === "/api/admin/website-settings/payments_bank")
   ) {
     return jsonResponse(
       {
