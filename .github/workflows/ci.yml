@@ -2,7 +2,7 @@ name: GirlLoop CI
 
 on:
   pull_request:
-    branches: [main, persistent-account-sessions, durable-friends-direct-messages, durable-age-separated-groups, release-gates-and-deployment-readiness, stage-7-durable-notifications-schema, stage-7c-outbox-claim-retry-rpcs, stage-7d-notification-outbox-worker, stage-7e-notification-replay-cursors, stage-7f-notification-client-reconnect, stage-7g-api-rate-limits-abuse-controls]
+    branches: [main, persistent-account-sessions, durable-friends-direct-messages, durable-age-separated-groups, release-gates-and-deployment-readiness, stage-7-durable-notifications-schema, stage-7c-outbox-claim-retry-rpcs, stage-7d-notification-outbox-worker, stage-7e-notification-replay-cursors, stage-7f-notification-client-reconnect, stage-7g-api-rate-limits-abuse-controls, stage-8-production-safety-gates-and-request-hardening]
   push:
     branches: [main, safe-production-hardening, admin-approved-wallet-and-bans, persistent-account-sessions, durable-friends-direct-messages, durable-age-separated-groups, release-gates-and-deployment-readiness, stage-7-durable-notifications-schema, stage-7d-notification-outbox-worker, stage-7e-notification-replay-cursors, stage-7g-api-rate-limits-abuse-controls]
 
@@ -35,7 +35,10 @@ jobs:
           package.json
           src/routes/admin.tsx
           src/routes/wallet.tsx
+          src/server.ts
           src/server/api-router.ts
+          src/server/launch-gates.ts
+          src/server/response-security.ts
           src/server/api-rate-limit.ts
           src/server/ice-config.ts
           src/server/supabase-admin.ts
@@ -48,6 +51,7 @@ jobs:
           src/test/durable-friends-direct-messages.test.ts
           src/test/persistent-groups.test.ts
           src/test/api-rate-limit.test.ts
+          src/test/server-response-security.test.ts
 
       - name: Lint
         run: bun run lint
