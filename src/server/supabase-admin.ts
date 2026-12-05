@@ -263,6 +263,18 @@ export function getSupabaseAdminClient(): SupabaseClient {
   return adminClient;
 }
 
+export async function checkPersistentAuthStorage(): Promise<void> {
+  const client = getSupabaseAdminClient();
+  const [accounts, sessions] = await Promise.all([
+    client.from("girlloop_app_accounts").select("app_user_id", { head: true }).limit(1),
+    client.from("girlloop_app_sessions").select("app_user_id", { head: true }).limit(1),
+  ]);
+  const error = accounts.error ?? sessions.error;
+  if (error) {
+    throwDatabaseError(error, "The persistent account store is unavailable.");
+  }
+}
+
 function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();
 }
