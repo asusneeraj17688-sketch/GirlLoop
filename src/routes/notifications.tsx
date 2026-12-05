@@ -31,7 +31,15 @@ export const Route = createFileRoute("/notifications")({
 });
 
 function NotificationsPage() {
-  const { user, notifications, unreadNotificationsCount, markNotificationsRead } = useAuth();
+  const {
+    user,
+    notifications,
+    unreadNotificationsCount,
+    hasMoreNotifications,
+    loadingMoreNotifications,
+    loadMoreNotifications,
+    markNotificationsRead,
+  } = useAuth();
   const navigate = useNavigate();
   const [filter, setFilter] = useState<"all" | "unread" | "announcements">("all");
 
@@ -195,6 +203,18 @@ function NotificationsPage() {
               );
             })}
           </ul>
+        )}
+        {user && hasMoreNotifications && (
+          <div className="flex justify-center">
+            <button
+              type="button"
+              onClick={() => void loadMoreNotifications()}
+              disabled={loadingMoreNotifications}
+              className="rounded-lg border border-border px-4 py-2 text-xs font-medium hover:bg-accent disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {loadingMoreNotifications ? "Loading…" : "Load older notifications"}
+            </button>
+          </div>
         )}
       </div>
     </AppShell>
