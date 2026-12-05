@@ -316,7 +316,7 @@ describe("durable friend, block and direct-message routes", () => {
   });
 
   it("replays persistent notifications with a stable cursor scoped to the signed-in user", async () => {
-    const viewer = createAccount("NotificationReader", 20);
+    const viewer = createAccount("NotifyRead", 20);
     enableStoredSession(viewer);
     const page = {
       notifications: [
@@ -351,7 +351,7 @@ describe("durable friend, block and direct-message routes", () => {
   });
 
   it("rejects invalid notification page sizes before querying storage", async () => {
-    const viewer = createAccount("NotificationLimit", 20);
+    const viewer = createAccount("NotifyLimit", 20);
     enableStoredSession(viewer);
 
     const response = await apiJson<{ code: string }>("/api/notifications?limit=101", {
