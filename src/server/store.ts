@@ -1268,6 +1268,62 @@ class GirlLoopStore {
     return { user: this.sanitizeUser(user), token };
   }
 
+  getPersistentAccountSnapshot(userId: string): {
+    profileData: Record<string, unknown>;
+    passwordHash: string | null;
+  } | null {
+    const user = this.users.get(userId);
+    if (!user) return null;
+    const { passwordHash, ...profileData } = user;
+    return {
+      profileData: JSON.parse(JSON.stringify(profileData)) as Record<string, unknown>,
+      passwordHash: user.isGuest ? null : passwordHash,
+    };
+  }
+
+  hydratePersistentAccount(
+    profileData: Record<string, unknown>,
+    passwordHash: string | null,
+  ): UserProfile {
+    const id = typeof profileData["id"] === "string" ? profileData["id"] : "";
+    const email = typeof profileData["email"] === "string" ? profileData["email"] : "";
+    const username = typeof profileData["username"] === "string" ? profileData["username"] : "";
+    const isGuest = Boolean(profileData["isGuest"]);
+    if (!id || !username || (isGuest ? Boolean(email) : !email || !passwordHash)) {
+      throw new AppError(503, "The saved account record is invalid.", "INVALID_PERSISTED_ACCOUNT");
+    }
+
+    const previous = this.users.get(id);
+    if (previous?.email) this.emailToUserId.delete(previous.email.toLowerCase());
+    if (previous?.username) this.usernameToUserId.delete(previous.username.toLowerCase());
+
+    const user = {
+      ...profileData,
+      email,
+      username,
+      passwordHash: passwordHash ?? "",
+      moderationNotes:
+        typeof profileData["moderationNotes"] === "string" ? profileData["moderationNotes"] : "",
+    } as StoredUser;
+
+    this.users.set(id, user);
+    if (email) this.emailToUserId.set(email.toLowerCase(), id);
+    this.usernameToUserId.set(username.toLowerCase(), id);
+    if (user.referralCode) this.referralCodeToUserId.set(user.referralCode, id);
+    return this.sanitizeUser(user);
+  }
+
+  restorePersistentSession(token: string, userId: string, expiresAt: number) {
+    if (!token || !userId || !Number.isFinite(expiresAt) || expiresAt <= Date.now()) {
+      throw new AppError(401, "Session expired. Please sign in again.", "SESSION_EXPIRED");
+    }
+    this.sessions.set(token, { token, userId, expiresAt });
+  }
+
+  getSessionExpiry(token: string): number | null {
+    return this.sessions.get(token)?.expiresAt ?? null;
+  }
+
   private createSession(userId: string): string {
     const token = crypto.randomBytes(32).toString("hex");
     this.sessions.set(token, {
