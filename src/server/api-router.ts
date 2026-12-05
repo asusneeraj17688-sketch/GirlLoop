@@ -1382,10 +1382,17 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
 
     if (method === "GET" && path === "/api/admin/overview") {
       const overview = serverStore.getAdminOverview(currentUser);
+      const canReviewGroups =
+        currentUser.role === "super_admin" ||
+        currentUser.role === "admin" ||
+        currentUser.role === "moderator";
       const groupData = isPersistentAuthConfigured()
         ? {
-            groups: await listPersistentGroups(currentUser, true),
-            groupReports: await listPersistentGroupReports(),
+            groups: await listPersistentGroups(
+              currentUser,
+              currentUser.role === "super_admin" || currentUser.role === "admin",
+            ),
+            groupReports: canReviewGroups ? await listPersistentGroupReports() : [],
           }
         : {};
       const walletData =
