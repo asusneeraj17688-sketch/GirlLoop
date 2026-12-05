@@ -222,7 +222,7 @@ export async function requestWalletCredit(input: {
   reason: string;
 }): Promise<WalletCreditRequest> {
   const client = getSupabaseAdminClient();
-  const amount = Math.floor(Number(input.amountInr));
+  const amount = Number(input.amountInr);
 
   if (!Number.isSafeInteger(amount) || amount < 1 || amount > 50000) {
     throw new AppError(
@@ -344,7 +344,7 @@ export async function adjustWalletBalance(input: {
   adminEmail: string;
 }) {
   const client = getSupabaseAdminClient();
-  const amount = Math.floor(Number(input.amountInr));
+  const amount = Number(input.amountInr);
   if (!Number.isSafeInteger(amount) || amount < 1 || amount > 50000) {
     throw new AppError(
       400,
