@@ -43,12 +43,12 @@ export function AgeGateScreen({ onVerified }: { onVerified?: () => void }) {
     if (parsedAge < 18) {
       return {
         tone: "border-primary/40 bg-primary/15 text-foreground",
-        label: `Age ${parsedAge} — Teen Space (13–17). Moderated text chat & rooms; adults separated.`,
+        label: `Age ${parsedAge} — Teen Space (13–17). Moderated communities; adult spaces are separated.`,
       };
     }
     return {
       tone: "border-success/40 bg-success/15 text-success",
-      label: `Age ${parsedAge} — Adult Space (18+). Full access including Random Video Chat.`,
+      label: `Age ${parsedAge} — Adult Space (18+). Community and friend features are available.`,
     };
   }, [ageInput, minAge, parsedAge]);
 
@@ -248,7 +248,7 @@ export function AgeGateScreen({ onVerified }: { onVerified?: () => void }) {
                 <Video className="h-3.5 w-3.5 text-[#a78bfa]" /> Age eligibility
               </p>
               <p className="mt-1 leading-relaxed">
-                Must be {minAge}+ to enter. Random Video Chat is strictly 18+ only. Made a mistake?
+                Must be {minAge}+ to enter. Community spaces are separated by age group. Made a mistake?
                 Request review in Settings.
               </p>
             </div>
