@@ -43,6 +43,12 @@ begin
   v_retry := greatest(1, ceil(extract(epoch from
     (v_started + make_interval(secs => p_window_seconds) - v_now)))::integer);
   return query select (v_count <= p_limit), v_retry;
+
+  -- Opportunistic bounded-retention cleanup; rate-limit decisions remain atomic per bucket.
+  if random() < 0.01 then
+    delete from public.girlloop_api_rate_limits
+    where updated_at < v_now - interval '2 days';
+  end if;
 end;
 $$;
 revoke all on function public.gl_api_rate_limit_consume(text, integer, integer) from public, anon, authenticated;
