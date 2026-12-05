@@ -231,6 +231,36 @@ describe("production safety gates", () => {
     }
   });
 
+  it("allows only the configured admin email to bootstrap a normal admin role", async () => {
+    vi.stubEnv("NODE_ENV", "test");
+    vi.stubEnv("ADMIN_EMAILS", "allowlisted_admin@example.com");
+    vi.stubEnv("SUPER_ADMIN_EMAILS", "");
+    vi.stubEnv("ADMIN_PASSCODE", "");
+    try {
+      const account = serverStore.signup({
+        email: "allowlisted_admin@example.com",
+        password: "TestPassword123!",
+        username: "AllowlistedAdmin",
+        gender: "female",
+        age: 24,
+      });
+
+      const response = await handleApiRequest(
+        new Request("https://girlloop.example/api/admin/claim", {
+          method: "POST",
+          headers: { authorization: `Bearer ${account.token}` },
+        }),
+      );
+
+      expect(response?.status).toBe(200);
+      await expect(response?.json()).resolves.toMatchObject({
+        user: { role: "admin" },
+      });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("requires administrator authorization for a manual wallet adjustment", async () => {
     const account = serverStore.signup({
       email: "regular_wallet_user@example.com",
