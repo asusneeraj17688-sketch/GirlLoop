@@ -7,7 +7,7 @@ on:
     branches: [main, safe-production-hardening, admin-approved-wallet-and-bans]
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: girlloop-ci-${{ github.ref }}
@@ -27,6 +27,19 @@ jobs:
 
       - name: Install locked dependencies
         run: bun install --frozen-lockfile
+
+      # Keep the feature branch formatted without modifying main or pull-request refs.
+      - name: Format and commit touched files
+        if: github.event_name == 'push' && github.ref == 'refs/heads/admin-approved-wallet-and-bans'
+        run: |
+          bunx prettier --write src/routes/admin.tsx src/routes/wallet.tsx src/server/api-router.ts src/server/ice-config.ts src/server/supabase-admin.ts src/test/production-safety-gates.test.ts
+          if ! git diff --quiet; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add src/routes/admin.tsx src/routes/wallet.tsx src/server/api-router.ts src/server/ice-config.ts src/server/supabase-admin.ts src/test/production-safety-gates.test.ts
+            git commit -m "chore: format admin wallet changes"
+            git push
+          fi
 
       - name: Lint
         run: bun run lint
