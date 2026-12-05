@@ -46,6 +46,7 @@ jobs:
           src/server/supabase-admin.ts
           src/server/store.ts
           src/workers/notification-outbox-worker.mjs
+          src/workers/notification-outbox-core.mjs
           src/test/setup.ts
           src/test/production-safety-gates.test.ts
           src/test/admin-wallet-and-bans.test.ts
@@ -55,7 +56,8 @@ jobs:
           src/test/api-rate-limit.test.ts
           src/test/server-response-security.test.ts
           src/test/admin-bootstrap.test.ts
-          src/test/setup.ts
+          src/test/notification-outbox-worker.test.ts
+          src/test/cookie-session-csrf.test.ts
 
       - name: Lint
         run: bun run lint
