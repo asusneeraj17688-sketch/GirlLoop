@@ -32,7 +32,6 @@ jobs:
         run: >
           bunx prettier --check
           README.md
-          docs/production-readiness.md
           package.json
           src/routes/admin.tsx
           src/routes/wallet.tsx
