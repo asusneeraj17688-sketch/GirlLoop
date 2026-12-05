@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main, persistent-account-sessions, durable-friends-direct-messages, durable-age-separated-groups, release-gates-and-deployment-readiness, stage-7-durable-notifications-schema, stage-7c-outbox-claim-retry-rpcs, stage-7d-notification-outbox-worker]
   push:
-    branches: [main, safe-production-hardening, admin-approved-wallet-and-bans, persistent-account-sessions, durable-friends-direct-messages, durable-age-separated-groups, release-gates-and-deployment-readiness, stage-7-durable-notifications-schema]
+    branches: [main, safe-production-hardening, admin-approved-wallet-and-bans, persistent-account-sessions, durable-friends-direct-messages, durable-age-separated-groups, release-gates-and-deployment-readiness, stage-7-durable-notifications-schema, stage-7d-notification-outbox-worker]
 
 permissions:
   contents: read
