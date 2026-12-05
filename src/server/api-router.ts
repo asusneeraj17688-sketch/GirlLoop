@@ -33,6 +33,7 @@ import {
   findPersistentAppSession,
   getWalletOverviewData,
   isPersistentAuthConfigured,
+  checkPersistentAuthStorage,
   requirePersistentAuthConfiguration,
   persistPersistentAppAccount,
   persistPersistentAppSession,
@@ -272,12 +273,19 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     verifyMutationCsrf(request, viaCookie);
 
     if (method === "GET" && path === "/api/health") {
-      const envStatus = getSafeCallingEnvStatus();
-      return jsonResponse({
-        ok: true,
-        mode: envStatus.supabaseConfigured ? "supabase-hybrid" : "server-relay",
-        ...envStatus,
-      });
+      return jsonResponse({ ok: true, status: "alive" });
+    }
+
+    if (method === "GET" && path === "/api/ready") {
+      if (!isPersistentAuthConfigured()) {
+        return jsonResponse({ ready: false }, 503);
+      }
+      try {
+        await checkPersistentAuthStorage();
+        return jsonResponse({ ready: true });
+      } catch {
+        return jsonResponse({ ready: false }, 503);
+      }
     }
 
     // ==================== LIVE PRESENCE STREAM & COUNT ====================
