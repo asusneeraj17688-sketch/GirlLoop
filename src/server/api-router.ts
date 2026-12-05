@@ -1201,7 +1201,9 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     if (method === "GET" && path === "/api/groups/mine") {
       if (isPersistentAuthConfigured()) {
         const groups = await listPersistentGroups(currentUser);
-        return jsonResponse({ groups: groups.filter((group) => group.myMembershipStatus === "active") });
+        return jsonResponse({
+          groups: groups.filter((group) => group.myMembershipStatus === "active"),
+        });
       }
       return jsonResponse({ groups: serverStore.getUserJoinedGroups(currentUser) });
     }
@@ -1219,7 +1221,11 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       }>(request);
       if (isPersistentAuthConfigured()) {
         if (Number(body.entryFeeInr ?? 0) !== 0) {
-          throw new AppError(400, "Group fees are disabled. All groups are free.", "GROUP_FEES_DISABLED");
+          throw new AppError(
+            400,
+            "Group fees are disabled. All groups are free.",
+            "GROUP_FEES_DISABLED",
+          );
         }
         const result = await createPersistentGroup({
           user: currentUser,
@@ -1284,7 +1290,10 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         if (isPersistentAuthConfigured()) {
           const message = await sendPersistentGroupMessage(currentUser, groupId, body.body ?? "");
           const detail = await getPersistentGroupDetail(currentUser, groupId);
-          serverStore.publishPersistentGroupMessage(message, detail.members.map((member) => member.userId));
+          serverStore.publishPersistentGroupMessage(
+            message,
+            detail.members.map((member) => member.userId),
+          );
           return jsonResponse({ message }, 201);
         }
         const message = serverStore.sendGroupMessage(currentUser, groupId, body.body ?? "");

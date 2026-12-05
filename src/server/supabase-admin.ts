@@ -1,6 +1,18 @@
 import { createHash } from "node:crypto";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import type { AgeGroup, CallReportStatus, CommunityGroup, GroupMemberSummary, GroupMessage, GroupReport, GroupStatus, GroupVisibility, UserProfile, WalletCreditRequest, WalletTransaction } from "../lib/types";
+import type {
+  AgeGroup,
+  CallReportStatus,
+  CommunityGroup,
+  GroupMemberSummary,
+  GroupMessage,
+  GroupReport,
+  GroupStatus,
+  GroupVisibility,
+  UserProfile,
+  WalletCreditRequest,
+  WalletTransaction,
+} from "../lib/types";
 import { AppError } from "./store";
 
 type DbWalletAccount = {
@@ -899,7 +911,6 @@ export async function sendPersistentDirectMessage(input: {
   };
 }
 
-
 type DbPersistentGroup = {
   id: string;
   slug: string | null;
@@ -993,7 +1004,7 @@ function mapPersistentGroup(
     entryFeeInr: 0,
     creationFeeInr: 0,
     ownerUserId: row.owner_user_id,
-    ownerUsername: row.owner_user_id ? ownerUsername ?? "Member" : "GirlLoop Official",
+    ownerUsername: row.owner_user_id ? (ownerUsername ?? "Member") : "GirlLoop Official",
     status: row.status,
     isEnabled: row.is_enabled,
     memberCount: activeMembers.length,
@@ -1041,7 +1052,9 @@ export async function listPersistentGroups(
   const client = getSupabaseAdminClient();
   let groupsQuery = client
     .from("girlloop_groups")
-    .select("id,slug,name,description,category,cover_image_url,rules,is_official,visibility,age_space,entry_fee_inr,creation_fee_inr,owner_user_id,status,is_enabled,created_at,updated_at")
+    .select(
+      "id,slug,name,description,category,cover_image_url,rules,is_official,visibility,age_space,entry_fee_inr,creation_fee_inr,owner_user_id,status,is_enabled,created_at,updated_at",
+    )
     .neq("status", "deleted")
     .order("is_official", { ascending: false })
     .order("created_at", { ascending: false });
@@ -1082,7 +1095,12 @@ export async function listPersistentGroups(
       );
     })
     .map((group) =>
-      mapPersistentGroup(group, viewer, memberships, group.owner_user_id ? owners.get(group.owner_user_id) ?? null : null),
+      mapPersistentGroup(
+        group,
+        viewer,
+        memberships,
+        group.owner_user_id ? (owners.get(group.owner_user_id) ?? null) : null,
+      ),
     );
 }
 
@@ -1100,7 +1118,9 @@ export async function getPersistentGroupDetail(
   const client = getSupabaseAdminClient();
   const { data: groupData, error: groupError } = await client
     .from("girlloop_groups")
-    .select("id,slug,name,description,category,cover_image_url,rules,is_official,visibility,age_space,entry_fee_inr,creation_fee_inr,owner_user_id,status,is_enabled,created_at,updated_at")
+    .select(
+      "id,slug,name,description,category,cover_image_url,rules,is_official,visibility,age_space,entry_fee_inr,creation_fee_inr,owner_user_id,status,is_enabled,created_at,updated_at",
+    )
     .eq("id", groupId)
     .eq("age_space", viewer.ageGroup)
     .neq("status", "deleted")
@@ -1134,11 +1154,15 @@ export async function getPersistentGroupDetail(
   if (messageError) throwDatabaseError(messageError, "Group messages could not be loaded.");
   const messageRows = ((messageData ?? []) as DbPersistentGroupMessage[]).reverse();
 
-  const participantIds = Array.from(new Set([
-    ...memberships.filter((member) => member.status === "active" || (isOwner && member.status === "pending")).map((member) => member.user_id),
-    ...messageRows.map((message) => message.sender_user_id),
-    ...(group.owner_user_id ? [group.owner_user_id] : []),
-  ]));
+  const participantIds = Array.from(
+    new Set([
+      ...memberships
+        .filter((member) => member.status === "active" || (isOwner && member.status === "pending"))
+        .map((member) => member.user_id),
+      ...messageRows.map((message) => message.sender_user_id),
+      ...(group.owner_user_id ? [group.owner_user_id] : []),
+    ]),
+  );
   const accounts = await getPersistentAppAccountsByIds(participantIds);
   const accountById = new Map(accounts.map((account) => [account.app_user_id, account]));
   const members: GroupMemberSummary[] = [];
@@ -1151,7 +1175,10 @@ export async function getPersistentGroupDetail(
     const summary: GroupMemberSummary = {
       userId: member.user_id,
       username: account.username,
-      avatarUrl: typeof account.profile_data["avatarUrl"] === "string" ? account.profile_data["avatarUrl"] : null,
+      avatarUrl:
+        typeof account.profile_data["avatarUrl"] === "string"
+          ? account.profile_data["avatarUrl"]
+          : null,
       isPremium: profileIsPremium(account.profile_data),
       role: member.role,
       status: member.status === "pending" ? "pending" : "active",
@@ -1206,10 +1233,16 @@ export async function createPersistentGroup(input: {
   if (input.visibility !== "public" && input.visibility !== "private") {
     throw new AppError(400, "Group visibility is invalid.", "INVALID_VISIBILITY");
   }
-  if (input.coverImageUrl && (!input.coverImageUrl.startsWith("https://") || input.coverImageUrl.length > 2048)) {
+  if (
+    input.coverImageUrl &&
+    (!input.coverImageUrl.startsWith("https://") || input.coverImageUrl.length > 2048)
+  ) {
     throw new AppError(400, "Group cover image URL must use HTTPS.", "INVALID_IMAGE_URL");
   }
-  const rules = input.rules.map((rule) => rule.trim()).filter(Boolean).slice(0, 6);
+  const rules = input.rules
+    .map((rule) => rule.trim())
+    .filter(Boolean)
+    .slice(0, 6);
   const client = getSupabaseAdminClient();
   const { data, error } = await client.rpc("gl_group_create", {
     p_owner_user_id: input.user.id,
@@ -1396,7 +1429,9 @@ export async function listPersistentGroupReports(): Promise<GroupReport[]> {
   const client = getSupabaseAdminClient();
   const { data, error } = await client
     .from("girlloop_group_reports")
-    .select("id,group_id,message_id,reporter_user_id,reason,details,status,admin_notes,reviewed_by_user_id,created_at,reviewed_at")
+    .select(
+      "id,group_id,message_id,reporter_user_id,reason,details,status,admin_notes,reviewed_by_user_id,created_at,reviewed_at",
+    )
     .order("created_at", { ascending: false })
     .limit(300);
   if (error) throwDatabaseError(error, "Group reports could not be loaded.");
@@ -1410,7 +1445,9 @@ export async function listPersistentGroupReports(): Promise<GroupReport[]> {
   ]);
   if (groupError) throwDatabaseError(groupError, "Reported groups could not be loaded.");
   const groupNames = new Map((groupRows ?? []).map((row) => [String(row.id), String(row.name)]));
-  const usernames = new Map(reporterAccounts.map((account) => [account.app_user_id, account.username]));
+  const usernames = new Map(
+    reporterAccounts.map((account) => [account.app_user_id, account.username]),
+  );
   return rows.map((row) =>
     mapPersistentGroupReport(
       row,

@@ -221,10 +221,9 @@ describe("persistent, age-separated community groups", () => {
       new AppError(404, "Group not found.", "GROUP_NOT_FOUND"),
     );
 
-    const response = await apiJson<{ code: string }>(
-      "/api/groups/" + crypto.randomUUID(),
-      { token: teen.token },
-    );
+    const response = await apiJson<{ code: string }>("/api/groups/" + crypto.randomUUID(), {
+      token: teen.token,
+    });
 
     expect(response.status).toBe(404);
     expect(response.data.code).toBe("GROUP_NOT_FOUND");
@@ -273,10 +272,11 @@ describe("persistent, age-separated community groups", () => {
     });
     const broadcast = vi.spyOn(serverStore, "publishPersistentGroupMessage");
 
-    const response = await apiJson<{ message: GroupMessage }>(
-      `/api/groups/${group.id}/messages`,
-      { method: "POST", token: viewer.token, body: { body: message.body } },
-    );
+    const response = await apiJson<{ message: GroupMessage }>(`/api/groups/${group.id}/messages`, {
+      method: "POST",
+      token: viewer.token,
+      body: { body: message.body },
+    });
 
     expect(response.status).toBe(201);
     expect(response.data.message).toEqual(message);
@@ -314,14 +314,11 @@ describe("persistent, age-separated community groups", () => {
         body: { reason: report.reason, details: report.details },
       },
     );
-    const moderateResponse = await apiJson<{ ok: boolean }>(
-      `/api/groups/${group.id}/moderate`,
-      {
-        method: "POST",
-        token: owner.token,
-        body: { action: "delete_message", messageId: crypto.randomUUID() },
-      },
-    );
+    const moderateResponse = await apiJson<{ ok: boolean }>(`/api/groups/${group.id}/moderate`, {
+      method: "POST",
+      token: owner.token,
+      body: { action: "delete_message", messageId: crypto.randomUUID() },
+    });
 
     expect(reportResponse.status).toBe(201);
     expect(reportResponse.data.report).toEqual(report);
