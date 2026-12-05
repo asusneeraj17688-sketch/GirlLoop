@@ -470,11 +470,7 @@ export async function checkPersistentAuthStorage(): Promise<void> {
   const timeoutSignal = AbortSignal.timeout(8_000);
   const checks = await Promise.all(
     requiredTables.map((table) =>
-      client
-        .from(table)
-        .select("*", { head: true })
-        .limit(1)
-        .abortSignal(timeoutSignal),
+      client.from(table).select("*", { head: true }).limit(1).abortSignal(timeoutSignal),
     ),
   );
   if (timeoutSignal.aborted) {
