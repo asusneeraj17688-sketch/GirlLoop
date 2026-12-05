@@ -47,9 +47,7 @@ describe("API rate-limit enforcement", () => {
   });
 
   it("does not apply auth IP limits to ordinary health checks", async () => {
-    const response = await handleApiRequest(
-      new Request("https://girlloop.example/api/health"),
-    );
+    const response = await handleApiRequest(new Request("https://girlloop.example/api/health"));
     expect(response?.status).toBe(200);
     expect(consumeApiRateLimit).not.toHaveBeenCalled();
   });
