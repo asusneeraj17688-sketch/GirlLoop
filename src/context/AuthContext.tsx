@@ -220,6 +220,14 @@ function createClientId(): string {
   return `gl_${Math.random().toString(36).slice(2)}_${Date.now()}`;
 }
 
+function compareNotificationsNewestFirst(
+  a: AppNotification,
+  b: AppNotification,
+): number {
+  const timestampDifference = Date.parse(b.createdAt) - Date.parse(a.createdAt);
+  return timestampDifference || b.id.localeCompare(a.id);
+}
+
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -264,10 +272,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const byId = new Map<string, AppNotification>();
         for (const item of prev) byId.set(item.id, item);
         for (const item of res.notifications) byId.set(item.id, item);
-        return [...byId.values()].sort(
-          (a, b) =>
-            Date.parse(b.createdAt) - Date.parse(a.createdAt) || b.id.localeCompare(a.id),
-        );
+        return [...byId.values()].sort(compareNotificationsNewestFirst);
       });
       if (!loadedOlderNotificationsRef.current) {
         notificationCursorRef.current = res.nextCursor ?? null;
@@ -293,10 +298,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setNotifications((prev) => {
         const byId = new Map(prev.map((item) => [item.id, item]));
         for (const item of page.notifications) byId.set(item.id, item);
-        return [...byId.values()].sort(
-          (a, b) =>
-            Date.parse(b.createdAt) - Date.parse(a.createdAt) || b.id.localeCompare(a.id),
-        );
+        return [...byId.values()].sort(compareNotificationsNewestFirst);
       });
       notificationCursorRef.current = page.nextCursor;
       setHasMoreNotifications(page.hasMore);
