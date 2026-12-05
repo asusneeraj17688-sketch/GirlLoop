@@ -28,19 +28,3 @@ projects:
                 value: https://suciwzjforsnhklfwcvm.supabase.co
               - key: VITE_SUPABASE_ANON_KEY
                 value: sb_publishable_XUhTiSM9sqxTYygKzEQCuA_DKvoxeXN
-
-          - type: worker
-            name: girlloop-staging-notifications
-            runtime: node
-            region: singapore
-            plan: 0.5c-512mb
-            repo: https://github.com/asusneeraj17688-sketch/GirlLoop
-            branch: stage-10-render-staging-blueprint
-            buildCommand: bun install --frozen-lockfile
-            startCommand: bun run worker:notifications
-            autoDeployTrigger: off
-            envVars:
-              - key: SUPABASE_URL
-                value: https://suciwzjforsnhklfwcvm.supabase.co
-              - key: SUPABASE_SERVICE_ROLE_KEY
-                sync: false
