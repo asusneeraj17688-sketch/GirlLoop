@@ -51,7 +51,15 @@ The branch `stage-7-durable-notifications-schema` now includes:
 - RLS enabled and browser-role privileges revoked; only the trusted server-side `service_role` receives access.
 - CI branch filters updated so this development branch can run the repository validation workflow.
 
-**Still incomplete:** no outbox worker/claim-and-retry loop, no cross-instance realtime publisher or replay cursor, and no durable fan-out for announcements or all other notification categories. Notification creation is best-effort after a direct message is saved, so a notification persistence failure does not undo or duplicate the message. The proposed migrations have not been applied to the live Supabase project. GitHub Actions has not yet reported a run for this branch; do not treat the work as validated or launch-ready.
+**Stage 7D worker implementation:** a Node.js background process now polls the database outbox using the service-role-only claim RPC, verifies that each recipient-owned durable notification exists, and acknowledges the job with its lease token. Failed lookups are retried through the bounded backoff RPC. SIGTERM/SIGINT stop new polling and allow the current batch to drain. A terminal-lease recovery migration prevents jobs abandoned on the final attempt from remaining locked forever. Run locally with `npm run worker:notifications` after setting `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`.
+
+**Important limitation:** this worker is a durable-outbox reconciler, not a push or realtime delivery service. Users receive persisted notifications through the authenticated notification API; cross-instance realtime broadcast, reconnect/replay cursors, push/email adapters, and durable fan-out for announcements and other notification categories remain separate work. Do not describe this as live push delivery. The Stage 7 migrations are proposed in GitHub and have not been applied to the live Supabase project.
+## Stage 7D worker operations
+
+Create a **separate GirlLoop background worker** only after the Stage 7 migrations have been applied and verified in staging. Do not reuse the unrelated existing Render services. Configure the worker with Node runtime, repository root, build command `npm install`, and start command `npm run worker:notifications`. Set `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` as private Render environment variables; never commit either value. Optional tuning variables are `NOTIFICATION_WORKER_POLL_MS` (500–30000, default 3000), `NOTIFICATION_WORKER_BATCH_SIZE` (1–100, default 25), and `NOTIFICATION_WORKER_LEASE_SECONDS` (30–900, default 300). Start with one worker instance until concurrency and duplicate-processing behavior are validated in staging. The worker has no inbound HTTP endpoint.
+
+The worker only reconciles the durable notification row created atomically with the outbox event. It does not send external notifications or provide cross-instance realtime delivery.
+
 ## Application limitations still to resolve
 
 1. **Age assurance and teen safeguarding.** Age is self-declared. Define an appropriate age-assurance and parental-consent path, report escalation process, community moderation coverage, age-appropriate defaults, privacy/data-minimization policy and applicable legal review before a teen-facing launch.
