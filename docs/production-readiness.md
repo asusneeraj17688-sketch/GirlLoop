@@ -8,7 +8,10 @@ Changes in this branch:
 - Removes random stranger chat and random stranger video from the app's primary navigation.
 - Replaces those screens with community/friend guidance.
 - Rejects random-chat and random-video API paths at the server boundary.
-- Prevents wallet, premium purchase, manual top-up, webhook, refund, wallet-adjustment, and payment-approval mutations while their implementation is process-memory based.
+- Removes online payment gateway, UPI checkout, QR checkout, and bank checkout routes. Gateway routes return HTTP 410.
+- Adds permanent Supabase wallet accounts, pending user credit requests, an append-only credit/debit ledger, administrator approval/rejection, and audit records.
+- Allows administrator-only manual wallet credit/debit with a required reason, idempotency protection, a non-negative balance constraint, and a permanent ledger entry.
+- Adds durable account ban/unban records keyed by normalized account email, with required ban reasons and server-side checks during sign-in, sign-up, and protected API access.
 - Restricts staff access to community messages to messages associated with a report; staff retain access to the report queue.
 - Adds the six missing foreign-key indexes found by the database advisor.
 - Adds a CI workflow that runs lint, tests, and a production build.
@@ -17,13 +20,13 @@ Changes in this branch:
 
 **Do not call the current deployment production-ready yet.** The repository still has important work remaining:
 
-1. `src/server/store.ts` holds user, session, message, wallet, premium, group, referral, and notification state in JavaScript Maps/arrays. That state is not durable or shared between multiple server instances.
+1. `src/server/store.ts` still holds user accounts, sessions, messages, groups, referrals, notifications, presence, and several moderation/premium records in JavaScript Maps/arrays. That state is not durable or shared between multiple server instances. Wallet balances, credit requests, ledger entries, audit events, and registered-account bans are now stored in Supabase.
 2. The connected Supabase project currently has only the five base public tables (`profiles`, `rooms`, `messages`, `reports`, `blocks`). The repository contains additional schema files for wallets, groups, premium, referrals, ads, notifications, and admin settings, but the deployed project does not yet have those tables.
 3. The deployed database's migration history does not match the migration files checked into this repository. Reconcile this with the Lovable-managed database workflow before applying the missing schema. Do not blindly replay the repository migrations against the live database.
 4. The current login flow requires an email address. Username-only login and the proposed password-recovery flow are not implemented. Prefer single-use recovery codes or verified recovery channels over guessable security-question answers.
 5. The age gate currently relies on self-declared age. It is not proof of age. Do not re-enable stranger discovery/video on this age model.
-6. Payments are deliberately paused in this branch. A verified payment-provider integration, signed webhook verification, durable idempotent INR ledger, refund handling, reconciliation, and production credentials must be completed before taking money.
-7. The existing UPI ID is placeholder content. Do not display it as a live payee until the account owner confirms the correct merchant/payee details.
+6. Online payments are removed. Users can only request a balance credit; an administrator must approve it before any balance is added. No payment gateway, UPI transfer, QR checkout, or bank checkout is accepted.
+7. Wallet credit requests and administrator adjustments use Supabase-backed tables and server-only RPCs. They require SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in the GirlLoop web service environment. The service-role key must never be added to a VITE_* variable or committed to GitHub.
 8. Telegram support, announcement management, notification expiry, and seven-day/three-day retention need durable database-backed settings and scheduled cleanup before they can be promised to users.
 9. The active-user number must come from real, deduplicated presence data across all deployed instances. Never generate or randomize user counts.
 10. Configure leaked-password protection, review Supabase security/performance advisors, verify backups/restore, and test abuse reports, blocks, account deletion, rate limits, and incident response.
@@ -39,7 +42,23 @@ Keep all privileged values server-side. Never expose `SUPABASE_SERVICE_ROLE_KEY`
 - CI passes on the exact commit intended for release.
 - Database schema and app code are in sync.
 - RLS and grants are tested with anon, regular-user, and staff accounts.
-- Restart and multi-instance tests prove user data and wallet balances persist.
+- Restart and multi-instance tests prove user data, wallet balances, credit requests, bans, and sessions persist.
+- Confirm the Render web service points to `asusneeraj17688-sketch/GirlLoop` and the intended release branch. Do not deploy the `chance-meetup-circle` service until its repository link is corrected.
 - Payment webhook replay, duplicate requests, failed settlements, refunds, and concurrent wallet debits are tested.
 - Real-device tests cover sign-up, logout, account recovery, reports, blocks, mobile navigation, and calling with accepted friends.
 - Privacy policy, terms, community rules, age handling, data deletion, and retention are reviewed for the countries where the service will operate.
+
+
+## Wallet credit and account moderation
+
+- User requests are limited to whole-number INR amounts from ₹1 to ₹50,000 and require a 3–160 character reason.
+- Only one pending credit request per normalized account email is allowed.
+- Submitting a request does not change the wallet balance.
+- An authenticated admin or super admin can approve or reject the request. Approval, balance update, ledger insertion, and audit insertion happen in one Postgres transaction.
+- Admin manual credit/debit is limited to ₹1–₹50,000 and requires a reason. Debits cannot make the balance negative. Idempotency keys prevent duplicate adjustments on retries.
+- Moderator/admin ban actions require a reason. Permanent account bans apply to registered accounts and are checked against the server-side moderation table during login, signup, and protected API requests.
+- The five new wallet/moderation tables have RLS enabled and no grants for anon or authenticated; only the server's service-role client can query them.
+
+## Current deployment blocker
+
+The Render web service inspected during this work is chance-meetup-circle, and it points to a different repository (asusneeraj17688-sketch/chance-meetup-circle) on main. It is not connected to this GirlLoop repository. It also does not currently list SUPABASE_SERVICE_ROLE_KEY. Do not deploy these commits to that service. Create or correct a Render service linked to asusneeraj17688-sketch/GirlLoop, then configure SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY as server-side secrets before testing the wallet or ban endpoints.
