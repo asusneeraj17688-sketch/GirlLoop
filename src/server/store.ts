@@ -3657,6 +3657,10 @@ class GirlLoopStore {
   getPremiumSettings(): PremiumSettings {
     return {
       ...this.premiumSettings,
+      premiumEnabled: false,
+      upiId: "",
+      payeeName: "",
+      qrImageUrl: null,
       features: { ...this.premiumSettings.features },
     };
   }
@@ -5859,7 +5863,25 @@ class GirlLoopStore {
       },
       paymentSummary: {
         ...safePayment,
-        quickTopupAmounts: [...safePayment.quickTopupAmounts],
+        upiEnabled: false,
+        gatewayEnabled: false,
+        walletEnabled: true,
+        bankTransferEnabled: false,
+        upiId: "",
+        upiLink: "",
+        payeeName: "",
+        qrImageUrl: null,
+        upiInstructions: "",
+        bankAccountHolderName: "",
+        bankName: "",
+        maskedBankAccountNumber: "",
+        bankIfscCode: "",
+        bankAccountType: "",
+        bankBranchName: "",
+        bankInstructions: "",
+        minTopupInr: 0,
+        quickTopupAmounts: [],
+        refundPolicyText: "Wallet balance credits require administrator approval.",
       },
       referralConfig: {
         ...this.referralConfigSettings,
@@ -5882,8 +5904,8 @@ class GirlLoopStore {
         skipMessages: [...this.chatExperienceSettings.skipMessages],
       },
       paymentBank: {
-        ...this.paymentBankSettings,
-        quickTopupAmounts: [...this.paymentBankSettings.quickTopupAmounts],
+        ...this.getPublicWebsiteConfig().paymentSummary,
+        bankAccountNumber: "",
       },
       referralConfig: {
         ...this.referralConfigSettings,
