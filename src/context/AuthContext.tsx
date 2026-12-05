@@ -220,10 +220,7 @@ function createClientId(): string {
   return `gl_${Math.random().toString(36).slice(2)}_${Date.now()}`;
 }
 
-function compareNotificationsNewestFirst(
-  a: AppNotification,
-  b: AppNotification,
-): number {
+function compareNotificationsNewestFirst(a: AppNotification, b: AppNotification): number {
   const timestampDifference = Date.parse(b.createdAt) - Date.parse(a.createdAt);
   return timestampDifference || b.id.localeCompare(a.id);
 }
