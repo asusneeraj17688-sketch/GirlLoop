@@ -12,9 +12,9 @@ Teen and adult groups are separated in the database by a declared age-space valu
 
 ## Work completed and verified
 
-- Five stacked draft PRs implement safety hardening, admin-approved wallet credits and persistent bans, persistent app accounts/sessions, durable same-age friendships/blocks/direct messages, and durable age-separated groups.
-- GitHub Actions CI run #83 passed lint, production build and unit tests on the groups PR head `54993bedbee3513958228dca832e959eae45e7c4`. This proves those automated checks only; it is not a launch sign-off.
-- Supabase project `bobrhaixjifhxjsxeabj` is active in Singapore. Eleven migrations are recorded through `20261205113445_durable_age_separated_groups`.
+- Six stacked draft PRs implement safety hardening, admin-approved wallet credits and persistent bans, persistent app accounts/sessions, durable same-age friendships/blocks/direct messages, durable age-separated groups, and production startup/readiness gates. A seventh draft PR is being prepared for durable notification storage.
+- GitHub Actions CI run #102 passed on the release-gates PR head. This proves the checks configured in that workflow only; it is not a launch sign-off.
+- Supabase project `bobrhaixjifhxjsxeabj` is active in Singapore. Eleven migrations are currently recorded through `20261205113445_durable_age_separated_groups`. The Stage 7 notification/outbox migration is proposed in GitHub and has not been applied to the live database.
 - The live schema includes private account/session, wallet/moderation, friendship/block/DM, and group tables. All are configured for server-side access rather than direct browser-role access.
 - Ten official group rows are seeded: five community categories in each of the teen and adult declared spaces.
 - Live transaction QA covered group membership, private join approval, posting, reporting, moderation, same-space checks and rejection of an unverified-age test account. QA data was rolled back.
@@ -40,6 +40,15 @@ The legacy profile/room rows have **not** been migrated into the new custom app-
 
 Supabase's current security scan still reports **Leaked Password Protection Disabled**. The scan also reports informational RLS-without-policy findings on private tables and unindexed foreign keys. Private service-only tables intentionally have no browser-role access; review each advisory rather than adding broad user policies. Add indexes through the Lovable-managed schema workflow after checking the live migration history.
 
+## Stage 7: durable notifications (schema milestone in review)
+
+The branch `stage-7-durable-notifications-schema` adds a proposed migration for:
+- `girlloop_notifications`: persistent user notification history, read state, bounded content and same-account ownership.
+- `girlloop_notification_outbox`: deduplicated delivery jobs with retry state, availability time, lease timestamp and delivery state.
+- Recipient/history and ready-queue indexes.
+- Row-level security enabled with all browser-role privileges revoked; only the server-side `service_role` receives table access.
+
+**This is a schema milestone, not completed notification delivery.** The API still needs server-side functions to create/list/read notifications, atomic outbox claiming and retry handling, an event publisher, and reconnect/replay tests across separate instances. Do not apply the migration to production until those code paths and tests are reviewed together.
 ## Application limitations still to resolve
 
 1. **Age assurance and teen safeguarding.** Age is self-declared. Define an appropriate age-assurance and parental-consent path, report escalation process, community moderation coverage, age-appropriate defaults, privacy/data-minimization policy and applicable legal review before a teen-facing launch.
