@@ -287,7 +287,8 @@ export type PersistentNotificationPage = {
 };
 
 const NOTIFICATION_CURSOR_VERSION = 1;
-const NOTIFICATION_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const NOTIFICATION_ID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function encodeNotificationCursor(row: Pick<DbNotification, "created_at" | "id">): string {
   return Buffer.from(
@@ -328,7 +329,11 @@ export async function listPersistentNotificationsPage(
   pageSize: number,
 ): Promise<PersistentNotificationPage> {
   if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > 100) {
-    throw new AppError(400, "Notification page size must be between 1 and 100.", "INVALID_NOTIFICATION_LIMIT");
+    throw new AppError(
+      400,
+      "Notification page size must be between 1 and 100.",
+      "INVALID_NOTIFICATION_LIMIT",
+    );
   }
   const client = getSupabaseAdminClient();
   let query = client
