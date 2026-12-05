@@ -28,11 +28,6 @@ jobs:
       - name: Install locked dependencies
         run: bun install --frozen-lockfile
 
-      - name: Temporary Prettier diff diagnostic
-        run: |
-          bunx prettier --write src/server/store.ts
-          git --no-pager diff -- src/server/store.ts
-
       - name: Check formatting
         run: >
           bunx prettier --check
@@ -59,6 +54,7 @@ jobs:
           src/test/persistent-groups.test.ts
           src/test/api-rate-limit.test.ts
           src/test/server-response-security.test.ts
+          src/test/admin-bootstrap.test.ts
           src/test/setup.ts
 
       - name: Lint
