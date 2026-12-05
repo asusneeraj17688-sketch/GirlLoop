@@ -4,6 +4,7 @@ import "@testing-library/jest-dom/vitest";
 vi.mock("@/server/supabase-admin", () => ({
   assertAccountNotBanned: vi.fn(async () => undefined),
   isPersistentAuthConfigured: vi.fn(() => false),
+  checkPersistentAuthStorage: vi.fn(async () => undefined),
   requirePersistentAuthConfiguration: vi.fn(),
   findPersistentAppAccountByEmail: vi.fn(async () => null),
   findPersistentAppSession: vi.fn(async () => null),
