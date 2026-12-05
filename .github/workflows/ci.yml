@@ -40,6 +40,7 @@ jobs:
           src/server/supabase-admin.ts
           src/server/store.ts
           src/test/setup.ts
+          src/test/production-safety-gates.test.ts
           src/test/admin-wallet-and-bans.test.ts
           src/test/persistent-account-sessions.test.ts
           src/test/durable-friends-direct-messages.test.ts
