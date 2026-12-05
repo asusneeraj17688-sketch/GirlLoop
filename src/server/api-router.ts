@@ -25,6 +25,15 @@ import type {
 } from "../lib/types";
 import { buildIceConfigForUser, getSafeCallingEnvStatus } from "./ice-config";
 import { AppError, serverStore } from "./store";
+import {
+  adjustWalletBalance,
+  assertAccountNotBanned,
+  getWalletOverviewData,
+  listAdminWalletData,
+  requestWalletCredit,
+  reviewWalletCreditRequest,
+  setPersistentAccountBan,
+} from "./supabase-admin";
 
 const SESSION_COOKIE_NAME = "gl_session";
 
@@ -145,26 +154,30 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     );
   }
 
-  // The webhook is unavailable until a durable ledger and verified provider are configured.
-  if (method === "POST" && path === "/api/payments/webhook") {
+  // Gateway and user-entered payment submissions have been removed. Wallet
+  // credit requests are reviewed manually by an administrator instead.
+  const removedGatewayRoutes = new Set([
+    "/api/payments/webhook",
+    "/api/wallet/topup/order",
+    "/api/wallet/topup/test-confirm",
+    "/api/wallet/topup/upi",
+    "/api/premium/requests",
+  ]);
+  if (method === "POST" && removedGatewayRoutes.has(path)) {
     return jsonResponse(
       {
-        error: "Payment processing is temporarily paused. No payment has been accepted.",
-        code: "PAYMENTS_NOT_READY",
+        error: "Online payments are not accepted. Submit a wallet credit request for administrator review.",
+        code: "PAYMENT_GATEWAY_REMOVED",
       },
-      503,
+      410,
     );
   }
+
 
   // The following operations mutate an in-memory wallet, purchase state, or paid access.
   // Keep them disabled until balances and settlements are persisted and reconciled.
   const isPaymentMutation =
-    path === "/api/wallet/topup/order" ||
-    path === "/api/wallet/topup/test-confirm" ||
-    path === "/api/wallet/topup/upi" ||
-    path === "/api/premium/requests" ||
     path === "/api/premium/pay-wallet" ||
-    path === "/api/admin/wallet/adjust" ||
     path.startsWith("/api/admin/wallet/transactions/") ||
     path.startsWith("/api/admin/premium-requests/") ||
     (path.startsWith("/api/admin/users/") && path.endsWith("/premium")) ||
@@ -318,6 +331,7 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         referralCode?: string;
       }>(request);
       const parsedAge = body.age !== undefined && body.age !== "" ? Number(body.age) : undefined;
+      await assertAccountNotBanned(body.email ?? "");
       const result = serverStore.signup({
         email: body.email ?? "",
         password: body.password ?? "",
@@ -338,6 +352,7 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
 
     if (method === "POST" && path === "/api/auth/login") {
       const body = await readJson<{ email?: string; password?: string }>(request);
+      await assertAccountNotBanned(body.email ?? "");
       const result = serverStore.login({
         email: body.email ?? "",
         password: body.password ?? "",
@@ -357,6 +372,7 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       if (token) {
         try {
           const u = serverStore.requireUser(token);
+          await assertAccountNotBanned(u.email);
           resolvedUser = serverStore.getProfile(u);
         } catch {
           resolvedUser = null;
@@ -428,8 +444,10 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       return jsonResponse({ settings: serverStore.getAppDownloadSettings() });
     }
 
-    // All remaining routes require an active verified session (guest or registered)
+    // All remaining routes require an active verified session (guest or registered).
+    // Check persistent moderation state on every protected API request.
     const currentUser = serverStore.requireUser(token);
+    await assertAccountNotBanned(currentUser.email);
 
     if (isPaymentMutation) {
       if (currentUser.isGuest) {
@@ -886,9 +904,27 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       return jsonResponse({ ok: true });
     }
 
-    // ==================== WALLET & PREMIUM CHECKOUT ====================
+    // ==================== WALLET: ADMIN-APPROVED BALANCE CREDITS ====================
     if (method === "GET" && path === "/api/wallet") {
-      return jsonResponse(serverStore.getWalletOverview(currentUser));
+      if (currentUser.isGuest) {
+        throw new AppError(401, "Create an account to use the wallet.", "REGISTRATION_REQUIRED");
+      }
+      return jsonResponse(await getWalletOverviewData(currentUser.email));
+    }
+
+    if (method === "POST" && path === "/api/wallet/credit-requests") {
+      if (currentUser.isGuest) {
+        throw new AppError(401, "Create an account before requesting wallet credit.", "REGISTRATION_REQUIRED");
+      }
+      const body = await readJson<{ amountInr?: number; reason?: string }>(request);
+      const creditRequest = await requestWalletCredit({
+        email: currentUser.email,
+        userId: currentUser.id,
+        username: currentUser.username,
+        amountInr: Number(body.amountInr ?? 0),
+        reason: body.reason ?? "",
+      });
+      return jsonResponse({ request: creditRequest }, 201);
     }
 
     if (method === "POST" && path === "/api/wallet/topup/order") {
@@ -1057,8 +1093,13 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
 
     if (method === "GET" && path === "/api/admin/overview") {
       const overview = serverStore.getAdminOverview(currentUser);
+      const walletData =
+        currentUser.role === "super_admin" || currentUser.role === "admin"
+          ? await listAdminWalletData()
+          : { wallets: [], walletTransactions: [], walletCreditRequests: [] };
       return jsonResponse({
         ...overview,
+        ...walletData,
         envStatus: getSafeCallingEnvStatus(),
       });
     }
@@ -1133,7 +1174,44 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         ageGroup?: AgeGroup;
         role?: UserRole;
       }>(request);
+      const targetBefore = serverStore.users.get(targetId);
+      if (!targetBefore) throw new AppError(404, "User not found.", "USER_NOT_FOUND");
+      const shouldPersistBan =
+        body.isBanned !== undefined ||
+        body.accountStatus === "banned" ||
+        (body.accountStatus === "active" && targetBefore.accountStatus === "banned");
+      const previousStatus = targetBefore.accountStatus;
+      const previousReason = targetBefore.moderationReason;
       const user = serverStore.updateUserRestriction(currentUser, targetId, body);
+
+      if (shouldPersistBan) {
+        if (targetBefore.isGuest) {
+          if (body.accountStatus === "banned" || body.isBanned === true) {
+            throw new AppError(
+              400,
+              "Permanent bans require a registered account. Use a temporary restriction for guests.",
+              "REGISTERED_ACCOUNT_REQUIRED",
+            );
+          }
+        } else {
+          try {
+            await setPersistentAccountBan({
+              email: targetBefore.email,
+              userId: targetBefore.id,
+              username: targetBefore.username,
+              isBanned: user.accountStatus === "banned" || user.isBanned,
+              reason: body.moderationReason ?? previousReason ?? "",
+              adminEmail: currentUser.email,
+            });
+          } catch (error) {
+            serverStore.updateUserRestriction(currentUser, targetId, {
+              accountStatus: previousStatus,
+              moderationReason: previousReason,
+            });
+            throw error;
+          }
+        }
+      }
       return jsonResponse({ user });
     }
 
@@ -1265,19 +1343,42 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     }
 
     if (method === "POST" && path === "/api/admin/wallet/adjust") {
+      serverStore.requireAdmin(currentUser);
       const body = await readJson<{
         userId?: string;
         kind?: "credit" | "debit";
         amountInr?: number;
         reason?: string;
+        idempotencyKey?: string;
       }>(request);
-      return jsonResponse(
-        serverStore.adminAdjustWallet(currentUser, body.userId ?? "", {
-          kind: body.kind === "debit" ? "debit" : "credit",
-          amountInr: Number(body.amountInr ?? 0),
-          reason: body.reason ?? "",
-        }),
-      );
+      const target = serverStore.users.get(body.userId ?? "");
+      if (!target || target.isGuest) {
+        throw new AppError(404, "Registered user not found.", "USER_NOT_FOUND");
+      }
+      const result = await adjustWalletBalance({
+        email: target.email,
+        userId: target.id,
+        username: target.username,
+        kind: body.kind === "debit" ? "debit" : "credit",
+        amountInr: Number(body.amountInr ?? 0),
+        reason: body.reason ?? "",
+        idempotencyKey: body.idempotencyKey ?? crypto.randomUUID(),
+        adminEmail: currentUser.email,
+      });
+      return jsonResponse(result);
+    }
+
+    const creditReviewMatch = path.match(/^\/api\/admin\/wallet\/credit-requests\/([^/]+)\/review$/);
+    if (method === "POST" && creditReviewMatch && creditReviewMatch[1]) {
+      serverStore.requireAdmin(currentUser);
+      const body = await readJson<{ status?: "approved" | "rejected"; adminNote?: string }>(request);
+      const result = await reviewWalletCreditRequest({
+        requestId: decodeURIComponent(creditReviewMatch[1]),
+        approve: body.status === "approved",
+        adminNote: body.adminNote,
+        adminEmail: currentUser.email,
+      });
+      return jsonResponse(result);
     }
 
     const adminGroupMatch = path.match(/^\/api\/admin\/groups\/([^/]+)$/);
