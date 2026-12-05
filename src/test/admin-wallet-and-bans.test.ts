@@ -2,7 +2,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { handleApiRequest } from "@/server/api-router";
 import * as secureAdmin from "@/server/supabase-admin";
-import { serverStore } from "@/server/store";
+import { AppError, serverStore } from "@/server/store";
 
 async function apiJson<T = Record<string, unknown>>(
   path: string,
@@ -234,6 +234,26 @@ describe("admin-approved wallet credits and persistent moderation", () => {
         adminEmail: "wallet_moderation_admin@example.com",
       }),
     );
+  });
+
+  it("blocks sign-in and protected wallet access when the persistent ban check rejects a user", async () => {
+    const account = createUser("banned_login_user@example.com", "BannedLoginUser");
+    vi.mocked(secureAdmin.assertAccountNotBanned).mockRejectedValue(
+      new AppError(403, "This account is banned.", "ACCOUNT_BANNED"),
+    );
+
+    const login = await apiJson<{ code: string }>("/api/auth/login", {
+      method: "POST",
+      body: { email: account.user.email, password: "TestPassword123!" },
+    });
+    expect(login.status).toBe(403);
+    expect(login.data.code).toBe("ACCOUNT_BANNED");
+
+    const protectedRequest = await apiJson<{ code: string }>("/api/wallet", {
+      token: account.token,
+    });
+    expect(protectedRequest.status).toBe(403);
+    expect(protectedRequest.data.code).toBe("ACCOUNT_BANNED");
   });
 
   it("rejects manual wallet adjustments from a non-admin account", async () => {
