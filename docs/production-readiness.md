@@ -222,3 +222,50 @@ The hard-coded production launch blockers remain:
 - Privacy and jurisdictional review is not signed off.
 
 The app currently uses self-declared age, which is not verified age assurance. A successful staging deployment does not establish that teen/adult spaces are reliably age-separated. Public launch also still requires operational recovery/restore, monitoring and alerting, abuse/moderation operations, remaining persistence and account-recovery work, device QA, and a documented rollback rehearsal. Do not remove the production launch hold until these gates have been independently completed and verified.
+
+
+## Current engineering checkpoint — 5 December 2026 (Stages 13–16)
+
+This checkpoint supersedes the older PR/deployment snapshots above wherever they conflict.
+
+- Stage 13 private administrator bootstrap is in draft PR #18; Stage 14 operations-account isolation is in draft PR #19; Stage 15 discovery/presence/analytics exclusion is in draft PR #20; Stage 16 presence-leave ownership is in draft PR #21. These changes are **not merged**.
+- Stage 16 head `5793c2cd475b2338836600b9995ad40331e5e3a1` has completed GitHub Actions validation successfully for both pull-request and push events. The validation job completed formatting, lint, production build, production-server smoke test and unit tests successfully. This is code-level CI evidence only.
+- Stage 13's staging migration `20261205162447_secure_initial_admin_bootstrap` was applied to staging only. No production database migration or production deployment was performed for Stages 13–16.
+- Render staging service remains `girlloop-staging-web-sd96` (`srv-dca1vh6k1f9s738gec9g`) and was last confirmed on Stage 12, with auto-deploy disabled. It has not been verified running the Stage 13–16 code. The presence of a configured `SUPABASE_SERVICE_ROLE_KEY` variable name does not prove the value is valid; earlier staging logs showed an invalid-key response. Re-check the value privately in Render and verify a real `GET /api/ready` response after a controlled staging deploy.
+- Stage 13–16 add a private, token-protected and allowlisted one-time admin bootstrap; keep operations accounts out of member-facing discovery and presence; exclude them from member counts/announcements; and restrict presence-leave deletion to the caller's own identity. Do not expose bootstrap tokens or service-role secrets in chat, source control, client-side variables or screenshots.
+- PR #21 remains open, draft and unmerged. Review and merge the stacked PRs only in dependency order after reviewing their complete diffs and required checks. Do not deploy unmerged code.
+
+### Remaining launch gates
+
+1. Adult accountable operator must own admin credentials, moderation decisions, production secrets and incident response; do not grant a minor broad production-admin or wallet-adjustment authority.
+2. Complete provider-backed age assurance and appropriate consent/safeguarding design, then obtain independent teen-safety and privacy/jurisdiction reviews.
+3. Resolve Supabase leaked-password protection; validate the service-role secret privately; verify staging readiness and admin bootstrap using adult-controlled test accounts.
+4. Finish the route-by-route persistence and authorization audit, verified account recovery, abuse/report escalation, moderation staffing, data retention/deletion, and upload/spam protections.
+5. Complete backup/restore and rollback rehearsals, monitoring/alerting and incident-response drills, multi-instance tests, load/capacity tests, and real-device/accessibility QA.
+6. Review and merge the stacked PRs, deploy the reviewed commit to staging, verify `/api/ready` and the launch hold, then obtain independent release approval. Production remains blocked until all gates are documented as passed.
+
+**Release decision:** CI is green for Stage 16, but GirlLoop is not production-approved. Keep public registration and stranger chat/video closed. A healthy build, passing CI, or staging health check is not public-launch authorization.
+
+
+# Stage 20 — Cookie-session CSRF hardening
+
+Date: 2026-12-05
+Branch: `stage-16-presence-leave-ownership`
+
+## Change
+
+- Cookie-authenticated state-changing requests require a valid `Origin` exactly matching the expected scheme and host.
+- The expected external host/protocol use the first forwarded values when supplied by the deployment proxy; otherwise the request Host header and request URL are used.
+- Missing, malformed, opaque, or cross-origin Origin values are rejected with `403 CSRF_FORBIDDEN`.
+- The former `X-Requested-With: GirlLoop` bypass is removed. A caller-controlled custom header is not an origin proof.
+- Bearer-authenticated requests are not subjected to this cookie CSRF check.
+
+## Regression coverage
+
+Five isolated tests cover missing Origin, cross-origin plus the former custom-header bypass, exact same-origin, forwarded proxy host/protocol, and bearer-authenticated requests. The first CI attempt exposed that Fetch Request test objects do not necessarily include an explicit Host header; the guard now falls back to the parsed request URL host. The updated commit requires a fresh CI run before this stage can be marked verified.
+
+## Limits and release decision
+
+This is a focused CSRF control, not a complete browser security review. Proxy headers must only be trusted when the hosting platform overwrites them at the edge. Confirm the actual Render proxy behavior and test the deployed staging origin before relying on this check.
+
+No production deployment, secret change, database migration, or public-feature enablement was performed. **NO-GO for public production launch remains in force.** Keep public registration and stranger matching/chat/video disabled pending provider-backed age assurance and independent adult-led teen-safety, privacy, and jurisdiction review.

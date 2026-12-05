@@ -275,6 +275,29 @@ describe("private initial Super Admin bootstrap", () => {
     disconnect();
   });
 
+  it("does not let an authenticated user remove another visitor's anonymous presence", async () => {
+    vi.stubEnv("NODE_ENV", "test");
+    vi.mocked(secureAdmin.isPersistentAuthConfigured).mockReturnValue(false);
+    const member = serverStore.signup({
+      email: "presence-owner@example.test",
+      password: "LongMemberPassword123!",
+      username: "PresenceMember",
+      gender: "female",
+    });
+    const disconnect = serverStore.registerPresence("anon:other-visitor", "other-visitor-conn");
+    const before = serverStore.getRealActiveUsersCount();
+
+    const result = await apiJson("/api/presence/leave", {
+      method: "POST",
+      token: member.token,
+      body: { clientId: "other-visitor", connectionId: "other-visitor-conn" },
+    });
+
+    expect(result.status).toBe(200);
+    expect(serverStore.getRealActiveUsersCount()).toBe(before);
+    disconnect();
+  });
+
   it("does not let an allowlisted regular account sign in during the launch hold", async () => {
     vi.mocked(secureAdmin.isPersistentAuthConfigured).mockReturnValue(false);
     const email = "old-regular-account@example.test";

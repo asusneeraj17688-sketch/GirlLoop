@@ -175,22 +175,43 @@ function buildSessionCookie(request: Request, token: string, maxAgeSeconds: numb
   return parts.join("; ");
 }
 
-function verifyMutationCsrf(request: Request, viaCookie: boolean) {
+export function verifyMutationCsrf(request: Request, viaCookie: boolean) {
   if (!viaCookie) return;
   const method = request.method.toUpperCase();
   if (method === "GET" || method === "HEAD" || method === "OPTIONS") return;
 
-  const customHeader = request.headers.get("x-requested-with");
-  if (customHeader === "GirlLoop") return;
-
+  // A custom request header is not an origin check: an allowed cross-origin
+  // CORS response could let an attacker send it. Cookie-authenticated writes
+  // must carry an exact same-origin Origin header.
   const origin = request.headers.get("origin");
+  let requestUrl: URL;
+  try {
+    requestUrl = new URL(request.url);
+  } catch {
+    throw new AppError(403, "Cross-site mutation blocked.", "CSRF_FORBIDDEN");
+  }
   const expectedHost =
-    request.headers.get("x-forwarded-host")?.split(",")[0]?.trim() || request.headers.get("host");
-  if (origin && expectedHost) {
+    request.headers.get("x-forwarded-host")?.split(",")[0]?.trim() ||
+    request.headers.get("host") ||
+    requestUrl.host;
+  const forwardedProto = request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim();
+  const expectedProtocol =
+    forwardedProto === "http" || forwardedProto === "https"
+      ? forwardedProto
+      : requestUrl.protocol.replace(":", "");
+
+  if (origin && expectedHost && expectedProtocol) {
     try {
-      if (new URL(origin).host === expectedHost) return;
+      const parsedOrigin = new URL(origin);
+      if (
+        parsedOrigin.origin === `${expectedProtocol}://${expectedHost}` &&
+        parsedOrigin.username === "" &&
+        parsedOrigin.password === ""
+      ) {
+        return;
+      }
     } catch {
-      // fall through
+      // Reject malformed or opaque origins below.
     }
   }
 
@@ -592,8 +613,14 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       const cleanClient = (body.clientId ?? "").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 64);
       const connId = (body.connectionId ?? "").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 80);
       if (connId) {
-        if (resolvedUserId) serverStore.unregisterPresence(`user:${resolvedUserId}`, connId);
-        if (cleanClient) serverStore.unregisterPresence(`anon:${cleanClient}`, connId);
+        // An authenticated caller may only remove their own user presence.
+        // Anonymous client IDs are not credentials and must not let a signed-in
+        // caller target another visitor's presence entry.
+        if (resolvedUserId) {
+          serverStore.unregisterPresence(`user:${resolvedUserId}`, connId);
+        } else if (cleanClient) {
+          serverStore.unregisterPresence(`anon:${cleanClient}`, connId);
+        }
       }
       return jsonResponse(serverStore.getPresenceSnapshot());
     }
