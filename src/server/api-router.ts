@@ -29,7 +29,14 @@ import {
   adjustWalletBalance,
   assertAccountNotBanned,
   findWalletAccountByAppUserId,
+  findPersistentAppAccountByEmail,
+  findPersistentAppSession,
   getWalletOverviewData,
+  isPersistentAuthConfigured,
+  requirePersistentAuthConfiguration,
+  persistPersistentAppAccount,
+  persistPersistentAppSession,
+  deletePersistentAppSession,
   listAdminWalletData,
   requestWalletCredit,
   reviewWalletCreditRequest,
@@ -129,6 +136,40 @@ async function readJson<T = Record<string, unknown>>(request: Request): Promise<
   }
 }
 
+async function restorePersistentSession(token: string | null): Promise<void> {
+  if (!token || !isPersistentAuthConfigured()) return;
+  const saved = await findPersistentAppSession(token);
+  if (!saved) {
+    // A session in a warm process is not trusted once persistent auth is enabled.
+    serverStore.logout(token);
+    return;
+  }
+  serverStore.hydratePersistentAccount(
+    saved.account.profile_data,
+    saved.account.password_hash,
+  );
+  serverStore.restorePersistentSession(
+    token,
+    saved.app_user_id,
+    Date.parse(saved.expires_at),
+  );
+}
+
+async function persistUserAndSession(userId: string, token: string): Promise<void> {
+  if (!isPersistentAuthConfigured()) return;
+  const snapshot = serverStore.getPersistentAccountSnapshot(userId);
+  const expiresAt = serverStore.getSessionExpiry(token);
+  if (!snapshot || expiresAt === null) {
+    throw new AppError(
+      503,
+      "The account or session could not be prepared for secure storage.",
+      "PERSISTENT_AUTH_STATE_MISSING",
+    );
+  }
+  await persistPersistentAppAccount(snapshot);
+  await persistPersistentAppSession(token, userId, new Date(expiresAt).toISOString());
+}
+
 export async function handleApiRequest(request: Request): Promise<Response | null> {
   const url = new URL(request.url);
   if (!url.pathname.startsWith("/api/")) return null;
@@ -199,8 +240,19 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     (method === "POST" && path === "/api/groups") ||
     (method === "POST" && path.startsWith("/api/groups/") && path.endsWith("/join"));
 
+  const persistenceUserIds = new Set<string>();
+
   try {
     const { token, viaCookie } = getAuthToken(request);
+    const persistentAuthRoutes = new Set([
+      "/api/age/verify",
+      "/api/auth/signup",
+      "/api/auth/login",
+    ]);
+    if (token || persistentAuthRoutes.has(path)) {
+      requirePersistentAuthConfiguration();
+    }
+    await restorePersistentSession(token);
     verifyMutationCsrf(request, viaCookie);
 
     if (method === "GET" && path === "/api/health") {
@@ -320,6 +372,7 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         ...(body.anonClientId !== undefined ? { anonClientId: body.anonClientId } : {}),
         existingToken: token,
       });
+      await persistUserAndSession(result.user.id, result.token);
       return jsonResponse(
         {
           user: result.user,
@@ -346,6 +399,12 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       }>(request);
       const parsedAge = body.age !== undefined && body.age !== "" ? Number(body.age) : undefined;
       await assertAccountNotBanned(body.email ?? "");
+      if (isPersistentAuthConfigured()) {
+        const existingAccount = await findPersistentAppAccountByEmail(body.email ?? "");
+        if (existingAccount) {
+          throw new AppError(409, "An account with this email already exists.", "EMAIL_TAKEN");
+        }
+      }
       const result = serverStore.signup({
         email: body.email ?? "",
         password: body.password ?? "",
@@ -359,6 +418,8 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         ...(body.interests !== undefined ? { interests: body.interests } : {}),
         ...(body.referralCode !== undefined ? { referralCode: body.referralCode } : {}),
       });
+      await persistUserAndSession(result.user.id, result.token);
+      persistenceUserIds.add(result.user.id);
       return jsonResponse({ user: result.user, token: result.token }, 201, {
         "set-cookie": buildSessionCookie(request, result.token, 7 * 24 * 3600),
       });
@@ -367,16 +428,28 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     if (method === "POST" && path === "/api/auth/login") {
       const body = await readJson<{ email?: string; password?: string }>(request);
       await assertAccountNotBanned(body.email ?? "");
+      if (isPersistentAuthConfigured()) {
+        const account = await findPersistentAppAccountByEmail(body.email ?? "");
+        if (!account) {
+          throw new AppError(401, "Invalid email or password.", "INVALID_CREDENTIALS");
+        }
+        serverStore.hydratePersistentAccount(account.profile_data, account.password_hash);
+      }
       const result = serverStore.login({
         email: body.email ?? "",
         password: body.password ?? "",
       });
+      await persistUserAndSession(result.user.id, result.token);
+      persistenceUserIds.add(result.user.id);
       return jsonResponse({ user: result.user, token: result.token }, 200, {
         "set-cookie": buildSessionCookie(request, result.token, 7 * 24 * 3600),
       });
     }
 
     if (method === "POST" && path === "/api/auth/logout") {
+      if (token && isPersistentAuthConfigured()) {
+        await deletePersistentAppSession(token);
+      }
       serverStore.logout(token);
       return jsonResponse({ ok: true }, 200, { "set-cookie": buildSessionCookie(request, "", 0) });
     }
@@ -386,6 +459,7 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       if (token) {
         try {
           const u = serverStore.requireUser(token);
+          persistenceUserIds.add(u.id);
           await assertAccountNotBanned(u.email);
           resolvedUser = serverStore.getProfile(u);
         } catch {
@@ -461,6 +535,7 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     // All remaining routes require an active verified session (guest or registered).
     // Check persistent moderation state on every protected API request.
     const currentUser = serverStore.requireUser(token);
+    persistenceUserIds.add(currentUser.id);
     await assertAccountNotBanned(currentUser.email);
 
     if (isPaymentMutation) {
@@ -1165,6 +1240,7 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         body.role,
         body.confirmSecret,
       );
+      persistenceUserIds.add(targetId);
       return jsonResponse({ user });
     }
 
@@ -1208,6 +1284,7 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       const previousStatus = targetBefore.accountStatus;
       const previousReason = targetBefore.moderationReason;
       const user = serverStore.updateUserRestriction(currentUser, targetId, body);
+      persistenceUserIds.add(targetId);
 
       if (shouldPersistBan && !targetBefore.isGuest) {
         try {
@@ -1251,6 +1328,7 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       });
       if (body.banUser) {
         const reportedUser = serverStore.users.get(report.reportedUserId);
+        if (reportedUser) persistenceUserIds.add(reportedUser.id);
         if (reportedUser && !reportedUser.isGuest) {
           await setPersistentAccountBan({
             email: reportedUser.email,
@@ -1609,5 +1687,12 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     }
     console.error("[GirlLoop API Error]", error);
     return jsonResponse({ error: "Internal server error." }, 500);
+  } finally {
+    if (isPersistentAuthConfigured()) {
+      for (const userId of persistenceUserIds) {
+        const snapshot = serverStore.getPersistentAccountSnapshot(userId);
+        if (snapshot) await persistPersistentAppAccount(snapshot);
+      }
+    }
   }
 }
