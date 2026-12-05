@@ -286,7 +286,7 @@ describe("GirlLoop Final Functional Upgrade, Super Admin RBAC, Legal Pages & Dyn
     expect(bobNotifs2.data.notifications[0]?.body).toContain("Visible preview message");
   });
 
-  it("supports Premium non-dating Interest Discovery, 5-skip promo without reload duplication, Wallet totals, Referral link attribution & Dynamic Settings Rollback", async () => {
+  it("supports interest discovery, blocks stranger connections and paid wallet actions, and preserves referral attribution & settings rollback", async () => {
     const adminUser = Array.from(serverStore.users.values()).find((u) => u.role === "super_admin")!;
     const adminLogin = await apiJson<{ token: string }>("/api/auth/login", {
       method: "POST",
@@ -332,41 +332,24 @@ describe("GirlLoop Final Functional Upgrade, Super Admin RBAC, Legal Pages & Dyn
     expect(premDiscover.data.users.some((u) => u.username === coderPeer.user.username)).toBe(true);
     expect(premDiscover.data.users.some((u) => u.username === teenPeer.user.username)).toBe(false);
 
-    // Free guest hits 5 skips -> showPremiumPromo triggers once on skip #5 and not on /api/random-chat/active
-    const freeGuest = serverStore.verifyAge({ age: 23, name: "Skipper", gender: "female" });
-    for (let i = 1; i <= 4; i++) {
-      const step = await apiJson<{ chatSkipCount: number; showPremiumPromo: boolean }>(
-        "/api/random-chat/next",
-        {
-          method: "POST",
-          token: freeGuest.token,
-          body: { countSkip: true },
-        },
-      );
-      expect(step.data.chatSkipCount).toBe(i);
-      expect(step.data.showPremiumPromo).toBe(false);
-    }
-    const skip5 = await apiJson<{
-      chatSkipCount: number;
-      showPremiumPromo: boolean;
-      skipMessage: string | null;
-    }>("/api/random-chat/next", {
+    // Stranger connection routes are disabled at the API boundary.
+    const randomChatBlocked = await apiJson<{ code: string }>("/api/random-chat/next", {
       method: "POST",
-      token: freeGuest.token,
+      token: seeker.token,
       body: { countSkip: true },
     });
-    expect(skip5.data.chatSkipCount).toBe(5);
-    expect(skip5.data.showPremiumPromo).toBe(true);
-    expect(skip5.data.skipMessage).toBeTruthy();
+    expect(randomChatBlocked.status).toBe(410);
+    expect(randomChatBlocked.data.code).toBe("SAFE_MODE_DISABLED");
 
-    // Reloading active chat does not return showPremiumPromo
-    const activeCheck = await apiJson<{ session: unknown }>("/api/random-chat/active", {
-      token: freeGuest.token,
+    const randomVideoBlocked = await apiJson<{ code: string }>("/api/random-video/join", {
+      method: "POST",
+      token: seeker.token,
+      body: {},
     });
-    expect(activeCheck.status).toBe(200);
-    expect("showPremiumPromo" in activeCheck.data).toBe(false);
+    expect(randomVideoBlocked.status).toBe(410);
+    expect(randomVideoBlocked.data.code).toBe("SAFE_MODE_DISABLED");
 
-    // Referral link signup -> zero reward before Premium -> +₹20 after Premium + Wallet totals
+    // Referral attribution can be created, but rewards cannot be paid while the ledger is paused.
     const referrer = serverStore.signup({
       email: "ref_link_host@example.com",
       password: "password123",
@@ -392,38 +375,21 @@ describe("GirlLoop Final Functional Upgrade, Super Admin RBAC, Legal Pages & Dyn
     });
     expect(beforePayRef.data.totalEarnedInr).toBe(0);
 
-    // Top-up ₹200 and pay ₹99 Premium via Wallet
-    const ord = await apiJson<{ order: { id: string } }>("/api/wallet/topup/order", {
+    const topupPaused = await apiJson<{ code: string }>("/api/wallet/topup/order", {
       method: "POST",
       token: referred.data.token,
       body: { amountInr: 200 },
     });
-    await apiJson("/api/wallet/topup/test-confirm", {
-      method: "POST",
-      token: referred.data.token,
-      body: { orderId: ord.data.order.id },
-    });
-    await apiJson("/api/premium/pay-wallet", {
+    expect(topupPaused.status).toBe(503);
+    expect(topupPaused.data.code).toBe("PAYMENTS_NOT_READY");
+
+    const premiumPaused = await apiJson<{ code: string }>("/api/premium/pay-wallet", {
       method: "POST",
       token: referred.data.token,
       body: { idempotencyKey: "ref_unlock_prem" },
     });
-
-    const referredWallet = await apiJson<{
-      balanceInr: number;
-      totalAddedInr: number;
-      totalSpentInr: number;
-    }>("/api/wallet", { token: referred.data.token });
-    expect(referredWallet.data.balanceInr).toBe(101);
-    expect(referredWallet.data.totalAddedInr).toBe(200);
-    expect(referredWallet.data.totalSpentInr).toBe(99);
-
-    const referrerWallet = await apiJson<{
-      balanceInr: number;
-      totalReferralRewardsInr: number;
-    }>("/api/wallet", { token: referrer.token });
-    expect(referrerWallet.data.balanceInr).toBe(20);
-    expect(referrerWallet.data.totalReferralRewardsInr).toBe(20);
+    expect(premiumPaused.status).toBe(503);
+    expect(premiumPaused.data.code).toBe("PAYMENTS_NOT_READY");
 
     // Bank number masking + Settings Update & 1-Click Rollback
     const bankSave = await apiJson<{
