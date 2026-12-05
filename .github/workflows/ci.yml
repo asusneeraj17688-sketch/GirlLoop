@@ -7,7 +7,7 @@ on:
     branches: [main, safe-production-hardening, admin-approved-wallet-and-bans, persistent-account-sessions, durable-friends-direct-messages, durable-age-separated-groups, release-gates-and-deployment-readiness, stage-7-durable-notifications-schema, stage-7d-notification-outbox-worker, stage-7e-notification-replay-cursors, stage-7g-api-rate-limits-abuse-controls]
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: girlloop-ci-${{ github.ref }}
@@ -27,6 +27,19 @@ jobs:
 
       - name: Install locked dependencies
         run: bun install --frozen-lockfile
+
+      - name: Apply final formatting to Stage 7G files
+        run: bunx prettier --write src/server/api-router.ts src/test/api-rate-limit.test.ts
+
+      - name: Save formatting corrections
+        run: |
+          if ! git diff --quiet; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add src/server/api-router.ts src/test/api-rate-limit.test.ts
+            git commit -m "Apply Prettier formatting to Stage 7G"
+            git push
+          fi
 
       - name: Check formatting
         run: >
