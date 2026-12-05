@@ -96,10 +96,10 @@ HTTP 429 responses include Retry-After. The IP identity uses the final address i
 ## Verified infrastructure snapshot — 5 December 2026
 
 - Live Supabase project `bobrhaixjifhxjsxeabj` remains active in Singapore with its original 11 applied migrations. It was not modified during this staging setup.
-- Separate staging Supabase project `suciwzjforsnhklfwcvm` is active in Singapore. Thirteen current server migrations were applied in dependency order, through `20261205150000_index_uncovered_foreign_keys`. RLS and privilege checks confirmed that all 17 application tables deny direct `anon` and `authenticated` table access and grant access to `service_role`; all 22 app RPC functions are service-role-only. No legacy random-video or old payment-wallet tables were installed.
+- Separate staging Supabase project `suciwzjforsnhklfwcvm` is active in Singapore. Fourteen current server migrations were applied in dependency order, through `20261205160000_notification_outbox_supabase_cron`. RLS and privilege checks confirmed that all 17 application tables deny direct `anon` and `authenticated` table access and grant access to `service_role`; all 22 app RPC functions are service-role-only. No legacy random-video or old payment-wallet tables were installed.
 - Staging contains no copied production accounts, sessions, wallet records, friendships, DMs, group memberships, group messages, reports or notifications. Ten default age-separated group rows were seeded by the group migration.
 - The staging security advisor reports 17 informational RLS-enabled/no-policy findings on private service-only tables. These are intentional defense-in-depth controls, not a reason to add browser policies. The staging performance advisor reports unused indexes on an empty, unexercised database; do not remove those indexes based on that finding.
-- The connected Render workspace still contains only the unrelated `chance-circle-community` static site and `chance-meetup-circle` web service. Do not reuse either. A GirlLoop-only staging Blueprint is being reviewed separately; no Render service or worker has been created.
+- The Render workspace contains the unrelated `chance-circle-community` static site and `chance-meetup-circle` web service, plus the dedicated GirlLoop staging web service `girlloop-staging-web-sd96`. The GirlLoop service is on the Stage 11 branch in Singapore, Free plan, with automatic deploys disabled and `/api/ready` configured. At the latest check, the Stage 10 deploy was still reported `update_in_progress` and the Stage 11 deploy `queued`; the Stage 11 health check has not yet been verified. Do not reuse the unrelated services. No public-production Render service has been created.
 - PRs #1–#14 remain stacked draft PRs and unmerged. CI run #193 passed on the Stage 9 head. A green CI run validates the configured automated checks only; it does not replace staging, security, safety or legal review.
 - The staging migration and schema/privilege rehearsal is complete. Production data import, backup restore rehearsal, monitoring/alerting drill, live multi-instance API deployment test and rollback drill remain outstanding.
 
@@ -132,9 +132,9 @@ Use the Supabase-managed `pg_cron` job for the current outbox reconciliation sco
 
 ## Hosting configuration prepared for Render
 
-A dedicated GirlLoop staging Blueprint has been created and planned for one Render Free web service in Singapore. No GirlLoop Render service has been created or deployed yet. The available Render services `chance-circle-community` and `chance-meetup-circle` belong to the unrelated older project; **do not reuse either service**. The paid notification worker has been removed from the Blueprint because Supabase Cron covers the current reconciliation-only task.
+A dedicated GirlLoop staging Blueprint is applied to one Render Free web service in Singapore. The service exists as `girlloop-staging-web-sd96`, points to the Stage 11 branch, and has automatic deploys disabled. The Stage 10 deploy remained `update_in_progress` while the Stage 11 deploy was queued at the last verification; do not mark staging healthy until the Stage 11 deployment reaches `live` and `GET /api/ready` returns HTTP 2xx. The available Render services `chance-circle-community` and `chance-meetup-circle` belong to the unrelated older project; **do not reuse either service**. The paid notification worker has been removed from the Blueprint because Supabase Cron covers the current reconciliation-only task.
 
-The app uses the Nitro `node-server` preset. When the correct GirlLoop service is created and reviewed, use:
+The app uses the Nitro `node-server` preset. The current GirlLoop staging service uses:
 
 - Runtime: Node
 - Build command: `bun install --frozen-lockfile && bun run build`

@@ -12,7 +12,7 @@ projects:
             region: singapore
             plan: free
             repo: https://github.com/asusneeraj17688-sketch/GirlLoop
-            branch: stage-10-render-staging-blueprint
+            branch: stage-11-separate-readiness-from-launch
             buildCommand: bun install --frozen-lockfile && bun run build
             startCommand: bun run start
             healthCheckPath: /api/ready
