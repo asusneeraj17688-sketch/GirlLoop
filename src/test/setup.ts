@@ -3,6 +3,13 @@ import "@testing-library/jest-dom/vitest";
 
 vi.mock("@/server/supabase-admin", () => ({
   assertAccountNotBanned: vi.fn(async () => undefined),
+  isPersistentAuthConfigured: vi.fn(() => false),
+  requirePersistentAuthConfiguration: vi.fn(),
+  findPersistentAppAccountByEmail: vi.fn(async () => null),
+  findPersistentAppSession: vi.fn(async () => null),
+  persistPersistentAppAccount: vi.fn(async () => undefined),
+  persistPersistentAppSession: vi.fn(async () => undefined),
+  deletePersistentAppSession: vi.fn(async () => undefined),
   adjustWalletBalance: vi.fn(),
   findWalletAccountByAppUserId: vi.fn(),
   getWalletOverviewData: vi.fn(),

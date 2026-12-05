@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { WalletCreditRequest, WalletTransaction } from "../lib/types";
 import { AppError } from "./store";
@@ -54,6 +55,175 @@ export type AdminWalletData = {
   walletTransactions: WalletTransaction[];
   walletCreditRequests: WalletCreditRequest[];
 };
+
+export type PersistentAppAccountRow = {
+  app_user_id: string;
+  email: string | null;
+  username: string;
+  password_hash: string | null;
+  is_guest: boolean;
+  profile_data: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
+};
+
+export type PersistentAppSessionAccount = {
+  app_user_id: string;
+  expires_at: string;
+  account: PersistentAppAccountRow;
+};
+
+function persistentAuthIsConfigured(): boolean {
+  const url = process.env["SUPABASE_URL"] || process.env["VITE_SUPABASE_URL"];
+  return Boolean(url && url.startsWith("https://") && process.env["SUPABASE_SERVICE_ROLE_KEY"]);
+}
+
+export function isPersistentAuthConfigured(): boolean {
+  return persistentAuthIsConfigured();
+}
+
+export function requirePersistentAuthConfiguration(): void {
+  if (process.env["NODE_ENV"] === "production" && !persistentAuthIsConfigured()) {
+    throw new AppError(
+      503,
+      "Secure persistent sign-in is not configured. Please contact the site administrator.",
+      "SECURE_BACKEND_NOT_CONFIGURED",
+    );
+  }
+}
+
+function hashSessionToken(token: string): string {
+  return createHash("sha256").update(token, "utf8").digest("hex");
+}
+
+export async function findPersistentAppAccountByEmail(
+  email: string,
+): Promise<PersistentAppAccountRow | null> {
+  const client = getSupabaseAdminClient();
+  const { data, error } = await client
+    .from("girlloop_app_accounts")
+    .select("app_user_id,email,username,password_hash,is_guest,profile_data,created_at,updated_at")
+    .eq("email", normalizeEmail(email))
+    .maybeSingle();
+
+  if (error) throwDatabaseError(error, "The account could not be loaded.");
+  return (data as PersistentAppAccountRow | null) ?? null;
+}
+
+export async function findPersistentAppSession(
+  token: string,
+): Promise<PersistentAppSessionAccount | null> {
+  if (!token || token.length > 512) return null;
+  const client = getSupabaseAdminClient();
+  const { data: session, error: sessionError } = await client
+    .from("girlloop_app_sessions")
+    .select("app_user_id,expires_at")
+    .eq("token_hash", hashSessionToken(token))
+    .gt("expires_at", new Date().toISOString())
+    .maybeSingle();
+
+  if (sessionError) {
+    throwDatabaseError(sessionError, "The sign-in session could not be verified.");
+  }
+  if (!session) return null;
+
+  const { data: account, error: accountError } = await client
+    .from("girlloop_app_accounts")
+    .select("app_user_id,email,username,password_hash,is_guest,profile_data,created_at,updated_at")
+    .eq("app_user_id", session.app_user_id)
+    .maybeSingle();
+
+  if (accountError) {
+    throwDatabaseError(accountError, "The account linked to this session could not be loaded.");
+  }
+  if (!account) {
+    throw new AppError(401, "Account not found. Please sign in again.", "UNAUTHORIZED");
+  }
+
+  return {
+    app_user_id: session.app_user_id,
+    expires_at: session.expires_at,
+    account: account as PersistentAppAccountRow,
+  };
+}
+
+export async function persistPersistentAppAccount(input: {
+  profileData: Record<string, unknown>;
+  passwordHash: string | null;
+}): Promise<void> {
+  const client = getSupabaseAdminClient();
+  const profile = input.profileData;
+  const appUserId = typeof profile["id"] === "string" ? profile["id"] : "";
+  const rawEmail = typeof profile["email"] === "string" ? profile["email"] : "";
+  const username = typeof profile["username"] === "string" ? profile["username"].trim() : "";
+  const isGuest = Boolean(profile["isGuest"]);
+  const email = isGuest ? null : normalizeEmail(rawEmail);
+
+  if (
+    !appUserId ||
+    !username ||
+    (isGuest ? Boolean(rawEmail) || input.passwordHash !== null : !email || !input.passwordHash)
+  ) {
+    throw new AppError(
+      400,
+      "The account cannot be saved because its identity is invalid.",
+      "INVALID_ACCOUNT",
+    );
+  }
+
+  const { error } = await client.from("girlloop_app_accounts").upsert(
+    {
+      app_user_id: appUserId,
+      email,
+      username,
+      password_hash: isGuest ? null : input.passwordHash,
+      is_guest: isGuest,
+      profile_data: profile,
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: "app_user_id" },
+  );
+
+  if (error?.code === "23505") {
+    throw new AppError(409, "An account with this email already exists.", "EMAIL_TAKEN");
+  }
+  if (error) throwDatabaseError(error, "The account could not be saved securely.");
+}
+
+export async function persistPersistentAppSession(
+  token: string,
+  userId: string,
+  expiresAt: string,
+): Promise<void> {
+  if (!token || token.length > 512) {
+    throw new AppError(400, "The sign-in session is invalid.", "INVALID_SESSION");
+  }
+  const expiry = Date.parse(expiresAt);
+  if (!Number.isFinite(expiry) || expiry <= Date.now()) {
+    throw new AppError(400, "The sign-in session has expired.", "SESSION_EXPIRED");
+  }
+
+  const client = getSupabaseAdminClient();
+  const { error } = await client.from("girlloop_app_sessions").upsert(
+    {
+      token_hash: hashSessionToken(token),
+      app_user_id: userId,
+      expires_at: new Date(expiry).toISOString(),
+    },
+    { onConflict: "token_hash" },
+  );
+  if (error) throwDatabaseError(error, "The sign-in session could not be saved securely.");
+}
+
+export async function deletePersistentAppSession(token: string): Promise<void> {
+  if (!token || token.length > 512) return;
+  const client = getSupabaseAdminClient();
+  const { error } = await client
+    .from("girlloop_app_sessions")
+    .delete()
+    .eq("token_hash", hashSessionToken(token));
+  if (error) throwDatabaseError(error, "The sign-in session could not be revoked.");
+}
 
 let adminClient: SupabaseClient | null = null;
 
