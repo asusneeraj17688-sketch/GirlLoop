@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { checkPersistentAuthStorage, isPersistentAuthConfigured } from "@/server/supabase-admin";
 
@@ -6,6 +6,11 @@ import { handleApiRequest } from "@/server/api-router";
 import { serverStore } from "@/server/store";
 
 describe("production safety gates", () => {
+  beforeEach(() => {
+    vi.mocked(isPersistentAuthConfigured).mockReturnValue(false);
+    vi.mocked(checkPersistentAuthStorage).mockResolvedValue(undefined);
+  });
+
   it("keeps the liveness endpoint independent of database readiness", async () => {
     const response = await handleApiRequest(new Request("https://girlloop.example/api/health"));
 
