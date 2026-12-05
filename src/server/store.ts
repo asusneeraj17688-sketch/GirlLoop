@@ -722,6 +722,12 @@ class GirlLoopStore {
     this.emit(secondUserId, { type: "friend:update" });
   }
 
+  publishPersistentGroupMessage(message: GroupMessage, memberUserIds: string[]) {
+    for (const userId of new Set(memberUserIds)) {
+      this.emit(userId, { type: "group:message", message });
+    }
+  }
+
   publishPersistentDirectMessage(
     sender: StoredUser,
     recipient: StoredUser,
