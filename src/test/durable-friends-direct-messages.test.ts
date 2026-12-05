@@ -94,6 +94,11 @@ describe("durable friend, block and direct-message routes", () => {
     vi.mocked(secureAdmin.createPersistentUserBlock).mockResolvedValue(undefined);
     vi.mocked(secureAdmin.removePersistentUserBlock).mockResolvedValue(undefined);
     vi.mocked(secureAdmin.listPersistentDirectMessages).mockResolvedValue([]);
+    vi.mocked(secureAdmin.listPersistentNotificationsPage).mockResolvedValue({
+      notifications: [],
+      nextCursor: null,
+      hasMore: false,
+    });
     vi.mocked(secureAdmin.sendPersistentDirectMessage).mockResolvedValue({
       id: "persisted-message",
       senderId: "00000000-0000-4000-8000-000000000001",
@@ -308,5 +313,53 @@ describe("durable friend, block and direct-message routes", () => {
 
     expect(response.status).toBe(403);
     expect(response.data.code).toBe("FORBIDDEN");
+  });
+
+  it("replays persistent notifications with a stable cursor scoped to the signed-in user", async () => {
+    const viewer = createAccount("NotifyRead", 20);
+    enableStoredSession(viewer);
+    const page = {
+      notifications: [
+        {
+          id: "00000000-0000-4000-8000-000000000010",
+          userId: viewer.user.id,
+          type: "direct_message" as const,
+          title: "New message",
+          body: "Open Messages to read your new direct message.",
+          targetUrl: "/messages",
+          metadata: {},
+          readAt: null,
+          createdAt: "2026-12-05T10:00:00.000Z",
+        },
+      ],
+      nextCursor: "next-page-cursor",
+      hasMore: true,
+    };
+    vi.mocked(secureAdmin.listPersistentNotificationsPage).mockResolvedValue(page);
+
+    const response = await apiJson<typeof page>("/api/notifications?limit=20", {
+      token: viewer.token,
+    });
+
+    expect(response.status).toBe(200);
+    expect(response.data).toEqual(page);
+    expect(secureAdmin.listPersistentNotificationsPage).toHaveBeenCalledWith(
+      viewer.user.id,
+      null,
+      20,
+    );
+  });
+
+  it("rejects invalid notification page sizes before querying storage", async () => {
+    const viewer = createAccount("NotifyLimit", 20);
+    enableStoredSession(viewer);
+
+    const response = await apiJson<{ code: string }>("/api/notifications?limit=101", {
+      token: viewer.token,
+    });
+
+    expect(response.status).toBe(400);
+    expect(response.data.code).toBe("INVALID_NOTIFICATION_LIMIT");
+    expect(secureAdmin.listPersistentNotificationsPage).not.toHaveBeenCalled();
   });
 });

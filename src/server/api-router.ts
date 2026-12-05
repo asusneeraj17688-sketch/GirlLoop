@@ -52,6 +52,7 @@ import {
   sendPersistentDirectMessage,
   createPersistentNotification,
   listPersistentNotifications,
+  listPersistentNotificationsPage,
   markPersistentNotificationsRead,
   listPersistentGroups,
   getPersistentGroupDetail,
@@ -892,6 +893,20 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
 
     // ==================== NOTIFICATIONS ====================
     if (method === "GET" && path === "/api/notifications") {
+      const cursor = url.searchParams.get("cursor");
+      const rawLimit = url.searchParams.get("limit");
+      if (isPersistentAuthConfigured() && (cursor !== null || rawLimit !== null)) {
+        const parsedLimit = rawLimit === null ? 50 : Number(rawLimit);
+        if (!Number.isInteger(parsedLimit) || parsedLimit < 1 || parsedLimit > 100) {
+          throw new AppError(
+            400,
+            "Notification page size must be between 1 and 100.",
+            "INVALID_NOTIFICATION_LIMIT",
+          );
+        }
+        const page = await listPersistentNotificationsPage(currentUser.id, cursor, parsedLimit);
+        return jsonResponse(page);
+      }
       const notifications = isPersistentAuthConfigured()
         ? await listPersistentNotifications(currentUser.id)
         : serverStore.listNotifications(currentUser);
