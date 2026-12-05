@@ -313,6 +313,7 @@ describe("durable friend, block and direct-message routes", () => {
 
     expect(response.status).toBe(403);
     expect(response.data.code).toBe("FORBIDDEN");
+  });
 
   it("replays persistent notifications with a stable cursor scoped to the signed-in user", async () => {
     const viewer = createAccount("NotificationReader", 20);
@@ -331,7 +332,7 @@ describe("durable friend, block and direct-message routes", () => {
           createdAt: "2026-12-05T10:00:00.000Z",
         },
       ],
-      nextCursor: "eyJ2IjoxLCJjcmVhdGVkQXQiOiIyMDI2LTEyLTA1VDEwOjAwOjAwLjAwMFoiLCJpZCI6IjAwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAxMCJ9",
+      nextCursor: "next-page-cursor",
       hasMore: true,
     };
     vi.mocked(secureAdmin.listPersistentNotificationsPage).mockResolvedValue(page);
@@ -360,6 +361,5 @@ describe("durable friend, block and direct-message routes", () => {
     expect(response.status).toBe(400);
     expect(response.data.code).toBe("INVALID_NOTIFICATION_LIMIT");
     expect(secureAdmin.listPersistentNotificationsPage).not.toHaveBeenCalled();
-  });
   });
 });
