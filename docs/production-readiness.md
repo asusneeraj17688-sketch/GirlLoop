@@ -13,7 +13,7 @@ Teen and adult groups are separated in the database by a declared age-space valu
 ## Work completed and verified
 
 - The initial six stacked draft PRs implement safety hardening, admin-approved wallet credits and persistent bans, persistent app accounts/sessions, durable same-age friendships/blocks/direct messages, durable age-separated groups, and production startup/readiness gates. Later stacked draft PRs add durable notification storage, polling/reconnect recovery and shared rate limits.
-- GitHub Actions CI run #102 passed on the release-gates PR head. This proves the checks configured in that workflow only; it is not a launch sign-off.
+- GitHub Actions CI run #193 passed on the Stage 9 PR head. This proves the checks configured in that workflow only; it is not a launch sign-off.
 - Supabase project `bobrhaixjifhxjsxeabj` is active in Singapore. Eleven migrations are currently recorded through `20261205113445_durable_age_separated_groups`. The Stage 7 notification/outbox migration is proposed in GitHub and has not been applied to the live database.
 - The live schema includes private account/session, wallet/moderation, friendship/block/DM, and group tables. All are configured for server-side access rather than direct browser-role access.
 - Ten official group rows are seeded: five community categories in each of the teen and adult declared spaces.
@@ -51,9 +51,9 @@ The branch `stage-7-durable-notifications-schema` now includes:
 - RLS enabled and browser-role privileges revoked; only the trusted server-side `service_role` receives access.
 - CI branch filters updated so this development branch can run the repository validation workflow.
 
-**Stage 7D worker implementation:** a Node.js background process now polls the database outbox using the service-role-only claim RPC, verifies that each recipient-owned durable notification exists, and acknowledges the job with its lease token. Failed lookups are retried through the bounded backoff RPC. SIGTERM/SIGINT stop new polling and allow the current batch to drain. A terminal-lease recovery migration prevents jobs abandoned on the final attempt from remaining locked forever. Run locally with `npm run worker:notifications` after setting `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`.
+**Stage 7D Supabase Cron reconciliation:** the staging project now has `pg_cron` enabled and an active one-minute job named `girlloop-notification-outbox-reconcile`. The job calls a narrowly scoped `SECURITY DEFINER` function as the `postgres` database role. It claims up to 25 outbox rows with 300-second leases, verifies that the notification exists for the same recipient, then acknowledges it or schedules a bounded retry. The cron-only function is not executable by `anon`, `authenticated`, or `service_role`; the existing claim/ack/retry RPCs remain service-role-only. This removes the need for a paid always-on Render worker for the current reconciliation-only behavior.
 
-**Important limitation:** this worker is a durable-outbox reconciler, not a push or realtime delivery service. Users receive persisted notifications through the authenticated notification API. Client-side 30-second polling, focus/online/visibility resync, and cursor-based older-history loading are now implemented. This is eventual delivery while the client is active, not instant push; background push/email adapters and durable fan-out for announcements and other notification categories remain separate work. Do not describe this as live push delivery. The Stage 7 migrations are proposed in GitHub and have not been applied to the live Supabase project.
+**Important limitation:** neither the Cron job nor the old Node worker sends push/email or provides instant cross-instance realtime delivery. Users receive persisted notifications through the authenticated notification API. Client-side 30-second polling, focus/online/visibility resync, and cursor-based older-history loading are implemented. This is eventual delivery while the client is active, not background push. Push/email adapters and durable fan-out for announcements and other notification categories remain future work. The notification schema and Cron migration are applied to staging only; the live Supabase project remains unchanged.
 ## Stage 7E notification replay API
 
 Persistent accounts request the first page with `GET /api/notifications?limit=50`, then pass `nextCursor` as the `cursor` query parameter to fetch older pages. Page size is restricted to 1–100. The server derives the recipient from the authenticated session; clients cannot choose another recipient ID. The versioned cursor is validated, and ordering uses `(created_at DESC, id DESC)` for deterministic pagination. Requests without `limit` or `cursor` retain the legacy list response for compatibility. This is history/replay, not instant push delivery.
@@ -73,7 +73,7 @@ Initial limits:
 
 HTTP 429 responses include Retry-After. The IP identity uses the final address in the proxy-appended X-Forwarded-For chain (or X-Real-IP); this assumption must be checked against the actual hosting proxy before launch. These are initial operational thresholds, not a substitute for CAPTCHA/risk scoring, spam detection, moderator response, or account-level abuse investigation. Monitor table size and tune cleanup under real traffic.
 
-**Deployment gate:** migration 20261205140000_api_rate_limits.sql is proposed in this draft branch only. It has not been applied to staging or production. Do not deploy the app changes until this migration is applied and the RPC is verified in a separate staging Supabase project.
+**Deployment gate:** migration `20261205140000_api_rate_limits.sql` and the full current server persistence migration chain have now been applied to the separate staging project `suciwzjforsnhklfwcvm`. Table/RPC privileges, RLS, migration history and clean test-data state were verified there. The live project `bobrhaixjifhxjsxeabj` was not changed. End-to-end API and multi-instance validation is still pending.
 
 ## Stage 8 production safety gates and request hardening
 
@@ -82,7 +82,7 @@ HTTP 429 responses include Retry-After. The IP identity uses the final address i
 - API JSON bodies are capped at 128 KiB. Both the declared Content-Length and streamed byte count are checked; oversize requests return HTTP 413.
 - Every API, sitemap, SSR and error response receives baseline security headers: nosniff, frame denial, strict-origin referrer policy and a restrictive camera/microphone/geolocation/payment/USB Permissions Policy. HTTPS production responses also receive HSTS for the serving host (without forcing unverified subdomains).
 - The readiness probe now verifies the account/session tables plus durable notification, outbox and shared rate-limit tables. Production readiness additionally reports the hard-coded age-assurance and review blockers.
-- Migration `20261205150000_index_uncovered_foreign_keys.sql` adds indexes for the six foreign keys identified by the live Supabase performance advisor. It is proposed only; it has not been applied.
+- Migration `20261205150000_index_uncovered_foreign_keys.sql` adds indexes for the six foreign keys identified by the live Supabase performance advisor. It has been applied and verified in staging only; it has not been applied to the live project.
 
 ## Stage 9: account-session revocation
 
@@ -95,21 +95,21 @@ HTTP 429 responses include Retry-After. The IP identity uses the final address i
 
 ## Verified infrastructure snapshot — 5 December 2026
 
-- Only one Supabase project is connected: `bobrhaixjifhxjsxeabj` in Singapore. No separate staging Supabase project exists. Its applied migration history stops at `20261205113445_durable_age_separated_groups`; notification/outbox, API rate-limit and Stage 8 index migrations remain unapplied.
-- The connected Render workspace contains `chance-circle-community` (static site) and `chance-meetup-circle` (web service). These belong to the older, unrelated project. There is no GirlLoop Render web service or notification worker. Do not reuse those services.
-- PRs #1–#12 are stacked draft PRs and remain unmerged. Stage 8 is stacked on Stage 7G. A green CI run validates the configured automated checks only; it does not replace staging, security, safety or legal review.
-- Supabase currently warns that leaked-password protection is disabled. Enable it in Supabase Auth password/security settings before production. The 14 RLS-without-policy notices refer to server-only tables; do not add broad browser policies to silence them. Six unindexed foreign keys are addressed by the proposed Stage 8 migration; verify the advisor after staging application.
-- No staging migration rehearsal, production data import, backup restore rehearsal, monitoring/alerting drill, multi-instance deployment test or rollback drill has been completed.
+- Live Supabase project `bobrhaixjifhxjsxeabj` remains active in Singapore with its original 11 applied migrations. It was not modified during this staging setup.
+- Separate staging Supabase project `suciwzjforsnhklfwcvm` is active in Singapore. Thirteen current server migrations were applied in dependency order, through `20261205150000_index_uncovered_foreign_keys`. RLS and privilege checks confirmed that all 17 application tables deny direct `anon` and `authenticated` table access and grant access to `service_role`; all 22 app RPC functions are service-role-only. No legacy random-video or old payment-wallet tables were installed.
+- Staging contains no copied production accounts, sessions, wallet records, friendships, DMs, group memberships, group messages, reports or notifications. Ten default age-separated group rows were seeded by the group migration.
+- The staging security advisor reports 17 informational RLS-enabled/no-policy findings on private service-only tables. These are intentional defense-in-depth controls, not a reason to add browser policies. The staging performance advisor reports unused indexes on an empty, unexercised database; do not remove those indexes based on that finding.
+- The connected Render workspace still contains only the unrelated `chance-circle-community` static site and `chance-meetup-circle` web service. Do not reuse either. A GirlLoop-only staging Blueprint is being reviewed separately; no Render service or worker has been created.
+- PRs #1–#14 remain stacked draft PRs and unmerged. CI run #193 passed on the Stage 9 head. A green CI run validates the configured automated checks only; it does not replace staging, security, safety or legal review.
+- The staging migration and schema/privilege rehearsal is complete. Production data import, backup restore rehearsal, monitoring/alerting drill, live multi-instance API deployment test and rollback drill remain outstanding.
 
 ## Stage 7F client reconnect and polling
 
 The authenticated client now requests the newest 50 persisted notifications, polls every 30 seconds while the page is visible, and immediately resynchronizes on browser focus, visibility restoration, or network reconnection. Results are merged by notification ID so polling does not discard older history already loaded. The Notifications page exposes cursor-based loading for older records. The existing SSE stream remains a low-latency same-process hint; polling is the cross-instance recovery path. Delivery is eventual and requires the client to be active/online; this is not background push.
 
-## Stage 7D worker operations
+## Stage 7D Cron operations
 
-Create a **separate GirlLoop background worker** only after the Stage 7 migrations have been applied and verified in staging. Do not reuse the unrelated existing Render services. Configure the worker with Node runtime, repository root, build command `npm install`, and start command `npm run worker:notifications`. Set `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` as private Render environment variables; never commit either value. Optional tuning variables are `NOTIFICATION_WORKER_POLL_MS` (500–30000, default 3000), `NOTIFICATION_WORKER_BATCH_SIZE` (1–100, default 25), and `NOTIFICATION_WORKER_LEASE_SECONDS` (30–900, default 300). Start with one worker instance until concurrency and duplicate-processing behavior are validated in staging. The worker has no inbound HTTP endpoint.
-
-The worker only reconciles the durable notification row created atomically with the outbox event. It does not send external notifications or provide cross-instance realtime delivery.
+Use the Supabase-managed `pg_cron` job for the current outbox reconciliation scope; no paid Render worker is needed. The staging job runs once per minute, claims at most 25 rows per run with a 300-second lease, and uses the existing ten-attempt bounded retry policy. It runs entirely inside Postgres and requires no service-role key, Vault secret, Edge Function, `pg_net`, or inbound endpoint. Monitor it in [Supabase Cron Jobs](https://supabase.com/dashboard/project/suciwzjforsnhklfwcvm/integrations/cron/jobs) and inspect `cron.job_run_details` for failures. Do not describe this as push/email delivery; it only validates and acknowledges the durable in-app notification rows. Keep the Node worker as an optional local/alternate-host implementation, not a Render Free service.
 
 ## Application limitations still to resolve
 
@@ -132,7 +132,7 @@ The worker only reconciles the durable notification row created atomically with 
 
 ## Hosting configuration prepared for Render
 
-A GirlLoop Render service does not currently exist. The available Render services are attached to the separate `chance-meetup-circle` repository; **do not deploy GirlLoop to either of those services**.
+A dedicated GirlLoop staging Blueprint has been created and planned for one Render Free web service in Singapore. No GirlLoop Render service has been created or deployed yet. The available Render services `chance-circle-community` and `chance-meetup-circle` belong to the unrelated older project; **do not reuse either service**. The paid notification worker has been removed from the Blueprint because Supabase Cron covers the current reconciliation-only task.
 
 The app uses the Nitro `node-server` preset. When the correct GirlLoop service is created and reviewed, use:
 
@@ -158,7 +158,7 @@ The release-gates branch adds a production start script and a database-backed re
 2. Finish the age-assurance / teen-safety design and privacy/legal review.
 3. Complete durable notifications, remaining persistence, account recovery and admin operations.
 4. Complete Supabase Auth configuration, migration rehearsal, backups/restore and staging security/abuse tests.
-5. Create a separate GirlLoop Render service only after its cost/plan and settings are reviewed. Configure secrets privately, then deploy to staging—not public production.
+5. Apply the reviewed Render Free staging web service only after entering `SUPABASE_SERVICE_ROLE_KEY` privately in Render. Keep auto-deploy disabled and deploy to staging—not public production.
 6. Validate health/readiness, signup/login, storage, moderation, reconnect across at least two instances, logs/alerts, backups and device behavior. Run a rollback rehearsal.
 7. Only after all gates pass, authorize a controlled production release and monitor it.
 
@@ -173,3 +173,11 @@ bun run start
 ```
 
 A green CI run is necessary, not sufficient. A public production launch remains blocked until all launch-critical controls above are implemented and verified.
+
+## Stage 11: separate infrastructure readiness from public launch eligibility
+
+The Render health check uses `GET /api/ready`. Its HTTP status now reflects only whether persistent authentication is configured and the required account/session storage can respond. In production mode, the response separately reports `launchEligible` and `launchBlockers`; the current age-assurance, teen-safety and privacy-review blockers keep public launch ineligible without forcing a healthy staging process to fail its host health check.
+
+The public launch hold remains enforced at the API boundary. Signup and other user-facing social APIs continue returning HTTP 503 with `PUBLIC_LAUNCH_HOLD` until the required age-assurance integration and independent reviews are complete. A healthy Render status is an infrastructure signal only, not permission to open the service to the public.
+
+The production-safety test now verifies both conditions: the health check returns HTTP 200 when persistent storage responds, while the public signup API remains closed. The database-unavailable and missing-configuration paths continue returning HTTP 503.

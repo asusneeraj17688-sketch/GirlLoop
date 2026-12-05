@@ -391,13 +391,19 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
           blockers.push("DATABASE_SCHEMA_NOT_READY");
         }
       }
+      const readiness = { ready: blockers.length === 0, blockers };
       if (process.env["NODE_ENV"] === "production") {
-        blockers.push(...getProductionLaunchBlockers());
+        const launchBlockers = getProductionLaunchBlockers();
+        return jsonResponse(
+          {
+            ...readiness,
+            launchEligible: launchBlockers.length === 0,
+            launchBlockers,
+          },
+          readiness.ready ? 200 : 503,
+        );
       }
-      return jsonResponse(
-        { ready: blockers.length === 0, blockers },
-        blockers.length === 0 ? 200 : 503,
-      );
+      return jsonResponse(readiness, readiness.ready ? 200 : 503);
     }
 
     // ==================== LIVE PRESENCE STREAM & COUNT ====================

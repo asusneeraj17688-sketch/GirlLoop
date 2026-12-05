@@ -162,17 +162,23 @@ describe("production safety gates", () => {
     }
   });
 
-  it("keeps readiness closed in production even when the database responds", async () => {
+  it("reports operational readiness separately from public launch eligibility in production", async () => {
     vi.stubEnv("NODE_ENV", "production");
     vi.mocked(isPersistentAuthConfigured).mockReturnValue(true);
     vi.mocked(checkPersistentAuthStorage).mockResolvedValue(undefined);
     try {
       const response = await handleApiRequest(new Request("https://girlloop.example/api/ready"));
 
-      expect(response?.status).toBe(503);
-      await expect(response?.json()).resolves.toMatchObject({
-        ready: false,
-        blockers: expect.arrayContaining(["AGE_ASSURANCE_PROVIDER_NOT_INTEGRATED"]),
+      expect(response?.status).toBe(200);
+      await expect(response?.json()).resolves.toEqual({
+        ready: true,
+        blockers: [],
+        launchEligible: false,
+        launchBlockers: [
+          "AGE_ASSURANCE_PROVIDER_NOT_INTEGRATED",
+          "TEEN_SAFETY_REVIEW_NOT_SIGNED_OFF",
+          "PRIVACY_AND_JURISDICTION_REVIEW_NOT_SIGNED_OFF",
+        ],
       });
     } finally {
       vi.unstubAllEnvs();
