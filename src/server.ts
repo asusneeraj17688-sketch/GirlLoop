@@ -3,6 +3,7 @@ import "./lib/error-capture";
 import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
 import { handleApiRequest } from "./server/api-router";
+import { applySecurityHeaders } from "./server/response-security";
 
 type ServerEntry = {
   fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;
@@ -94,27 +95,33 @@ export default {
         (request.method.toUpperCase() === "GET" || request.method.toUpperCase() === "HEAD") &&
         url.pathname === "/sitemap.xml"
       ) {
-        return new Response(buildDynamicSitemapXml(request), {
-          status: 200,
-          headers: {
-            "content-type": "application/xml; charset=utf-8",
-            "cache-control": "public, max-age=300",
-          },
-        });
+        return applySecurityHeaders(
+          new Response(buildDynamicSitemapXml(request), {
+            status: 200,
+            headers: {
+              "content-type": "application/xml; charset=utf-8",
+              "cache-control": "public, max-age=300",
+            },
+          }),
+          request,
+        );
       }
 
       const apiResponse = await handleApiRequest(request);
-      if (apiResponse) return apiResponse;
+      if (apiResponse) return applySecurityHeaders(apiResponse, request);
 
       const handler = await getServerEntry();
       const response = await handler.fetch(request, env, ctx);
-      return await normalizeCatastrophicSsrResponse(response);
+      return applySecurityHeaders(await normalizeCatastrophicSsrResponse(response), request);
     } catch (error) {
       console.error(error);
-      return new Response(renderErrorPage(), {
-        status: 500,
-        headers: { "content-type": "text/html; charset=utf-8" },
-      });
+      return applySecurityHeaders(
+        new Response(renderErrorPage(), {
+          status: 500,
+          headers: { "content-type": "text/html; charset=utf-8" },
+        }),
+        request,
+      );
     }
   },
 };
