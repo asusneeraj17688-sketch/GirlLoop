@@ -238,7 +238,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [activeUsersCount, setActiveUsersCount] = useState<number | null>(null);
   const [presenceStatus, setPresenceStatus] = useState<PresenceStatus>("loading");
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
-  const [notificationCursor, setNotificationCursor] = useState<string | null>(null);
   const [hasMoreNotifications, setHasMoreNotifications] = useState(false);
   const [loadingMoreNotifications, setLoadingMoreNotifications] = useState(false);
   const notificationCursorRef = useRef<string | null>(null);
@@ -272,7 +271,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       });
       if (!loadedOlderNotificationsRef.current) {
         notificationCursorRef.current = res.nextCursor ?? null;
-        setNotificationCursor(res.nextCursor ?? null);
         setHasMoreNotifications(Boolean(res.hasMore));
       }
     } catch {
@@ -301,7 +299,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         );
       });
       notificationCursorRef.current = page.nextCursor;
-      setNotificationCursor(page.nextCursor);
       setHasMoreNotifications(page.hasMore);
       loadedOlderNotificationsRef.current = true;
     } catch {
@@ -360,7 +357,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     loadedOlderNotificationsRef.current = false;
     notificationCursorRef.current = null;
-    setNotificationCursor(null);
     setHasMoreNotifications(false);
     if (!user?.id) {
       setNotifications([]);
