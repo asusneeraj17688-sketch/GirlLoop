@@ -28,6 +28,8 @@ projects:
                 sync: false
               - key: SUPER_ADMIN_EMAILS
                 sync: false
+              - key: ADMIN_BOOTSTRAP_TOKEN
+                sync: false
               - key: VITE_SUPABASE_URL
                 value: https://suciwzjforsnhklfwcvm.supabase.co
               - key: VITE_SUPABASE_ANON_KEY
