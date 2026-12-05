@@ -84,6 +84,14 @@ HTTP 429 responses include Retry-After. The IP identity uses the final address i
 - The readiness probe now verifies the account/session tables plus durable notification, outbox and shared rate-limit tables. Production readiness additionally reports the hard-coded age-assurance and review blockers.
 - Migration `20261205150000_index_uncovered_foreign_keys.sql` adds indexes for the six foreign keys identified by the live Supabase performance advisor. It is proposed only; it has not been applied.
 
+## Stage 9: account-session revocation
+
+- Registered users can use **Sign out everywhere** from their profile to revoke all active sessions, including the current device.
+- The API derives the account identity from the authenticated server-side session; clients cannot supply another account ID.
+- The server deletes all durable session rows for that account through the service-role client and clears same-process in-memory sessions. Other app instances reject the deleted durable sessions on their next authenticated request.
+- Guest accounts cannot call the endpoint. The operation is protected by the authenticated mutation rate limit and the existing cookie CSRF check.
+- This stage requires no database migration. CI verifies the authenticated and unauthenticated API paths; multi-instance behavior still requires staging verification.
+
 ## Verified infrastructure snapshot — 5 December 2026
 
 - Only one Supabase project is connected: `bobrhaixjifhxjsxeabj` in Singapore. No separate staging Supabase project exists. Its applied migration history stops at `20261205113445_durable_age_separated_groups`; notification/outbox, API rate-limit and Stage 8 index migrations remain unapplied.
