@@ -12,14 +12,12 @@ import {
   MessageCircle,
   Moon,
   Settings,
-  Shuffle,
   Smartphone,
   Sparkles,
   Sun,
   UserCheck,
   Users,
   UsersRound,
-  Video,
   Wallet,
 } from "lucide-react";
 import { AgeGateScreen } from "@/components/gl/AgeGateScreen";
@@ -31,9 +29,7 @@ import { Logo } from "./Logo";
 // Note: /admin is intentionally omitted from navigation and only accessible at /admin directly.
 const NAV = [
   { to: "/app", label: "Home", icon: Home },
-  { to: "/video-chat", label: "Random video", icon: Video },
-  { to: "/chat", label: "Random chat", icon: Shuffle },
-  { to: "/discover", label: "Interest Match", icon: Sparkles },
+  { to: "/discover", label: "Explore communities", icon: Sparkles },
   { to: "/groups", label: "Groups", icon: Layers },
   { to: "/rooms", label: "Rooms", icon: UsersRound },
   { to: "/friends", label: "Friends", icon: Users },
@@ -48,9 +44,7 @@ const NAV = [
 
 const MOBILE = [
   { to: "/app", label: "Home", icon: Home },
-  { to: "/video-chat", label: "Video", icon: Video },
-  { to: "/chat", label: "Chat", icon: Shuffle },
-  { to: "/discover", label: "Interests", icon: Sparkles },
+  { to: "/discover", label: "Explore", icon: Sparkles },
   { to: "/wallet", label: "Wallet", icon: Wallet },
 ] as const;
 
