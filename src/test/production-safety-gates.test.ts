@@ -24,7 +24,10 @@ describe("production safety gates", () => {
     const response = await handleApiRequest(new Request("https://girlloop.example/api/ready"));
 
     expect(response?.status).toBe(503);
-    await expect(response?.json()).resolves.toEqual({ ready: false });
+    await expect(response?.json()).resolves.toEqual({
+      ready: false,
+      blockers: ["PERSISTENT_AUTH_NOT_CONFIGURED"],
+    });
     expect(checkPersistentAuthStorage).not.toHaveBeenCalled();
   });
 
@@ -35,7 +38,7 @@ describe("production safety gates", () => {
     const response = await handleApiRequest(new Request("https://girlloop.example/api/ready"));
 
     expect(response?.status).toBe(200);
-    await expect(response?.json()).resolves.toEqual({ ready: true });
+    await expect(response?.json()).resolves.toEqual({ ready: true, blockers: [] });
     expect(checkPersistentAuthStorage).toHaveBeenCalledOnce();
   });
 
@@ -46,7 +49,10 @@ describe("production safety gates", () => {
     const response = await handleApiRequest(new Request("https://girlloop.example/api/ready"));
 
     expect(response?.status).toBe(503);
-    await expect(response?.json()).resolves.toEqual({ ready: false });
+    await expect(response?.json()).resolves.toEqual({
+      ready: false,
+      blockers: ["DATABASE_SCHEMA_NOT_READY"],
+    });
   });
 
   it.each([
@@ -108,6 +114,71 @@ describe("production safety gates", () => {
     expect(response?.status).toBe(503);
     await expect(response?.json()).resolves.toMatchObject({
       code: "PAYMENTS_NOT_READY",
+    });
+  });
+
+
+  it("holds public account APIs in production until age assurance and safety reviews exist", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    try {
+      const response = await handleApiRequest(
+        new Request("https://girlloop.example/api/auth/signup", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            email: "new@example.com",
+            password: "ValidPassword123!",
+            age: 24,
+          }),
+        }),
+      );
+
+      expect(response?.status).toBe(503);
+      await expect(response?.json()).resolves.toMatchObject({
+        code: "PUBLIC_LAUNCH_HOLD",
+        blockers: [
+          "AGE_ASSURANCE_PROVIDER_NOT_INTEGRATED",
+          "TEEN_SAFETY_REVIEW_NOT_SIGNED_OFF",
+          "PRIVACY_AND_JURISDICTION_REVIEW_NOT_SIGNED_OFF",
+        ],
+      });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("keeps readiness closed in production even when the database responds", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.mocked(isPersistentAuthConfigured).mockReturnValue(true);
+    vi.mocked(checkPersistentAuthStorage).mockResolvedValue(undefined);
+    try {
+      const response = await handleApiRequest(
+        new Request("https://girlloop.example/api/ready"),
+      );
+
+      expect(response?.status).toBe(503);
+      await expect(response?.json()).resolves.toMatchObject({
+        ready: false,
+        blockers: expect.arrayContaining(["AGE_ASSURANCE_PROVIDER_NOT_INTEGRATED"]),
+      });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("rejects API JSON bodies above the 128 KiB limit", async () => {
+    const oversized = JSON.stringify({ name: "x".repeat(132 * 1024) });
+    const response = await handleApiRequest(
+      new Request("https://girlloop.example/api/age/verify", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: oversized,
+      }),
+    );
+
+    expect(response?.status).toBe(413);
+    await expect(response?.json()).resolves.toMatchObject({
+      code: "REQUEST_BODY_TOO_LARGE",
     });
   });
 
