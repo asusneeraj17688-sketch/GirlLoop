@@ -809,7 +809,7 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     }
 
     // ==================== DIRECT MESSAGES ====================
-    const dmMatch = path.match(/^\\/api\\/messages\\/([^/]+)$/);
+    const dmMatch = path.match(/^\/api\/messages\/([^/]+)$/);
     if (dmMatch && dmMatch[1]) {
       const friendId = decodeURIComponent(dmMatch[1]);
       if (method === "GET") {
