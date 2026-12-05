@@ -528,7 +528,10 @@ begin
   select profile_data into v_profile
   from public.girlloop_app_accounts
   where app_user_id = p_actor_user_id and is_guest = false;
-  if not found or coalesce(v_profile->>'role', 'user') not in ('admin', 'super_admin') then
+  if not found
+    or coalesce((v_profile->>'isBanned')::boolean, false)
+    or coalesce(v_profile->>'accountStatus', 'active') <> 'active'
+    or coalesce(v_profile->>'role', 'user') not in ('admin', 'super_admin') then
     raise exception using errcode = '42501', message = 'Administrator access is required.';
   end if;
   if p_status is not null and p_status not in ('active', 'pending_review', 'suspended', 'deleted') then
