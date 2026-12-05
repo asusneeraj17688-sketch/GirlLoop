@@ -14,6 +14,7 @@ vi.mock("@/server/supabase-admin", () => ({
   getPersistentAppAccountsByIds: vi.fn(async () => []),
   listPersistentFriendshipsForUser: vi.fn(async () => []),
   listPersistentBlocksForUser: vi.fn(async () => ({ outgoing: [], incoming: [] })),
+  listPersistentlyBannedAppAccountIds: vi.fn(async () => new Set()),
   requestPersistentFriendship: vi.fn(),
   respondPersistentFriendship: vi.fn(),
   createPersistentUserBlock: vi.fn(async () => undefined),
