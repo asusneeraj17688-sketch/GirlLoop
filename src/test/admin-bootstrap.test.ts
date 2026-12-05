@@ -158,6 +158,27 @@ describe("private initial Super Admin bootstrap", () => {
     expect(result.data.code).toBe("ADMIN_ONLY");
   });
 
+  it("exposes the restored session identity only to administrators during the launch hold", async () => {
+    vi.mocked(secureAdmin.isPersistentAuthConfigured).mockReturnValue(false);
+    const ordinary = serverStore.signup({
+      email: "me-endpoint-ordinary@example.test",
+      password: "LongTestPassword123!",
+      username: "OrdinaryMe",
+    });
+    const hidden = await apiJson<{ user: unknown }>("/api/auth/me", { token: ordinary.token });
+    expect(hidden.status).toBe(200);
+    expect(hidden.data.user).toBeNull();
+
+    const admin = serverStore.signup({
+      email: OWNER_EMAIL,
+      password: "LongAdminPassword123!",
+      username: "AdminMe",
+    });
+    const visible = await apiJson<{ user: { role: string } }>("/api/auth/me", { token: admin.token });
+    expect(visible.status).toBe(200);
+    expect(visible.data.user.role).toBe("super_admin");
+  });
+
   it("allows an allowlisted Super Admin to sign in during the launch hold", async () => {
     vi.mocked(secureAdmin.isPersistentAuthConfigured).mockReturnValue(false);
     const account = serverStore.signup({
