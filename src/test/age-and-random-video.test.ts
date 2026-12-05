@@ -1,7 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { AppError, serverStore } from "@/server/store";
 
 describe("Age verification, non-unique Name + Age, guest access, live presence, Random Video Chat & Admin controls", () => {
+  afterEach(() => vi.unstubAllEnvs());
   it("tracks deduplicated real active users without any fake baseline offsets", () => {
     const baseCount = serverStore.getActiveUsersCount();
     expect(baseCount).toBe(0);
@@ -172,6 +173,7 @@ describe("Age verification, non-unique Name + Age, guest access, live presence, 
       age: 28,
     });
     const admin = serverStore.requireUser(adminRes.token);
+    vi.stubEnv("SUPER_ADMIN_EMAILS", "super_admin@example.com");
     serverStore.claimAdmin(admin);
 
     const requesterRes = serverStore.verifyAge({
