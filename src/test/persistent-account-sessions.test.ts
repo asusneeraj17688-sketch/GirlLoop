@@ -1,0 +1,204 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { handleApiRequest } from "@/server/api-router";
+import * as secureAdmin from "@/server/supabase-admin";
+import { serverStore } from "@/server/store";
+
+function uniqueIdentity() {
+  const suffix = crypto.randomUUID().replace(/-/g, "").slice(0, 12);
+  return {
+    email: `persistent_${suffix}@example.com`,
+    username: `Persist${suffix}`,
+  };
+}
+
+async function apiJson<T = Record<string, unknown>>(
+  path: string,
+  options: { method?: string; token?: string; body?: unknown } = {},
+): Promise<{ status: number; data: T }> {
+  const headers = new Headers();
+  if (options.token) headers.set("authorization", `Bearer ${options.token}`);
+  if (options.body !== undefined) headers.set("content-type", "application/json");
+  const response = await handleApiRequest(
+    new Request(`https://girlloop.example${path}`, {
+      method: options.method ?? "GET",
+      headers,
+      ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
+    }),
+  );
+  if (!response) throw new Error(`No API response for ${path}`);
+  return { status: response.status, data: (await response.json()) as T };
+}
+
+function makePersistedAccount(profileData: Record<string, unknown>, passwordHash: string) {
+  const id = String(profileData["id"]);
+  const email = String(profileData["email"]);
+  const username = String(profileData["username"]);
+  return {
+    app_user_id: id,
+    email,
+    username,
+    password_hash: passwordHash,
+    is_guest: false,
+    profile_data: profileData,
+    created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+  };
+}
+
+function removeInMemoryAccount(input: {
+  id: string;
+  email: string;
+  username: string;
+  token?: string;
+}) {
+  serverStore.users.delete(input.id);
+  serverStore.emailToUserId.delete(input.email.toLowerCase());
+  serverStore.usernameToUserId.delete(input.username.toLowerCase());
+  if (input.token) serverStore.sessions.delete(input.token);
+}
+
+describe("persistent app accounts and hashed sessions", () => {
+  beforeEach(() => {
+    vi.mocked(secureAdmin.isPersistentAuthConfigured).mockReturnValue(true);
+    vi.mocked(secureAdmin.findPersistentAppAccountByEmail).mockResolvedValue(null);
+    vi.mocked(secureAdmin.findPersistentAppSession).mockResolvedValue(null);
+    vi.mocked(secureAdmin.persistPersistentAppAccount).mockResolvedValue(undefined);
+    vi.mocked(secureAdmin.persistPersistentAppSession).mockResolvedValue(undefined);
+    vi.mocked(secureAdmin.deletePersistentAppSession).mockResolvedValue(undefined);
+  });
+
+  afterEach(() => {
+    vi.mocked(secureAdmin.isPersistentAuthConfigured).mockReturnValue(false);
+  });
+
+  it("rehydrates an account and validates a session after in-memory state is cleared", () => {
+    const identity = uniqueIdentity();
+    const created = serverStore.signup({
+      email: identity.email,
+      password: "LongTestPassword123!",
+      username: identity.username,
+      gender: "female",
+      age: 24,
+    });
+    const snapshot = serverStore.getPersistentAccountSnapshot(created.user.id);
+    const expiry = serverStore.getSessionExpiry(created.token);
+
+    expect(snapshot).not.toBeNull();
+    expect(snapshot?.profileData).not.toHaveProperty("passwordHash");
+    expect(snapshot?.passwordHash).toBeTruthy();
+    expect(expiry).toBeGreaterThan(Date.now());
+
+    removeInMemoryAccount({
+      id: created.user.id,
+      email: identity.email,
+      username: identity.username,
+      token: created.token,
+    });
+
+    serverStore.hydratePersistentAccount(snapshot!.profileData, snapshot!.passwordHash);
+    serverStore.restorePersistentSession(created.token, created.user.id, expiry!);
+
+    const restored = serverStore.requireUser(created.token);
+    expect(restored.id).toBe(created.user.id);
+    expect(restored.email).toBe(identity.email);
+    expect(restored.username).toBe(identity.username);
+  });
+
+  it("persists a new registered account and session during signup", async () => {
+    const identity = uniqueIdentity();
+    const result = await apiJson<{ user: { id: string }; token: string }>("/api/auth/signup", {
+      method: "POST",
+      body: {
+        email: identity.email,
+        password: "LongTestPassword123!",
+        username: identity.username,
+        gender: "female",
+        age: 24,
+      },
+    });
+
+    expect(result.status).toBe(201);
+    expect(secureAdmin.persistPersistentAppAccount).toHaveBeenCalledWith(
+      expect.objectContaining({
+        passwordHash: expect.any(String),
+        profileData: expect.objectContaining({
+          id: result.data.user.id,
+          email: identity.email,
+        }),
+      }),
+    );
+    expect(secureAdmin.persistPersistentAppSession).toHaveBeenCalledWith(
+      result.data.token,
+      result.data.user.id,
+      expect.any(String),
+    );
+  });
+
+  it("loads the durable account before login instead of relying on process memory", async () => {
+    const identity = uniqueIdentity();
+    const created = serverStore.signup({
+      email: identity.email,
+      password: "LongTestPassword123!",
+      username: identity.username,
+      gender: "female",
+      age: 24,
+    });
+    const snapshot = serverStore.getPersistentAccountSnapshot(created.user.id)!;
+    const savedAccount = makePersistedAccount(snapshot.profileData, snapshot.passwordHash!);
+    removeInMemoryAccount({
+      id: created.user.id,
+      email: identity.email,
+      username: identity.username,
+      token: created.token,
+    });
+    vi.mocked(secureAdmin.findPersistentAppAccountByEmail).mockResolvedValue(savedAccount);
+
+    const result = await apiJson<{ user: { id: string }; token: string }>("/api/auth/login", {
+      method: "POST",
+      body: { email: identity.email, password: "LongTestPassword123!" },
+    });
+
+    expect(result.status).toBe(200);
+    expect(result.data.user.id).toBe(created.user.id);
+    expect(secureAdmin.persistPersistentAppSession).toHaveBeenCalledWith(
+      result.data.token,
+      created.user.id,
+      expect.any(String),
+    );
+  });
+
+  it("restores a hashed database session for /api/auth/me", async () => {
+    const identity = uniqueIdentity();
+    const created = serverStore.signup({
+      email: identity.email,
+      password: "LongTestPassword123!",
+      username: identity.username,
+      gender: "female",
+      age: 24,
+    });
+    const snapshot = serverStore.getPersistentAccountSnapshot(created.user.id)!;
+    const savedAccount = makePersistedAccount(snapshot.profileData, snapshot.passwordHash!);
+    const expiry = serverStore.getSessionExpiry(created.token)!;
+    removeInMemoryAccount({
+      id: created.user.id,
+      email: identity.email,
+      username: identity.username,
+      token: created.token,
+    });
+    vi.mocked(secureAdmin.findPersistentAppSession).mockResolvedValue({
+      app_user_id: created.user.id,
+      expires_at: new Date(expiry).toISOString(),
+      account: savedAccount,
+    });
+
+    const result = await apiJson<{ user: { id: string; email: string } }>("/api/auth/me", {
+      token: created.token,
+    });
+
+    expect(result.status).toBe(200);
+    expect(result.data.user.id).toBe(created.user.id);
+    expect(result.data.user.email).toBe(identity.email);
+    expect(secureAdmin.persistPersistentAppAccount).toHaveBeenCalled();
+  });
+});
