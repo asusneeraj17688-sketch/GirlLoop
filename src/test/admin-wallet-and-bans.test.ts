@@ -150,20 +150,17 @@ describe("admin-approved wallet credits and persistent moderation", () => {
       deduplicated: false,
     });
 
-    const response = await apiJson<{ balanceInr: number }>(
-      "/api/admin/wallet/adjust",
-      {
-        method: "POST",
-        token: adminToken,
-        body: {
-          userId: account.user.id,
-          kind: "credit",
-          amountInr: 100,
-          reason: "Approved community support",
-          idempotencyKey: "admin-adjustment-key-001",
-        },
+    const response = await apiJson<{ balanceInr: number }>("/api/admin/wallet/adjust", {
+      method: "POST",
+      token: adminToken,
+      body: {
+        userId: account.user.id,
+        kind: "credit",
+        amountInr: 100,
+        reason: "Approved community support",
+        idempotencyKey: "admin-adjustment-key-001",
       },
-    );
+    });
 
     expect(response.status).toBe(200);
     expect(response.data.balanceInr).toBe(100);
