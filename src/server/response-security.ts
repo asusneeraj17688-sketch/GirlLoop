@@ -19,7 +19,7 @@ export function applySecurityHeaders(response: Response, request: Request): Resp
   }
 
   if (process.env["NODE_ENV"] === "production" && isHttps) {
-    headers.set("strict-transport-security", "max-age=31536000; includeSubDomains");
+    headers.set("strict-transport-security", "max-age=31536000");
   }
 
   return new Response(response.body, {
