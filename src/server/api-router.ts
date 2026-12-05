@@ -42,6 +42,7 @@ import {
   getPersistentAppAccountsByIds,
   listPersistentFriendshipsForUser,
   listPersistentBlocksForUser,
+  listPersistentlyBannedAppAccountIds,
   requestPersistentFriendship,
   respondPersistentFriendship,
   createPersistentUserBlock,
@@ -692,6 +693,7 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       }
       for (const block of blocks.outgoing) profileIds.add(block.blocked_user_id);
 
+      const bannedIds = await listPersistentlyBannedAppAccountIds(Array.from(profileIds));
       const accounts = await getPersistentAppAccountsByIds(Array.from(profileIds));
       for (const account of accounts) {
         serverStore.hydratePersistentAccount(account.profile_data, account.password_hash);
@@ -704,7 +706,7 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
           friendship.requester_user_id === currentUser.id
             ? friendship.addressee_user_id
             : friendship.requester_user_id;
-        if (blockedIds.has(otherId)) continue;
+        if (blockedIds.has(otherId) || bannedIds.has(otherId)) continue;
         if (!serverStore.users.has(otherId)) continue;
         const summary = serverStore.getPublicUserSummary(currentUser, otherId);
         if (friendship.status === "accepted") {
@@ -721,7 +723,11 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       }
 
       const blocked = blocks.outgoing
-        .filter((block) => serverStore.users.has(block.blocked_user_id))
+        .filter(
+          (block) =>
+            !bannedIds.has(block.blocked_user_id) &&
+            serverStore.users.has(block.blocked_user_id),
+        )
         .map((block) => serverStore.getPublicUserSummary(currentUser, block.blocked_user_id));
 
       return jsonResponse({ friends, requests, blocked });
