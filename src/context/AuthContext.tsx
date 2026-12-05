@@ -205,7 +205,7 @@ const DEFAULT_ENV_STATUS: CallingEnvStatus = {
   turnEnvConfigured: false,
   turnProviderName: "unconfigured",
   adminPasscodeConfigured: false,
-  paymentGatewayMode: "test",
+  paymentGatewayMode: "disabled",
   paymentWebhookConfigured: false,
   adProviderConfigured: false,
 };
