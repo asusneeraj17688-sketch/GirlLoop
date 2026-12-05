@@ -530,7 +530,8 @@ function Profile() {
         </form>
 
         {user && !user.isGuest && (
-          <section className="mt-6 rounded-2xl border border-border bg-card p-6">
+          <>
+            <section className="mt-6 rounded-2xl border border-border bg-card p-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="max-w-md">
                 <h2 className="flex items-center gap-2 font-display text-lg font-semibold">
@@ -591,6 +592,7 @@ function Profile() {
               </ul>
             )}
           </section>
+          </>
         )}
       </div>
     </div>
