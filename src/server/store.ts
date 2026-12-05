@@ -3127,17 +3127,16 @@ class GirlLoopStore {
     }
 
     const eligibleSuperEmail = this.isSuperAdminEmail(user.email);
-    if (
-      this.hasAnyAdmin() &&
-      user.role !== "admin" &&
-      user.role !== "super_admin" &&
-      !this.isAdminEmail(user.email) &&
-      !eligibleSuperEmail
-    ) {
+    const eligibleAdminEmail = this.isAdminEmail(user.email);
+    const alreadyPrivileged = user.role === "admin" || user.role === "super_admin";
+
+    // Never allow an arbitrary first account to claim the empty admin slot.
+    // Bootstrap must be explicitly configured with an allowlisted email or a passcode.
+    if (!alreadyPrivileged && !eligibleAdminEmail && !eligibleSuperEmail) {
       throw new AppError(
         403,
-        "An admin already exists. Ask a Super Admin or configure ADMIN_PASSCODE / ADMIN_EMAILS.",
-        "ADMIN_ALREADY_CLAIMED",
+        "This account is not configured for administrator access.",
+        "ADMIN_NOT_ALLOWLISTED",
       );
     }
 
