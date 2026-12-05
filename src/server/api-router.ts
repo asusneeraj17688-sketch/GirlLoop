@@ -683,7 +683,7 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       const policy =
         path.includes("/messages") || path.includes("/direct-messages")
           ? { scope: "message-write-user", limit: 15, windowSeconds: 60 }
-          : path.startsWith("/api/reports")
+          : path.startsWith("/api/reports") || path.endsWith("/report")
             ? { scope: "report-write-user", limit: 5, windowSeconds: 60 * 60 }
             : path === "/api/wallet/credit-requests"
               ? { scope: "wallet-request-user", limit: 3, windowSeconds: 60 * 60 }
