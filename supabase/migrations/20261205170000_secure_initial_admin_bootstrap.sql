@@ -25,22 +25,28 @@ DECLARE
   v_email text := lower(btrim(p_email));
 BEGIN
   IF p_app_user_id IS NULL
+    OR p_email IS NULL
     OR v_email = ''
+    OR v_email !~ '^[^[:space:]@]+@[^[:space:]@]+[.][^[:space:]@]+$'
     OR p_username IS NULL
-    OR char_length(btrim(p_username)) < 2
-    OR char_length(btrim(p_username)) > 24
+    OR pg_catalog.char_length(pg_catalog.btrim(p_username)) < 2
+    OR pg_catalog.char_length(pg_catalog.btrim(p_username)) > 24
+    OR p_password_hash IS NULL
     OR p_password_hash !~ '^[0-9a-f]{32}:[0-9a-f]{128}$'
+    OR p_session_token_hash IS NULL
     OR p_session_token_hash !~ '^[0-9a-f]{64}$'
+    OR p_expires_at IS NULL
     OR p_expires_at <= pg_catalog.now()
     OR p_expires_at > pg_catalog.now() + interval '8 days'
-    OR pg_catalog.jsonb_typeof(p_profile_data) <> 'object'
-    OR p_profile_data ->> 'id' <> p_app_user_id::text
-    OR lower(p_profile_data ->> 'email') <> v_email
-    OR p_profile_data ->> 'username' <> p_username
-    OR p_profile_data ->> 'role' <> 'super_admin'
-    OR p_profile_data ->> 'isGuest' <> 'false'
-    OR p_profile_data ->> 'ageVerified' <> 'false'
-    OR p_profile_data ->> 'ageGroup' <> 'teen'
+    OR p_profile_data IS NULL
+    OR pg_catalog.jsonb_typeof(p_profile_data) IS DISTINCT FROM 'object'
+    OR p_profile_data ->> 'id' IS DISTINCT FROM p_app_user_id::text
+    OR pg_catalog.lower(p_profile_data ->> 'email') IS DISTINCT FROM v_email
+    OR p_profile_data ->> 'username' IS DISTINCT FROM p_username
+    OR p_profile_data ->> 'role' IS DISTINCT FROM 'super_admin'
+    OR p_profile_data ->> 'isGuest' IS DISTINCT FROM 'false'
+    OR p_profile_data ->> 'ageVerified' IS DISTINCT FROM 'false'
+    OR p_profile_data ->> 'ageGroup' IS DISTINCT FROM 'teen'
   THEN
     RAISE EXCEPTION 'Invalid initial administrator bootstrap payload'
       USING ERRCODE = '22023';
