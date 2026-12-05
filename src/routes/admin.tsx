@@ -4440,7 +4440,6 @@ function Admin() {
                       <option value="all">All Settings Sections</option>
                       <option value="branding">Branding</option>
                       <option value="chat_experience">Chat Experience</option>
-                      <option value="payments_bank">Payments & Bank</option>
                       <option value="referral_config">Referral Config</option>
                       <option value="group_config">Group Config</option>
                       <option value="download_maintenance">Download & Maintenance</option>
