@@ -15,6 +15,7 @@ vi.mock("@/server/supabase-admin", () => ({
   findPersistentAppSession: vi.fn(async () => null),
   persistPersistentAppAccount: vi.fn(async () => undefined),
   persistPersistentAppSession: vi.fn(async () => undefined),
+  persistInitialAdminBootstrap: vi.fn(async () => undefined),
   deletePersistentAppSession: vi.fn(async () => undefined),
   revokePersistentAppSessions: vi.fn(async () => undefined),
   resolvePersistentAppAccount: vi.fn(async () => null),
