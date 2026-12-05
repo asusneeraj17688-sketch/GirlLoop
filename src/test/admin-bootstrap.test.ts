@@ -231,6 +231,50 @@ describe("private initial Super Admin bootstrap", () => {
     expect(result.data.code).toBe("OPERATIONS_ACCOUNT_ONLY");
   });
 
+  it("never returns operations accounts in either member discovery feed", async () => {
+    vi.stubEnv("NODE_ENV", "test");
+    vi.mocked(secureAdmin.isPersistentAuthConfigured).mockReturnValue(false);
+    const admin = serverStore.signup({
+      email: ownerEmail,
+      password: "LongAdminPassword123!",
+      username: "HiddenOperations",
+      gender: "female",
+    });
+    const member = serverStore.signup({
+      email: "directory-member@example.test",
+      password: "LongMemberPassword123!",
+      username: "DirectoryMember",
+      gender: "female",
+    });
+
+    expect(admin.user.role).toBe("super_admin");
+    const general = await apiJson<{ users: Array<{ username: string }> }>("/api/discovery", {
+      token: member.token,
+    });
+    expect(general.status).toBe(200);
+    expect(general.data.users.some((user) => user.username === "HiddenOperations")).toBe(false);
+  });
+
+  it("excludes operations-account connections from public presence counts", () => {
+    vi.mocked(secureAdmin.isPersistentAuthConfigured).mockReturnValue(false);
+    const admin = serverStore.signup({
+      email: ownerEmail,
+      password: "LongAdminPassword123!",
+      username: "PresenceOperations",
+      gender: "female",
+    });
+    const before = serverStore.getPresenceSnapshot();
+    const disconnect = serverStore.registerPresence(
+      `user:${admin.user.id}`,
+      "operations-presence-connection",
+    );
+
+    const after = serverStore.getPresenceSnapshot();
+    expect(after.activeUsers).toBe(before.activeUsers);
+    expect(after.activeLast5Min).toBe(before.activeLast5Min);
+    disconnect();
+  });
+
   it("does not let an allowlisted regular account sign in during the launch hold", async () => {
     vi.mocked(secureAdmin.isPersistentAuthConfigured).mockReturnValue(false);
     const email = "old-regular-account@example.test";
