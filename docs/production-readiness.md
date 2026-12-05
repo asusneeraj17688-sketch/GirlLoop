@@ -40,7 +40,7 @@ Keep all privileged values server-side. Never expose `SUPABASE_SERVICE_ROLE_KEY`
 
 ## Verification required before launch
 
-- CI passes on the exact commit intended for release. The current branch's lint, production build, and unit-test workflow passed on the latest checked commit.
+- CI must pass on the exact commit intended for release. The initial persistent-auth implementation run passed lint, production build, and unit tests; later commits must be checked again before release.
 - Database schema and app code are in sync.
 - RLS and grants are tested with anon, regular-user, and staff accounts. The two new account/session tables have RLS enabled, no SELECT privilege for anon/authenticated, and service_role-only access.
 - CI tests account hydration, login using a stored account record, and restoration of a session after clearing in-memory state. A real staging restart and multi-instance test still must be performed for accounts, wallet, bans, and all remaining app data.
