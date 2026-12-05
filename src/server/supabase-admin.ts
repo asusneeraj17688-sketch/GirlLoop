@@ -286,7 +286,9 @@ export async function markPersistentNotificationsRead(
 ): Promise<void> {
   if (
     ids &&
-    (!Array.isArray(ids) || ids.length > 100 || ids.some((id) => typeof id !== "string" || id.length > 64))
+    (!Array.isArray(ids) ||
+      ids.length > 100 ||
+      ids.some((id) => typeof id !== "string" || id.length > 64))
   ) {
     throw new AppError(400, "Choose up to 100 valid notifications.", "INVALID_NOTIFICATION_IDS");
   }

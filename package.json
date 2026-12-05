@@ -12,7 +12,8 @@
     "format": "prettier --write .",
     "test": "vitest run",
     "test:watch": "vitest",
-    "start": "node .output/server/index.mjs"
+    "start": "node .output/server/index.mjs",
+    "worker:notifications": "node src/workers/notification-outbox-worker.mjs"
   },
   "overrides": {
     "rolldown": "1.2.1",
