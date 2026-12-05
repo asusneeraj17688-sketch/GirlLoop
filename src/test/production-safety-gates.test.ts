@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import { handleApiRequest } from "@/server/api-router";
 import { serverStore } from "@/server/store";
 
-
 describe("production safety gates", () => {
   it.each([
     "/api/random-chat/active",
