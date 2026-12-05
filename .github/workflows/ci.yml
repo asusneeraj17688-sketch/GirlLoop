@@ -28,6 +28,13 @@ jobs:
       - name: Install locked dependencies
         run: bun install --frozen-lockfile
 
+      - name: Check out PR head branch for one-time formatting
+        run: |
+          git fetch origin "$PR_BRANCH"
+          git checkout -B "$PR_BRANCH" "origin/$PR_BRANCH"
+        env:
+          PR_BRANCH: ${{ github.head_ref }}
+
       - name: Apply final formatting to Stage 7G files
         run: bunx prettier --write src/server/api-router.ts src/test/api-rate-limit.test.ts
 
@@ -38,7 +45,7 @@ jobs:
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git add src/server/api-router.ts src/test/api-rate-limit.test.ts
             git commit -m "Apply Prettier formatting to Stage 7G"
-            git push
+            git push origin "HEAD:refs/heads/$PR_BRANCH"
           fi
 
       - name: Check formatting
