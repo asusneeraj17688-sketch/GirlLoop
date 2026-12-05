@@ -1,7 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { AppError, serverStore } from "@/server/store";
 
 describe("₹99/month Premium Membership, Feature Gating, Minor Safety, Admin Controls & Real Session Counts", () => {
+  afterEach(() => vi.unstubAllEnvs());
   it("reports real activeSessionsCount without simulated loop padding when enabled", () => {
     const avail = serverStore.getRandomVideoAvailability(null);
     expect(avail.enabled).toBe(true);
@@ -23,6 +24,7 @@ describe("₹99/month Premium Membership, Feature Gating, Minor Safety, Admin Co
       age: 29,
     });
     const admin = serverStore.requireUser(adminRes.token);
+    vi.stubEnv("ADMIN_EMAILS", "prem_admin@example.com");
     serverStore.claimAdmin(admin);
 
     const memberRes = serverStore.signup({
