@@ -10,9 +10,7 @@ import { serverStore } from "@/server/store";
 
 describe("production safety gates", () => {
   it("keeps the liveness endpoint independent of database readiness", async () => {
-    const response = await handleApiRequest(
-      new Request("https://girlloop.example/api/health"),
-    );
+    const response = await handleApiRequest(new Request("https://girlloop.example/api/health"));
 
     expect(response?.status).toBe(200);
     await expect(response?.json()).resolves.toEqual({ ok: true, status: "alive" });
@@ -21,9 +19,7 @@ describe("production safety gates", () => {
   it("fails readiness when persistent storage is not configured", async () => {
     vi.mocked(isPersistentAuthConfigured).mockReturnValue(false);
 
-    const response = await handleApiRequest(
-      new Request("https://girlloop.example/api/ready"),
-    );
+    const response = await handleApiRequest(new Request("https://girlloop.example/api/ready"));
 
     expect(response?.status).toBe(503);
     await expect(response?.json()).resolves.toEqual({ ready: false });
