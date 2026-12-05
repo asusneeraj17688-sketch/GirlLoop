@@ -1,18 +1,8 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { handleApiRequest } from "@/server/api-router";
 import { serverStore } from "@/server/store";
 
-vi.mock("@/server/supabase-admin", () => ({
-  assertAccountNotBanned: vi.fn(async () => undefined),
-  adjustWalletBalance: vi.fn(),
-  findWalletAccountByAppUserId: vi.fn(),
-  getWalletOverviewData: vi.fn(),
-  listAdminWalletData: vi.fn(),
-  requestWalletCredit: vi.fn(),
-  reviewWalletCreditRequest: vi.fn(),
-  setPersistentAccountBan: vi.fn(),
-}));
 
 describe("production safety gates", () => {
   it.each([
