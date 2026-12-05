@@ -18,6 +18,7 @@ declare
   v_notification public.girlloop_notifications;
 begin
   if p_recipient_user_id is null
+    or p_notification_type is null
     or p_notification_type not in (
       'missed_audio_call','missed_video_call','friend_request','friend_accepted',
       'direct_message','friend_online','group_join','group_invite',
@@ -34,6 +35,17 @@ begin
       or char_length(p_target_url) > 2048
     )) then
     raise exception using errcode = '22023', message = 'Invalid notification input.';
+  end if;
+
+  perform pg_advisory_xact_lock(hashtextextended(p_dedupe_key, 0));
+
+  select n.* into v_notification
+  from public.girlloop_notification_outbox o
+  join public.girlloop_notifications n
+    on n.id = (o.payload->>'notificationId')::uuid
+  where o.dedupe_key = p_dedupe_key;
+  if found then
+    return to_jsonb(v_notification);
   end if;
 
   insert into public.girlloop_notifications (
