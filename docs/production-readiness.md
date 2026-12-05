@@ -173,3 +173,11 @@ bun run start
 ```
 
 A green CI run is necessary, not sufficient. A public production launch remains blocked until all launch-critical controls above are implemented and verified.
+
+## Stage 11: separate infrastructure readiness from public launch eligibility
+
+The Render health check uses `GET /api/ready`. Its HTTP status now reflects only whether persistent authentication is configured and the required account/session storage can respond. In production mode, the response separately reports `launchEligible` and `launchBlockers`; the current age-assurance, teen-safety and privacy-review blockers keep public launch ineligible without forcing a healthy staging process to fail its host health check.
+
+The public launch hold remains enforced at the API boundary. Signup and other user-facing social APIs continue returning HTTP 503 with `PUBLIC_LAUNCH_HOLD` until the required age-assurance integration and independent reviews are complete. A healthy Render status is an infrastructure signal only, not permission to open the service to the public.
+
+The production-safety test now verifies both conditions: the health check returns HTTP 200 when persistent storage responds, while the public signup API remains closed. The database-unavailable and missing-configuration paths continue returning HTTP 503.
