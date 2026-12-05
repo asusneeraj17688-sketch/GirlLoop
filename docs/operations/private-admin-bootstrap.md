@@ -7,6 +7,7 @@ This is an operations-only setup flow. It does **not** open public registration,
 On the GirlLoop staging Render service, set these values privately in the Render Environment page:
 
 - `SUPER_ADMIN_EMAILS`: the exact owner email that will create the first Super Admin. Use one address for the initial bootstrap.
+  Use a designated adult who is legally and operationally responsible for the service. Do not use a teen developer account as the platform owner or grant a minor access to other users' private data, moderation records, or wallet administration.
 - `ADMIN_BOOTSTRAP_TOKEN`: a high-entropy secret of at least 32 characters. Generate and keep it in a password manager. Never commit it, add a `VITE_` prefix, or send it in chat.
 - `SUPABASE_SERVICE_ROLE_KEY`: the staging project's server-side secret key. Keep it private and never use the production project's key.
 
