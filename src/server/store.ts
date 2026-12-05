@@ -732,6 +732,7 @@ class GirlLoopStore {
     sender: StoredUser,
     recipient: StoredUser,
     message: DirectMessage,
+    notify = true,
   ) {
     if (!this.messages.some((existing) => existing.id === message.id)) {
       this.messages.push(message);
@@ -740,16 +741,22 @@ class GirlLoopStore {
     this.emit(sender.id, { type: "dm:new", message });
     this.emit(recipient.id, { type: "dm:new", message });
 
-    const previewAllowed = Boolean(recipient.notificationPreferences?.showMessagePreview);
-    this.pushNotification(recipient.id, {
-      type: "direct_message",
-      title: `New message from ${sender.username}`,
-      body: previewAllowed
-        ? message.body.slice(0, 110) + (message.body.length > 110 ? "…" : "")
-        : "Open Messages to read your new direct message.",
-      targetUrl: `/messages?friend=${encodeURIComponent(sender.id)}`,
-      metadata: { senderId: sender.id, messageId: message.id },
-    });
+    if (notify) {
+      const previewAllowed = Boolean(recipient.notificationPreferences?.showMessagePreview);
+      this.pushNotification(recipient.id, {
+        type: "direct_message",
+        title: `New message from ${sender.username}`,
+        body: previewAllowed
+          ? message.body.slice(0, 110) + (message.body.length > 110 ? "…" : "")
+          : "Open Messages to read your new direct message.",
+        targetUrl: `/messages?friend=${encodeURIComponent(sender.id)}`,
+        metadata: { senderId: sender.id, messageId: message.id },
+      });
+    }
+  }
+
+  publishPersistentNotification(notification: AppNotification) {
+    this.emit(notification.userId, { type: "notification:new", notification });
   }
 
   private emit(userId: string, event: RealtimeEvent) {

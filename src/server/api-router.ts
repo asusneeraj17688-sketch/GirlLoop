@@ -50,6 +50,9 @@ import {
   removePersistentUserBlock,
   listPersistentDirectMessages,
   sendPersistentDirectMessage,
+  createPersistentNotification,
+  listPersistentNotifications,
+  markPersistentNotificationsRead,
   listPersistentGroups,
   getPersistentGroupDetail,
   createPersistentGroup,
@@ -863,19 +866,45 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
           recipientUserId: target.id,
           body: body.body ?? "",
         });
-        serverStore.publishPersistentDirectMessage(currentUser, target, message);
+        serverStore.publishPersistentDirectMessage(currentUser, target, message, false);
+        if (target.notificationPreferences?.directMessages !== false) {
+          try {
+            const previewAllowed = Boolean(target.notificationPreferences?.showMessagePreview);
+            const notification = await createPersistentNotification({
+              recipientUserId: target.id,
+              type: "direct_message",
+              title: `New message from ${currentUser.username}`,
+              body: previewAllowed
+                ? message.body.slice(0, 110) + (message.body.length > 110 ? "…" : "")
+                : "Open Messages to read your new direct message.",
+              targetUrl: `/messages?friend=${encodeURIComponent(currentUser.id)}`,
+              metadata: { senderId: currentUser.id, messageId: message.id },
+              dedupeKey: `direct-message:${message.id}`,
+            });
+            serverStore.publishPersistentNotification(notification);
+          } catch (notificationError) {
+            console.error("[GirlLoop notification persistence]", notificationError);
+          }
+        }
         return jsonResponse({ message }, 201);
       }
     }
 
     // ==================== NOTIFICATIONS ====================
     if (method === "GET" && path === "/api/notifications") {
-      return jsonResponse({ notifications: serverStore.listNotifications(currentUser) });
+      const notifications = isPersistentAuthConfigured()
+        ? await listPersistentNotifications(currentUser.id)
+        : serverStore.listNotifications(currentUser);
+      return jsonResponse({ notifications });
     }
 
     if (method === "POST" && path === "/api/notifications/read") {
       const body = await readJson<{ ids?: string[] }>(request);
-      serverStore.markNotificationsRead(currentUser, body.ids);
+      if (isPersistentAuthConfigured()) {
+        await markPersistentNotificationsRead(currentUser.id, body.ids);
+      } else {
+        serverStore.markNotificationsRead(currentUser, body.ids);
+      }
       return jsonResponse({ ok: true });
     }
 
