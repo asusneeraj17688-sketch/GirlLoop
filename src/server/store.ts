@@ -1001,7 +1001,9 @@ class GirlLoopStore {
       }
     }
 
-    const gender = parseGenderCategory(input.gender);
+    const gender: GenderCategory = input.operationsOnly
+      ? "not_applicable"
+      : parseGenderCategory(input.gender);
     const id = crypto.randomUUID();
     const displayName =
       rawName !== undefined && rawName.trim() !== ""
@@ -1138,6 +1140,7 @@ class GirlLoopStore {
       email,
       password: input.password,
       username: input.username,
+      operationsOnly: true,
     });
     const user = this.users.get(result.user.id);
     if (!user) {
@@ -1188,8 +1191,16 @@ class GirlLoopStore {
     interests?: string[];
     referralCode?: string;
     existingToken?: string | null;
+    operationsOnly?: boolean;
   }): { user: UserProfile; token: string } {
     const email = input.email.trim().toLowerCase();
+    if (input.operationsOnly && !this.isSuperAdminEmail(email)) {
+      throw new AppError(
+        403,
+        "Operations-only accounts must use the configured Super Admin email.",
+        "ADMIN_NOT_ALLOWLISTED",
+      );
+    }
     if (!email || !email.includes("@")) {
       throw new AppError(400, "Valid email is required.", "INVALID_EMAIL");
     }
