@@ -35,7 +35,7 @@ process.on("SIGINT", () => {
   console.info("[notification-worker] SIGINT received; draining current batch.");
 });
 
-function delay(ms: number): Promise<void> {
+function delay(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
