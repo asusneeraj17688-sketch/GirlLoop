@@ -33,7 +33,7 @@ jobs:
           git fetch origin "$PR_BRANCH"
           git checkout -B "$PR_BRANCH" "origin/$PR_BRANCH"
         env:
-          PR_BRANCH: ${{ github.head_ref }}
+          PR_BRANCH: ${{ github.head_ref || github.ref_name }}
 
       - name: Apply Prettier to Stage 8 safety tests
         run: bunx prettier --write src/test/production-safety-gates.test.ts
@@ -48,7 +48,7 @@ jobs:
             git push origin "HEAD:refs/heads/$PR_BRANCH"
           fi
         env:
-          PR_BRANCH: ${{ github.head_ref }}
+          PR_BRANCH: ${{ github.head_ref || github.ref_name }}
 
       - name: Check formatting
         run: >
