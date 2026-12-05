@@ -1,4 +1,4 @@
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { handleApiRequest } from "@/server/api-router";
 import * as secureAdmin from "@/server/supabase-admin";
@@ -39,9 +39,11 @@ function createUser(email: string, username: string) {
 }
 
 describe("admin-approved wallet credits and persistent moderation", () => {
+  afterAll(() => vi.unstubAllEnvs());
   let adminToken = "";
 
   beforeAll(() => {
+    vi.stubEnv("ADMIN_EMAILS", "wallet_moderation_admin@example.com");
     const admin = createUser("wallet_moderation_admin@example.com", "WalletAdmin");
     serverStore.claimAdmin(serverStore.requireUser(admin.token));
     adminToken = admin.token;
