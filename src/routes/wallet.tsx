@@ -8,7 +8,8 @@ import { pageHead } from "@/lib/seo";
 import type { WalletCreditRequest, WalletTransaction } from "@/lib/types";
 
 export const Route = createFileRoute("/wallet")({
-  head: () => pageHead("Wallet", "View your GirlLoop balance and request an administrator-approved credit."),
+  head: () =>
+    pageHead("Wallet", "View your GirlLoop balance and request an administrator-approved credit."),
   component: WalletPage,
 });
 
@@ -128,7 +129,8 @@ function WalletPage() {
               ₹{(wallet?.balanceInr ?? user.walletBalanceInr ?? 0).toLocaleString("en-IN")}
             </p>
             <p className="mt-2 text-xs text-muted-foreground">
-              Balance credits are added only after an administrator reviews and approves your request.
+              Balance credits are added only after an administrator reviews and approves your
+              request.
             </p>
             <div className="mt-5 grid grid-cols-2 gap-3">
               <div className="rounded-xl border border-border bg-background/60 p-3">
@@ -156,7 +158,9 @@ function WalletPage() {
                   <p className="mt-2 text-2xl font-bold">
                     ₹{wallet.pendingRequest.amountInr.toLocaleString("en-IN")}
                   </p>
-                  <p className="mt-1 text-sm text-muted-foreground">{wallet.pendingRequest.reason}</p>
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    {wallet.pendingRequest.reason}
+                  </p>
                   <p className="mt-2 text-xs text-muted-foreground">
                     Submitted {formatDate(wallet.pendingRequest.createdAt)}
                   </p>
@@ -206,7 +210,10 @@ function WalletPage() {
                 </form>
               )}
               {error && (
-                <p role="alert" className="mt-3 rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
+                <p
+                  role="alert"
+                  className="mt-3 rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive"
+                >
                   {error}
                 </p>
               )}
@@ -222,13 +229,20 @@ function WalletPage() {
 
             <Panel title="Your credit requests">
               {!wallet?.creditRequests.length ? (
-                <p className="text-sm text-muted-foreground">You have not submitted any requests.</p>
+                <p className="text-sm text-muted-foreground">
+                  You have not submitted any requests.
+                </p>
               ) : (
                 <ul className="divide-y divide-border">
                   {wallet.creditRequests.map((request) => (
-                    <li key={request.id} className="flex items-start justify-between gap-3 py-3 first:pt-0 last:pb-0">
+                    <li
+                      key={request.id}
+                      className="flex items-start justify-between gap-3 py-3 first:pt-0 last:pb-0"
+                    >
                       <div className="min-w-0">
-                        <p className="font-semibold">₹{request.amountInr.toLocaleString("en-IN")}</p>
+                        <p className="font-semibold">
+                          ₹{request.amountInr.toLocaleString("en-IN")}
+                        </p>
                         <p className="mt-0.5 text-xs text-muted-foreground">{request.reason}</p>
                         <p className="mt-1 text-[11px] text-muted-foreground">
                           {formatDate(request.createdAt)}
@@ -270,15 +284,21 @@ function WalletPage() {
             ) : (
               <ul className="divide-y divide-border">
                 {wallet.transactions.map((transaction) => (
-                  <li key={transaction.id} className="flex items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
+                  <li
+                    key={transaction.id}
+                    className="flex items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"
+                  >
                     <div className="min-w-0">
                       <p className="text-sm font-medium">{transaction.description}</p>
                       <p className="mt-0.5 text-xs text-muted-foreground">
                         {formatDate(transaction.createdAt)}
                       </p>
                     </div>
-                    <p className={`shrink-0 font-semibold ${transaction.kind === "credit" ? "text-emerald-500" : "text-foreground"}`}>
-                      {transaction.kind === "credit" ? "+" : "−"}₹{transaction.amountInr.toLocaleString("en-IN")}
+                    <p
+                      className={`shrink-0 font-semibold ${transaction.kind === "credit" ? "text-emerald-500" : "text-foreground"}`}
+                    >
+                      {transaction.kind === "credit" ? "+" : "−"}₹
+                      {transaction.amountInr.toLocaleString("en-IN")}
                     </p>
                   </li>
                 ))}

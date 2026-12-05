@@ -1020,10 +1020,7 @@ function Admin() {
     }
   };
 
-  const reviewWalletCreditRequest = async (
-    requestId: string,
-    status: "approved" | "rejected",
-  ) => {
+  const reviewWalletCreditRequest = async (requestId: string, status: "approved" | "rejected") => {
     try {
       await apiRequest(
         `/api/admin/wallet/credit-requests/${encodeURIComponent(requestId)}/review`,
@@ -1033,9 +1030,7 @@ function Admin() {
         },
       );
       toast.success(
-        status === "approved"
-          ? "Wallet balance credited."
-          : "Wallet credit request rejected.",
+        status === "approved" ? "Wallet balance credited." : "Wallet credit request rejected.",
       );
       await Promise.all([loadOverview(), refreshMe()]);
     } catch (err) {
@@ -2142,8 +2137,8 @@ function Admin() {
                     written to the permanent wallet ledger and administrator audit history.
                   </p>
                   <p className="text-muted-foreground">
-                    Use the Wallet &amp; Orders section to review requests or make an audited
-                    manual balance adjustment.
+                    Use the Wallet &amp; Orders section to review requests or make an audited manual
+                    balance adjustment.
                   </p>
                 </div>
               </Panel>
@@ -3011,8 +3006,8 @@ function Admin() {
                     <div className="grid gap-5 lg:grid-cols-2">
                       <Panel title="Premium purchases are paused">
                         <p className="text-sm">
-                          Membership checkout is disabled. GirlLoop does not collect UPI,
-                          QR, bank-transfer, or gateway payments.
+                          Membership checkout is disabled. GirlLoop does not collect UPI, QR,
+                          bank-transfer, or gateway payments.
                         </p>
                         <p className="mt-2 text-xs text-muted-foreground">
                           Wallet balances are managed separately through administrator-approved
@@ -3060,8 +3055,6 @@ function Admin() {
                         </ul>
                       </Panel>
                     </div>
-
-
                   </>
                 )}
 
@@ -3161,14 +3154,18 @@ function Admin() {
                             <div className="flex gap-2">
                               <button
                                 type="button"
-                                onClick={() => void reviewWalletCreditRequest(request.id, "approved")}
+                                onClick={() =>
+                                  void reviewWalletCreditRequest(request.id, "approved")
+                                }
                                 className="inline-flex items-center gap-1 rounded-lg bg-gradient-brand px-3 py-1.5 text-xs font-semibold text-primary-foreground"
                               >
                                 <Check className="h-3.5 w-3.5" /> Approve
                               </button>
                               <button
                                 type="button"
-                                onClick={() => void reviewWalletCreditRequest(request.id, "rejected")}
+                                onClick={() =>
+                                  void reviewWalletCreditRequest(request.id, "rejected")
+                                }
                                 className="inline-flex items-center gap-1 rounded-lg border border-destructive/50 px-3 py-1.5 text-xs text-destructive hover:bg-destructive/15"
                               >
                                 <X className="h-3.5 w-3.5" /> Reject
@@ -3283,17 +3280,25 @@ function Admin() {
                 <Panel title={`Wallet accounts (${wallets.length})`}>
                   {wallets.length === 0 ? (
                     <p className="text-sm text-muted-foreground">
-                      Wallet accounts appear after a user submits a balance credit request or an administrator makes an adjustment.
+                      Wallet accounts appear after a user submits a balance credit request or an
+                      administrator makes an adjustment.
                     </p>
                   ) : (
                     <ul className="divide-y divide-border text-sm">
                       {wallets.slice(0, 100).map((wallet) => (
-                        <li key={wallet.userId} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+                        <li
+                          key={wallet.userId}
+                          className="flex flex-wrap items-center justify-between gap-2 py-2.5"
+                        >
                           <div className="min-w-0">
                             <p className="font-medium">{wallet.username}</p>
-                            <p className="break-all text-xs text-muted-foreground">{wallet.email}</p>
+                            <p className="break-all text-xs text-muted-foreground">
+                              {wallet.email}
+                            </p>
                           </div>
-                          <p className="font-semibold">₹{wallet.balanceInr.toLocaleString("en-IN")}</p>
+                          <p className="font-semibold">
+                            ₹{wallet.balanceInr.toLocaleString("en-IN")}
+                          </p>
                         </li>
                       ))}
                     </ul>

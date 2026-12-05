@@ -167,13 +167,13 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
   if (method === "POST" && removedGatewayRoutes.has(path)) {
     return jsonResponse(
       {
-        error: "Online payments are not accepted. Submit a wallet credit request for administrator review.",
+        error:
+          "Online payments are not accepted. Submit a wallet credit request for administrator review.",
         code: "PAYMENT_GATEWAY_REMOVED",
       },
       410,
     );
   }
-
 
   // The following operations mutate an in-memory wallet, purchase state, or paid access.
   // Keep them disabled until balances and settlements are persisted and reconciled.
@@ -915,7 +915,11 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
 
     if (method === "POST" && path === "/api/wallet/credit-requests") {
       if (currentUser.isGuest) {
-        throw new AppError(401, "Create an account before requesting wallet credit.", "REGISTRATION_REQUIRED");
+        throw new AppError(
+          401,
+          "Create an account before requesting wallet credit.",
+          "REGISTRATION_REQUIRED",
+        );
       }
       const body = await readJson<{ amountInr?: number; reason?: string }>(request);
       const creditRequest = await requestWalletCredit({
@@ -1181,10 +1185,7 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         body.isBanned !== undefined ||
         body.accountStatus === "banned" ||
         (body.accountStatus === "active" && targetBefore.accountStatus === "banned");
-      if (
-        targetBefore.isGuest &&
-        (body.accountStatus === "banned" || body.isBanned === true)
-      ) {
+      if (targetBefore.isGuest && (body.accountStatus === "banned" || body.isBanned === true)) {
         throw new AppError(
           400,
           "Permanent bans require a registered account. Use a temporary restriction for guests.",
@@ -1243,7 +1244,8 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
             userId: reportedUser.id,
             username: reportedUser.username,
             isBanned: true,
-            reason: body.adminNotes?.trim() || report.reason || "Account banned after a safety report.",
+            reason:
+              body.adminNotes?.trim() || report.reason || "Account banned after a safety report.",
             adminEmail: currentUser.email,
           });
         }
@@ -1389,10 +1391,14 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       return jsonResponse(result);
     }
 
-    const creditReviewMatch = path.match(/^\/api\/admin\/wallet\/credit-requests\/([^/]+)\/review$/);
+    const creditReviewMatch = path.match(
+      /^\/api\/admin\/wallet\/credit-requests\/([^/]+)\/review$/,
+    );
     if (method === "POST" && creditReviewMatch && creditReviewMatch[1]) {
       serverStore.requireAdmin(currentUser);
-      const body = await readJson<{ status?: "approved" | "rejected"; adminNote?: string }>(request);
+      const body = await readJson<{ status?: "approved" | "rejected"; adminNote?: string }>(
+        request,
+      );
       const result = await reviewWalletCreditRequest({
         requestId: decodeURIComponent(creditReviewMatch[1]),
         approve: body.status === "approved",

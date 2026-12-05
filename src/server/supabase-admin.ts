@@ -40,7 +40,6 @@ type DbWalletLedger = {
   created_at: string;
 };
 
-
 export type WalletOverviewData = {
   balanceInr: number;
   totalCreditedInr: number;
@@ -94,10 +93,18 @@ function throwDatabaseError(error: { code?: string; message?: string }, fallback
     throw new AppError(400, error.message || "Please check the submitted values.", "INVALID_INPUT");
   }
   if (error.code === "55000") {
-    throw new AppError(409, error.message || "This request has already been processed.", "ALREADY_REVIEWED");
+    throw new AppError(
+      409,
+      error.message || "This request has already been processed.",
+      "ALREADY_REVIEWED",
+    );
   }
   if (error.code === "23514") {
-    throw new AppError(409, error.message || "The wallet balance is insufficient.", "WALLET_CONSTRAINT");
+    throw new AppError(
+      409,
+      error.message || "The wallet balance is insufficient.",
+      "WALLET_CONSTRAINT",
+    );
   }
   if (error.code === "P0002") {
     throw new AppError(404, error.message || "The requested record was not found.", "NOT_FOUND");
@@ -182,13 +189,17 @@ export async function getWalletOverviewData(email: string): Promise<WalletOvervi
       .limit(50),
   ]);
 
-  if (accountResult.error) throwDatabaseError(accountResult.error, "Wallet balance could not be loaded.");
-  if (requestResult.error) throwDatabaseError(requestResult.error, "Wallet requests could not be loaded.");
-  if (ledgerResult.error) throwDatabaseError(ledgerResult.error, "Wallet history could not be loaded.");
+  if (accountResult.error)
+    throwDatabaseError(accountResult.error, "Wallet balance could not be loaded.");
+  if (requestResult.error)
+    throwDatabaseError(requestResult.error, "Wallet requests could not be loaded.");
+  if (ledgerResult.error)
+    throwDatabaseError(ledgerResult.error, "Wallet history could not be loaded.");
 
-  const account = accountResult.data as
-    | Pick<DbWalletAccount, "balance_inr" | "total_credited_inr" | "total_debited_inr">
-    | null;
+  const account = accountResult.data as Pick<
+    DbWalletAccount,
+    "balance_inr" | "total_credited_inr" | "total_debited_inr"
+  > | null;
   const requests = (requestResult.data ?? []) as DbWalletRequest[];
   const ledger = (ledgerResult.data ?? []) as DbWalletLedger[];
   const creditRequests = requests.map(mapCreditRequest);
@@ -214,7 +225,11 @@ export async function requestWalletCredit(input: {
   const amount = Math.floor(Number(input.amountInr));
 
   if (!Number.isSafeInteger(amount) || amount < 1 || amount > 50000) {
-    throw new AppError(400, "Enter a whole-number amount between ₹1 and ₹50,000.", "INVALID_AMOUNT");
+    throw new AppError(
+      400,
+      "Enter a whole-number amount between ₹1 and ₹50,000.",
+      "INVALID_AMOUNT",
+    );
   }
 
   const { data, error } = await client.rpc("gl_wallet_request_credit", {
@@ -271,9 +286,12 @@ export async function listAdminWalletData(): Promise<AdminWalletData> {
       .limit(200),
   ]);
 
-  if (accountsResult.error) throwDatabaseError(accountsResult.error, "Wallet accounts could not be loaded.");
-  if (requestsResult.error) throwDatabaseError(requestsResult.error, "Wallet credit queue could not be loaded.");
-  if (ledgerResult.error) throwDatabaseError(ledgerResult.error, "Wallet ledger could not be loaded.");
+  if (accountsResult.error)
+    throwDatabaseError(accountsResult.error, "Wallet accounts could not be loaded.");
+  if (requestsResult.error)
+    throwDatabaseError(requestsResult.error, "Wallet credit queue could not be loaded.");
+  if (ledgerResult.error)
+    throwDatabaseError(ledgerResult.error, "Wallet ledger could not be loaded.");
 
   const accounts = (accountsResult.data ?? []) as Array<
     Pick<DbWalletAccount, "user_email" | "app_user_id" | "username" | "balance_inr">
@@ -328,7 +346,11 @@ export async function adjustWalletBalance(input: {
   const client = getSupabaseAdminClient();
   const amount = Math.floor(Number(input.amountInr));
   if (!Number.isSafeInteger(amount) || amount < 1 || amount > 50000) {
-    throw new AppError(400, "Enter a whole-number amount between ₹1 and ₹50,000.", "INVALID_AMOUNT");
+    throw new AppError(
+      400,
+      "Enter a whole-number amount between ₹1 and ₹50,000.",
+      "INVALID_AMOUNT",
+    );
   }
 
   const { data, error } = await client.rpc("gl_wallet_admin_adjust", {
