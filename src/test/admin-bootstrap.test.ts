@@ -109,6 +109,7 @@ describe("private initial Super Admin bootstrap", () => {
         ageGroup: string;
         ageVerified: boolean;
         ageYears: number | null;
+        gender: string;
       };
       token: string;
       bootstrapComplete: boolean;
@@ -130,6 +131,7 @@ describe("private initial Super Admin bootstrap", () => {
       ageGroup: "teen",
       ageVerified: false,
       ageYears: null,
+      gender: "not_applicable",
     });
     expect(result.data.token).toBeTruthy();
     expect(result.headers.get("set-cookie")).toContain("HttpOnly");
