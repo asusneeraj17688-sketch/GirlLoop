@@ -1,0 +1,51 @@
+-- Shared fixed-window API rate limits. Keys are SHA-256 digests; raw IPs and account IDs are never stored.
+create table if not exists public.girlloop_api_rate_limits (
+  bucket_hash text primary key check (bucket_hash ~ '^[0-9a-f]{64}$'),
+  window_started_at timestamptz not null,
+  request_count integer not null check (request_count > 0),
+  updated_at timestamptz not null default clock_timestamp()
+);
+alter table public.girlloop_api_rate_limits enable row level security;
+revoke all on table public.girlloop_api_rate_limits from public, anon, authenticated;
+grant all on public.girlloop_api_rate_limits to service_role;
+
+create or replace function public.gl_api_rate_limit_consume(
+  p_bucket_hash text, p_limit integer, p_window_seconds integer
+)
+returns table (allowed boolean, retry_after_seconds integer)
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_now timestamptz := clock_timestamp();
+  v_started timestamptz;
+  v_count integer;
+  v_retry integer;
+begin
+  if p_bucket_hash is null or p_bucket_hash !~ '^[0-9a-f]{64}$'
+     or p_limit < 1 or p_limit > 10000
+     or p_window_seconds < 1 or p_window_seconds > 86400 then
+    raise exception 'invalid rate limit parameters' using errcode = '22023';
+  end if;
+  insert into public.girlloop_api_rate_limits as current_bucket
+    (bucket_hash, window_started_at, request_count, updated_at)
+  values (p_bucket_hash, v_now, 1, v_now)
+  on conflict (bucket_hash) do update
+    set window_started_at = case
+          when current_bucket.window_started_at <= v_now - make_interval(secs => p_window_seconds)
+            then v_now else current_bucket.window_started_at end,
+        request_count = case
+          when current_bucket.window_started_at <= v_now - make_interval(secs => p_window_seconds)
+            then 1 else current_bucket.request_count + 1 end,
+        updated_at = v_now
+  returning girlloop_api_rate_limits.window_started_at,
+            girlloop_api_rate_limits.request_count
+    into v_started, v_count;
+  v_retry := greatest(1, ceil(extract(epoch from
+    (v_started + make_interval(secs => p_window_seconds) - v_now)))::integer);
+  return query select (v_count <= p_limit), v_retry;
+end;
+$$;
+revoke all on function public.gl_api_rate_limit_consume(text, integer, integer) from public, anon, authenticated;
+grant execute on function public.gl_api_rate_limit_consume(text, integer, integer) to service_role;
+create index if not exists girlloop_api_rate_limits_updated_at_idx
+  on public.girlloop_api_rate_limits (updated_at);
