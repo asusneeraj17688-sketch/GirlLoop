@@ -239,7 +239,6 @@ export async function deletePersistentAppSession(token: string): Promise<void> {
   if (error) throwDatabaseError(error, "The sign-in session could not be revoked.");
 }
 
-
 type DbNotification = {
   id: string;
   recipient_user_id: string;
@@ -270,7 +269,9 @@ export async function listPersistentNotifications(userId: string): Promise<AppNo
   const client = getSupabaseAdminClient();
   const { data, error } = await client
     .from("girlloop_notifications")
-    .select("id,recipient_user_id,notification_type,title,body,target_url,metadata,read_at,created_at")
+    .select(
+      "id,recipient_user_id,notification_type,title,body,target_url,metadata,read_at,created_at",
+    )
     .eq("recipient_user_id", userId)
     .order("created_at", { ascending: false })
     .order("id", { ascending: false })
@@ -283,7 +284,10 @@ export async function markPersistentNotificationsRead(
   userId: string,
   ids?: string[],
 ): Promise<void> {
-  if (ids && (!Array.isArray(ids) || ids.length > 100 || ids.some((id) => typeof id !== "string" || id.length > 64))) {
+  if (
+    ids &&
+    (!Array.isArray(ids) || ids.length > 100 || ids.some((id) => typeof id !== "string" || id.length > 64))
+  ) {
     throw new AppError(400, "Choose up to 100 valid notifications.", "INVALID_NOTIFICATION_IDS");
   }
   const client = getSupabaseAdminClient();
