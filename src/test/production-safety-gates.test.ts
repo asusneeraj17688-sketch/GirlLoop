@@ -120,29 +120,29 @@ describe("production safety gates", () => {
   it(
     "holds public account APIs in production until age assurance and safety reviews exist",
     async () => {
-    vi.stubEnv("NODE_ENV", "production");
-    try {
-      const response = await handleApiRequest(
-        new Request("https://girlloop.example/api/auth/signup", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({
-            email: "new@example.com",
-            password: "ValidPassword123!",
-            age: 24,
+      vi.stubEnv("NODE_ENV", "production");
+      try {
+        const response = await handleApiRequest(
+          new Request("https://girlloop.example/api/auth/signup", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              email: "new@example.com",
+              password: "ValidPassword123!",
+              age: 24,
+            }),
           }),
-        }),
-      );
+        );
 
-      expect(response?.status).toBe(503);
-      await expect(response?.json()).resolves.toMatchObject({
-        code: "PUBLIC_LAUNCH_HOLD",
-        blockers: [
-          "AGE_ASSURANCE_PROVIDER_NOT_INTEGRATED",
-          "TEEN_SAFETY_REVIEW_NOT_SIGNED_OFF",
-          "PRIVACY_AND_JURISDICTION_REVIEW_NOT_SIGNED_OFF",
-        ],
-      });
+        expect(response?.status).toBe(503);
+        await expect(response?.json()).resolves.toMatchObject({
+          code: "PUBLIC_LAUNCH_HOLD",
+          blockers: [
+            "AGE_ASSURANCE_PROVIDER_NOT_INTEGRATED",
+            "TEEN_SAFETY_REVIEW_NOT_SIGNED_OFF",
+            "PRIVACY_AND_JURISDICTION_REVIEW_NOT_SIGNED_OFF",
+          ],
+        });
       } finally {
         vi.unstubAllEnvs();
       }
