@@ -404,6 +404,20 @@ export type WalletTransaction = {
   reviewedAt: string | null;
 };
 
+export type WalletCreditRequest = {
+  id: string;
+  userEmail: string;
+  userId: string;
+  username: string;
+  amountInr: number;
+  reason: string;
+  status: "pending" | "approved" | "rejected";
+  adminNote: string;
+  reviewedByEmail: string | null;
+  reviewedAt: string | null;
+  createdAt: string;
+};
+
 export type PaymentOrder = {
   id: string;
   userId: string;
