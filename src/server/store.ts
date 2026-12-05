@@ -1121,10 +1121,18 @@ class GirlLoopStore {
   }): { user: UserProfile; token: string } {
     const email = input.email.trim().toLowerCase();
     if (!this.isSuperAdminEmail(email)) {
-      throw new AppError(403, "This email is not configured for initial administrator access.", "ADMIN_NOT_ALLOWLISTED");
+      throw new AppError(
+        403,
+        "This email is not configured for initial administrator access.",
+        "ADMIN_NOT_ALLOWLISTED",
+      );
     }
     if (input.password.length < 12 || input.password.length > 128) {
-      throw new AppError(400, "Administrator password must be between 12 and 128 characters.", "INVALID_PASSWORD");
+      throw new AppError(
+        400,
+        "Administrator password must be between 12 and 128 characters.",
+        "INVALID_PASSWORD",
+      );
     }
 
     const result = this.signup({
@@ -1135,7 +1143,11 @@ class GirlLoopStore {
     const user = this.users.get(result.user.id);
     if (!user) {
       this.logout(result.token);
-      throw new AppError(500, "The initial administrator account could not be prepared.", "ADMIN_BOOTSTRAP_FAILED");
+      throw new AppError(
+        500,
+        "The initial administrator account could not be prepared.",
+        "ADMIN_BOOTSTRAP_FAILED",
+      );
     }
 
     // This is an operations-only account, not an age-verified social profile.
