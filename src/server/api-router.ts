@@ -28,6 +28,7 @@ import { AppError, serverStore } from "./store";
 import {
   adjustWalletBalance,
   assertAccountNotBanned,
+  findWalletAccountByAppUserId,
   getWalletOverviewData,
   listAdminWalletData,
   requestWalletCredit,
@@ -1365,13 +1366,20 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         idempotencyKey?: string;
       }>(request);
       const target = serverStore.users.get(body.userId ?? "");
-      if (!target || target.isGuest) {
+      if (target?.isGuest) {
         throw new AppError(404, "Registered user not found.", "USER_NOT_FOUND");
       }
+      const savedWalletTarget = await findWalletAccountByAppUserId(body.userId ?? "");
+      const targetEmail = savedWalletTarget?.email ?? target?.email;
+      const targetUserId = savedWalletTarget?.userId ?? target?.id;
+      const targetUsername = savedWalletTarget?.username ?? target?.username;
+      if (!targetEmail || !targetUserId || !targetUsername) {
+        throw new AppError(404, "Registered wallet account not found.", "USER_NOT_FOUND");
+      }
       const result = await adjustWalletBalance({
-        email: target.email,
-        userId: target.id,
-        username: target.username,
+        email: targetEmail,
+        userId: targetUserId,
+        username: targetUsername,
         kind: body.kind === "debit" ? "debit" : "credit",
         amountInr: Number(body.amountInr ?? 0),
         reason: body.reason ?? "",
