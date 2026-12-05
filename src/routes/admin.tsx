@@ -107,6 +107,7 @@ import type {
   ReferralRecord,
   UserProfile,
   UserRole,
+  WalletCreditRequest,
   WalletTransaction,
   WebsiteSettingsHistoryEntry,
   WebsiteSettingsSection,
@@ -413,6 +414,7 @@ function Admin() {
     openSupportTickets: 0,
   });
   const [walletTransactions, setWalletTransactions] = useState<WalletTransaction[]>([]);
+  const [walletCreditRequests, setWalletCreditRequests] = useState<WalletCreditRequest[]>([]);
   const [paymentOrders, setPaymentOrders] = useState<PaymentOrder[]>([]);
   const [wallets, setWallets] = useState<
     Array<{ userId: string; username: string; email: string; balanceInr: number }>
@@ -564,6 +566,7 @@ function Admin() {
         premiumSupportTickets: PremiumSupportTicket[];
         premiumStats: PremiumStats;
         walletTransactions: WalletTransaction[];
+        walletCreditRequests: WalletCreditRequest[];
         paymentOrders: PaymentOrder[];
         wallets: Array<{ userId: string; username: string; email: string; balanceInr: number }>;
         groups: CommunityGroup[];
@@ -590,6 +593,7 @@ function Admin() {
       setPremiumTickets(data.premiumSupportTickets);
       setPremiumStats(data.premiumStats);
       setWalletTransactions(data.walletTransactions ?? []);
+      setWalletCreditRequests(data.walletCreditRequests ?? []);
       setPaymentOrders(data.paymentOrders ?? []);
       setWallets(data.wallets ?? []);
       setGroups(data.groups ?? []);
@@ -1042,16 +1046,26 @@ function Admin() {
     }
   };
 
-  const reviewWalletTopup = async (txId: string, status: "approved" | "rejected") => {
+  const reviewWalletCreditRequest = async (
+    requestId: string,
+    status: "approved" | "rejected",
+  ) => {
     try {
-      await apiRequest(`/api/admin/wallet/transactions/${encodeURIComponent(txId)}/review`, {
-        method: "POST",
-        body: JSON.stringify({ status }),
-      });
-      toast.success(status === "approved" ? "Wallet top-up approved." : "Wallet top-up rejected.");
+      await apiRequest(
+        `/api/admin/wallet/credit-requests/${encodeURIComponent(requestId)}/review`,
+        {
+          method: "POST",
+          body: JSON.stringify({ status }),
+        },
+      );
+      toast.success(
+        status === "approved"
+          ? "Wallet balance credited."
+          : "Wallet credit request rejected.",
+      );
       await Promise.all([loadOverview(), refreshMe()]);
     } catch (err) {
-      toast.error(err instanceof ApiRequestError ? err.message : "Could not review transaction.");
+      toast.error(err instanceof ApiRequestError ? err.message : "Could not review request.");
     }
   };
 
@@ -1082,6 +1096,7 @@ function Admin() {
           kind: adjustKind,
           amountInr: Number(adjustAmount),
           reason: adjustReason.trim(),
+          idempotencyKey: crypto.randomUUID(),
         }),
       });
       toast.success("Wallet adjusted.");
@@ -1330,9 +1345,7 @@ function Admin() {
   const findUsername = (id: string) => users.find((u) => u.id === id)?.username ?? id.slice(0, 8);
   const openReportsCount = reports.filter((r) => r.status === "open").length;
   const openAgeReqCount = ageRequests.filter((r) => r.status === "open").length;
-  const pendingWalletCount = walletTransactions.filter(
-    (t) => t.purpose === "topup_upi" && t.status === "pending",
-  ).length;
+  const pendingWalletCount = walletCreditRequests.length;
   const openGroupReportsCount = groupReports.filter((r) => r.status === "open").length;
 
   const filteredUsers = users.filter((u) => {
@@ -3603,48 +3616,53 @@ function Admin() {
             {tab === "wallet" && (
               <div className="space-y-5">
                 <div className="grid gap-5 lg:grid-cols-2">
-                  <Panel title={`Pending UPI Top-Ups (${pendingWalletCount})`}>
+                  <Panel title={`Pending Balance Credit Requests (${pendingWalletCount})`}>
                     {pendingWalletCount === 0 ? (
                       <p className="text-sm text-muted-foreground">
-                        No pending UPI wallet top-ups awaiting verification.
+                        No balance credit requests are waiting for review.
                       </p>
                     ) : (
                       <ul className="divide-y divide-border text-sm">
-                        {walletTransactions
-                          .filter((t) => t.purpose === "topup_upi" && t.status === "pending")
-                          .map((tx) => (
-                            <li
-                              key={tx.id}
-                              className="flex flex-wrap items-center justify-between gap-3 py-3"
-                            >
-                              <div>
-                                <p className="font-medium">
-                                  {tx.username ?? tx.userId.slice(0, 8)} ·{" "}
-                                  <span className="font-bold text-primary">₹{tx.amountInr}</span>
-                                </p>
-                                <p className="text-xs text-muted-foreground">
-                                  UTR: <span className="font-mono">{tx.utrNumber}</span> · Ref:{" "}
-                                  <span className="font-mono">{tx.referenceId}</span>
-                                </p>
-                              </div>
-                              <div className="flex gap-2">
-                                <button
-                                  type="button"
-                                  onClick={() => void reviewWalletTopup(tx.id, "approved")}
-                                  className="inline-flex items-center gap-1 rounded-lg bg-gradient-brand px-3 py-1.5 text-xs font-semibold text-primary-foreground"
-                                >
-                                  <Check className="h-3.5 w-3.5" /> Approve
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => void reviewWalletTopup(tx.id, "rejected")}
-                                  className="inline-flex items-center gap-1 rounded-lg border border-destructive/50 px-3 py-1.5 text-xs text-destructive hover:bg-destructive/15"
-                                >
-                                  <X className="h-3.5 w-3.5" /> Reject
-                                </button>
-                              </div>
-                            </li>
-                          ))}
+                        {walletCreditRequests.map((request) => (
+                          <li
+                            key={request.id}
+                            className="flex flex-wrap items-center justify-between gap-3 py-3"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <p className="font-medium">
+                                {request.username} ·{" "}
+                                <span className="font-bold text-primary">
+                                  ₹{request.amountInr.toLocaleString("en-IN")}
+                                </span>
+                              </p>
+                              <p className="break-all text-xs text-muted-foreground">
+                                {request.userEmail}
+                              </p>
+                              <p className="mt-1 text-xs text-muted-foreground">
+                                Reason: {request.reason}
+                              </p>
+                              <p className="mt-1 text-[11px] text-muted-foreground">
+                                Requested {new Date(request.createdAt).toLocaleString()}
+                              </p>
+                            </div>
+                            <div className="flex gap-2">
+                              <button
+                                type="button"
+                                onClick={() => void reviewWalletCreditRequest(request.id, "approved")}
+                                className="inline-flex items-center gap-1 rounded-lg bg-gradient-brand px-3 py-1.5 text-xs font-semibold text-primary-foreground"
+                              >
+                                <Check className="h-3.5 w-3.5" /> Approve
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void reviewWalletCreditRequest(request.id, "rejected")}
+                                className="inline-flex items-center gap-1 rounded-lg border border-destructive/50 px-3 py-1.5 text-xs text-destructive hover:bg-destructive/15"
+                              >
+                                <X className="h-3.5 w-3.5" /> Reject
+                              </button>
+                            </div>
+                          </li>
+                        ))}
                       </ul>
                     )}
                   </Panel>
@@ -5175,7 +5193,7 @@ function Admin() {
                   >
                     Temp Block
                   </button>
-                  {inspectUser.id !== user.id && (
+                  {inspectUser.id !== user.id && !inspectUser.isGuest && (
                     <button
                       type="button"
                       onClick={() => {
