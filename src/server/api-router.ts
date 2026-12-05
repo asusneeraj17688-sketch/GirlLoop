@@ -25,6 +25,7 @@ import type {
 } from "../lib/types";
 import { buildIceConfigForUser, getSafeCallingEnvStatus } from "./ice-config";
 import { AppError, serverStore } from "./store";
+import { consumeApiRateLimit } from "./api-rate-limit";
 import {
   adjustWalletBalance,
   assertAccountNotBanned,
@@ -265,6 +266,41 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
 
   try {
     const { token, viaCookie } = getAuthToken(request);
+    if (isPersistentAuthConfigured()) {
+      const authPolicy =
+        method === "POST" && path === "/api/auth/login"
+          ? { scope: "auth-login-ip", limit: 10, windowSeconds: 15 * 60 }
+          : method === "POST" && path === "/api/auth/signup"
+            ? { scope: "auth-signup-ip", limit: 5, windowSeconds: 60 * 60 }
+            : method === "POST" && path === "/api/age/verify"
+              ? { scope: "age-verify-ip", limit: 10, windowSeconds: 60 * 60 }
+              : null;
+      if (authPolicy) {
+        const forwarded = request.headers.get("x-forwarded-for");
+        const clientIp =
+          request.headers.get("x-real-ip")?.trim() ||
+          forwarded
+            ?.split(",")
+            .map((part) => part.trim())
+            .filter(Boolean)
+            .at(-1) ||
+          "unknown";
+        const limit = await consumeApiRateLimit({
+          ...authPolicy,
+          identifier: clientIp,
+        });
+        if (!limit.allowed) {
+          return jsonResponse(
+            {
+              error: "Too many attempts. Please wait before trying again.",
+              code: "RATE_LIMITED",
+            },
+            429,
+            { "retry-after": String(limit.retryAfterSeconds) },
+          );
+        }
+      }
+    }
     const persistentAuthRoutes = new Set([
       "/api/age/verify",
       "/api/auth/signup",
@@ -568,6 +604,31 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     const currentUser = serverStore.requireUser(token);
     persistenceUserIds.add(currentUser.id);
     await assertAccountNotBanned(currentUser.email);
+
+    if (isPersistentAuthConfigured() && ["POST", "PUT", "PATCH", "DELETE"].includes(method)) {
+      const policy =
+        path.includes("/messages") || path.includes("/direct-messages")
+          ? { scope: "message-write-user", limit: 15, windowSeconds: 60 }
+          : path.startsWith("/api/reports")
+            ? { scope: "report-write-user", limit: 5, windowSeconds: 60 * 60 }
+            : path === "/api/wallet/credit-requests"
+              ? { scope: "wallet-request-user", limit: 3, windowSeconds: 60 * 60 }
+              : { scope: "mutation-write-user", limit: 60, windowSeconds: 60 };
+      const limit = await consumeApiRateLimit({
+        ...policy,
+        identifier: currentUser.id,
+      });
+      if (!limit.allowed) {
+        return jsonResponse(
+          {
+            error: "You are doing that too often. Please wait before trying again.",
+            code: "RATE_LIMITED",
+          },
+          429,
+          { "retry-after": String(limit.retryAfterSeconds) },
+        );
+      }
+    }
 
     if (isPaymentMutation) {
       if (currentUser.isGuest) {

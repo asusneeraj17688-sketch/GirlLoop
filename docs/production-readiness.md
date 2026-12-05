@@ -58,6 +58,23 @@ The branch `stage-7-durable-notifications-schema` now includes:
 
 Persistent accounts request the first page with `GET /api/notifications?limit=50`, then pass `nextCursor` as the `cursor` query parameter to fetch older pages. Page size is restricted to 1–100. The server derives the recipient from the authenticated session; clients cannot choose another recipient ID. The versioned cursor is validated, and ordering uses `(created_at DESC, id DESC)` for deterministic pagination. Requests without `limit` or `cursor` retain the legacy list response for compatibility. This is history/replay, not instant push delivery.
 
+## Stage 7G shared API rate limits
+
+The API now uses a database-backed fixed-window limiter so counters are shared across app instances rather than reset on each Render process. The migration creates a private RLS-enabled counter table and a narrowly scoped service_role RPC. Bucket identifiers are keyed HMAC-SHA-256 digests using the server-only Supabase service-role secret; raw IP addresses and account IDs are not stored. If the limiter database call fails, protected requests fail closed with HTTP 503 rather than silently disabling abuse controls.
+
+Initial limits:
+- Login: 10 attempts per IP per 15 minutes.
+- Signup: 5 attempts per IP per hour.
+- Age-gate submissions: 10 per IP per hour.
+- Authenticated message writes: 15 per account per minute.
+- Abuse reports: 5 per account per hour.
+- Wallet credit requests: 3 per account per hour.
+- Other authenticated write operations: 60 per account per minute.
+
+HTTP 429 responses include Retry-After. The IP identity uses the final address in the proxy-appended X-Forwarded-For chain (or X-Real-IP); this assumption must be checked against the actual hosting proxy before launch. These are initial operational thresholds, not a substitute for CAPTCHA/risk scoring, spam detection, moderator response, or account-level abuse investigation. Monitor table size and tune cleanup under real traffic.
+
+**Deployment gate:** migration 20261205140000_api_rate_limits.sql is proposed in this draft branch only. It has not been applied to staging or production. Do not deploy the app changes until this migration is applied and the RPC is verified in a separate staging Supabase project.
+
 ## Stage 7F client reconnect and polling
 
 The authenticated client now requests the newest 50 persisted notifications, polls every 30 seconds while the page is visible, and immediately resynchronizes on browser focus, visibility restoration, or network reconnection. Results are merged by notification ID so polling does not discard older history already loaded. The Notifications page exposes cursor-based loading for older records. The existing SSE stream remains a low-latency same-process hint; polling is the cross-instance recovery path. Delivery is eventual and requires the client to be active/online; this is not background push.
