@@ -27,6 +27,11 @@ import { buildIceConfigForUser, getSafeCallingEnvStatus } from "./ice-config";
 import { AppError, serverStore } from "./store";
 import { consumeApiRateLimit } from "./api-rate-limit";
 import {
+  getProductionLaunchBlockers,
+  isProductionLaunchHeld,
+  isSafeDuringProductionLaunchHold,
+} from "./launch-gates";
+import {
   adjustWalletBalance,
   assertAccountNotBanned,
   findWalletAccountByAppUserId,
@@ -156,9 +161,53 @@ function jsonResponse(data: unknown, status = 200, extraHeaders?: HeadersInit): 
   return new Response(JSON.stringify(data), { status, headers });
 }
 
+const MAX_API_BODY_BYTES = 128 * 1024;
+
 async function readJson<T = Record<string, unknown>>(request: Request): Promise<T> {
+  const contentLength = request.headers.get("content-length");
+  if (contentLength !== null) {
+    if (!/^\d+$/.test(contentLength)) {
+      throw new AppError(400, "Invalid request body length.", "INVALID_CONTENT_LENGTH");
+    }
+    if (Number(contentLength) > MAX_API_BODY_BYTES) {
+      throw new AppError(413, "Request body is too large.", "REQUEST_BODY_TOO_LARGE");
+    }
+  }
+
+  const reader = request.body?.getReader();
+  if (!reader) {
+    throw new AppError(400, "Invalid JSON request body.", "INVALID_JSON");
+  }
+
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
   try {
-    return (await request.json()) as T;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      totalBytes += value.byteLength;
+      if (totalBytes > MAX_API_BODY_BYTES) {
+        await reader.cancel().catch(() => undefined);
+        throw new AppError(413, "Request body is too large.", "REQUEST_BODY_TOO_LARGE");
+      }
+      chunks.push(value);
+    }
+  } catch (error) {
+    if (error instanceof AppError) throw error;
+    throw new AppError(400, "Invalid JSON request body.", "INVALID_JSON");
+  } finally {
+    reader.releaseLock();
+  }
+
+  const body = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    body.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+
+  try {
+    return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(body)) as T;
   } catch {
     throw new AppError(400, "Invalid JSON request body.", "INVALID_JSON");
   }
@@ -250,6 +299,23 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     );
   }
 
+  // A self-entered age is not age assurance. Keep user-facing APIs closed in
+  // production until a real provider and independent teen-safety/privacy reviews exist.
+  if (
+    isProductionLaunchHeld() &&
+    !isSafeDuringProductionLaunchHold(method, path)
+  ) {
+    return jsonResponse(
+      {
+        error: "GirlLoop is not open for public accounts yet. Please check back later.",
+        code: "PUBLIC_LAUNCH_HOLD",
+        blockers: getProductionLaunchBlockers(),
+      },
+      503,
+      { "retry-after": "3600" },
+    );
+  }
+
   // The following operations mutate an in-memory wallet, purchase state, or paid access.
   // Keep them disabled until balances and settlements are persisted and reconciled.
   const isPaymentMutation =
@@ -317,15 +383,23 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     }
 
     if (method === "GET" && path === "/api/ready") {
+      const blockers: string[] = [];
       if (!isPersistentAuthConfigured()) {
-        return jsonResponse({ ready: false }, 503);
+        blockers.push("PERSISTENT_AUTH_NOT_CONFIGURED");
+      } else {
+        try {
+          await checkPersistentAuthStorage();
+        } catch {
+          blockers.push("DATABASE_SCHEMA_NOT_READY");
+        }
       }
-      try {
-        await checkPersistentAuthStorage();
-        return jsonResponse({ ready: true });
-      } catch {
-        return jsonResponse({ ready: false }, 503);
+      if (process.env["NODE_ENV"] === "production") {
+        blockers.push(...getProductionLaunchBlockers());
       }
+      return jsonResponse(
+        { ready: blockers.length === 0, blockers },
+        blockers.length === 0 ? 200 : 503,
+      );
     }
 
     // ==================== LIVE PRESENCE STREAM & COUNT ====================
