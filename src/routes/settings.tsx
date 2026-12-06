@@ -74,7 +74,12 @@ const NOTIFICATION_TOGGLES: ReadonlyArray<{
 type PrivacyRequestItem = {
   id: string;
   requestType: "access_export" | "deletion";
-  status: "pending_review" | "in_review" | "completed" | "rejected";
+  status:
+    | "pending_review"
+    | "in_review"
+    | "awaiting_external_action"
+    | "completed"
+    | "rejected";
   createdAt: string;
   updatedAt: string;
 };
