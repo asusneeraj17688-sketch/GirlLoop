@@ -1560,13 +1560,36 @@ export async function createPersistentUserReport(
 ): Promise<CallReport> {
   assertValidAppUserId(reporter.id, "reporter");
   assertValidAppUserId(input.reportedUserId, "reported");
+  if (!["friend_call", "random_video", "profile"].includes(input.source)) {
+    throw new AppError(400, "Invalid report source.", "INVALID_SOURCE");
+  }
+  if (typeof input.reason !== "string") {
+    throw new AppError(400, "Please provide a short report reason.", "INVALID_REASON");
+  }
   const reason = input.reason.trim();
   if (!reason || reason.length > 120) {
     throw new AppError(400, "Please provide a short report reason.", "INVALID_REASON");
   }
+  if (input.details !== undefined && typeof input.details !== "string") {
+    throw new AppError(400, "Report details must be text.", "INVALID_DETAILS");
+  }
   const details = (input.details ?? "").trim();
   if (details.length > 1000) {
     throw new AppError(400, "Report details must be 1000 characters or fewer.", "INVALID_DETAILS");
+  }
+  if (
+    input.callId !== undefined &&
+    input.callId !== null &&
+    (typeof input.callId !== "string" || input.callId.length > 120)
+  ) {
+    throw new AppError(400, "Invalid call reference.", "INVALID_CALL_REFERENCE");
+  }
+  if (
+    input.callType !== undefined &&
+    input.callType !== null &&
+    !["audio", "video", "random_video"].includes(input.callType)
+  ) {
+    throw new AppError(400, "Invalid call type.", "INVALID_CALL_TYPE");
   }
 
   const client = getSupabaseAdminClient();
@@ -1608,6 +1631,12 @@ export async function reviewPersistentUserReport(input: {
   }
   if (!UUID_PATTERN.test(input.reportId)) {
     throw new AppError(400, "Invalid report identifier.", "INVALID_ID");
+  }
+  if (!["open", "reviewed", "dismissed", "action_taken"].includes(input.status)) {
+    throw new AppError(400, "Invalid report status.", "INVALID_STATUS");
+  }
+  if (input.adminNotes !== undefined && typeof input.adminNotes !== "string") {
+    throw new AppError(400, "Moderator notes must be text.", "INVALID_ADMIN_NOTES");
   }
   const client = getSupabaseAdminClient();
   const { data, error } = await client.rpc("gl_user_report_review", {
