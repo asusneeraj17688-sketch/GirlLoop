@@ -4,7 +4,10 @@ import { pageHead } from "@/lib/seo";
 
 export const Route = createFileRoute("/video-chat")({
   head: () =>
-    pageHead("Random video", "Random video is a core GirlLoop feature retained for a future safety-reviewed release."),
+    pageHead(
+      "Random video",
+      "Random video is a core GirlLoop feature retained for a future safety-reviewed release.",
+    ),
   component: RandomVideoInfo,
 });
 
@@ -20,8 +23,8 @@ function RandomVideoInfo() {
           This feature has not been removed. Public stranger video matching remains disabled while
           provider-backed age assurance, effective moderation, and independent safety and privacy
           reviews are completed. Any future stranger-video release must be limited to verified
-          adults; teen accounts will not be eligible. Supported private calls may be used only
-          with mutually accepted friends and according to the account's calling settings.
+          adults; teen accounts will not be eligible. Supported private calls may be used only with
+          mutually accepted friends and according to the account's calling settings.
         </p>
         <Link
           to="/friends"
