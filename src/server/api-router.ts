@@ -92,7 +92,10 @@ function normalizedEmail(value: unknown): string {
   return typeof value === "string" ? value.trim().toLowerCase() : "";
 }
 
-function emailMatchesAllowlist(email: string, rawAllowlist: string | undefined): boolean {
+function emailMatchesAllowlist(
+  email: string,
+  rawAllowlist: string | undefined,
+): boolean {
   if (!email) return false;
   return (rawAllowlist ?? "")
     .split(",")
@@ -110,10 +113,15 @@ function isConfiguredAdminEmail(email: string): boolean {
 }
 
 function isConfiguredSuperAdminEmail(email: string): boolean {
-  return emailMatchesAllowlist(normalizedEmail(email), process.env["SUPER_ADMIN_EMAILS"]);
+  return emailMatchesAllowlist(
+    normalizedEmail(email),
+    process.env["SUPER_ADMIN_EMAILS"],
+  );
 }
 
-async function requestTargetsAllowlistedAdmin(request: Request): Promise<boolean> {
+async function requestTargetsAllowlistedAdmin(
+  request: Request,
+): Promise<boolean> {
   try {
     const body = await readJson<{ email?: unknown }>(request.clone());
     return isConfiguredAdminEmail(normalizedEmail(body.email));
@@ -122,7 +130,10 @@ async function requestTargetsAllowlistedAdmin(request: Request): Promise<boolean
   }
 }
 
-function constantTimeStringEquals(candidate: string, expected: string): boolean {
+function constantTimeStringEquals(
+  candidate: string,
+  expected: string,
+): boolean {
   const candidateBytes = Buffer.from(candidate, "utf8");
   const expectedBytes = Buffer.from(expected, "utf8");
   return (
@@ -145,7 +156,10 @@ function parseCookies(cookieHeader: string | null): Record<string, string> {
   return out;
 }
 
-function getAuthToken(request: Request): { token: string | null; viaCookie: boolean } {
+function getAuthToken(request: Request): {
+  token: string | null;
+  viaCookie: boolean;
+} {
   const auth = request.headers.get("authorization");
   if (auth && auth.toLowerCase().startsWith("bearer ")) {
     const token = auth.slice(7).trim();
@@ -166,7 +180,11 @@ function isHttpsRequest(request: Request): boolean {
   }
 }
 
-function buildSessionCookie(request: Request, token: string, maxAgeSeconds: number): string {
+function buildSessionCookie(
+  request: Request,
+  token: string,
+  maxAgeSeconds: number,
+): string {
   const https = isHttpsRequest(request);
   const parts = [
     `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}`,
@@ -201,7 +219,10 @@ export function verifyMutationCsrf(request: Request, viaCookie: boolean) {
     request.headers.get("x-forwarded-host")?.split(",")[0]?.trim() ||
     request.headers.get("host") ||
     requestUrl.host;
-  const forwardedProto = request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim();
+  const forwardedProto = request.headers
+    .get("x-forwarded-proto")
+    ?.split(",")[0]
+    ?.trim();
   const expectedProtocol =
     forwardedProto === "http" || forwardedProto === "https"
       ? forwardedProto
@@ -225,7 +246,11 @@ export function verifyMutationCsrf(request: Request, viaCookie: boolean) {
   throw new AppError(403, "Cross-site mutation blocked.", "CSRF_FORBIDDEN");
 }
 
-function jsonResponse(data: unknown, status = 200, extraHeaders?: HeadersInit): Response {
+function jsonResponse(
+  data: unknown,
+  status = 200,
+  extraHeaders?: HeadersInit,
+): Response {
   const headers = new Headers({
     "content-type": "application/json; charset=utf-8",
     "cache-control": "no-store",
@@ -238,14 +263,24 @@ function jsonResponse(data: unknown, status = 200, extraHeaders?: HeadersInit): 
 
 const MAX_API_BODY_BYTES = 128 * 1024;
 
-async function readJson<T = Record<string, unknown>>(request: Request): Promise<T> {
+async function readJson<T = Record<string, unknown>>(
+  request: Request,
+): Promise<T> {
   const contentLength = request.headers.get("content-length");
   if (contentLength !== null) {
     if (!/^\d+$/.test(contentLength)) {
-      throw new AppError(400, "Invalid request body length.", "INVALID_CONTENT_LENGTH");
+      throw new AppError(
+        400,
+        "Invalid request body length.",
+        "INVALID_CONTENT_LENGTH",
+      );
     }
     if (Number(contentLength) > MAX_API_BODY_BYTES) {
-      throw new AppError(413, "Request body is too large.", "REQUEST_BODY_TOO_LARGE");
+      throw new AppError(
+        413,
+        "Request body is too large.",
+        "REQUEST_BODY_TOO_LARGE",
+      );
     }
   }
 
@@ -263,7 +298,11 @@ async function readJson<T = Record<string, unknown>>(request: Request): Promise<
       totalBytes += value.byteLength;
       if (totalBytes > MAX_API_BODY_BYTES) {
         await reader.cancel().catch(() => undefined);
-        throw new AppError(413, "Request body is too large.", "REQUEST_BODY_TOO_LARGE");
+        throw new AppError(
+          413,
+          "Request body is too large.",
+          "REQUEST_BODY_TOO_LARGE",
+        );
       }
       chunks.push(value);
     }
@@ -282,7 +321,9 @@ async function readJson<T = Record<string, unknown>>(request: Request): Promise<
   }
 
   try {
-    return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(body)) as T;
+    return JSON.parse(
+      new TextDecoder("utf-8", { fatal: true }).decode(body),
+    ) as T;
   } catch {
     throw new AppError(400, "Invalid JSON request body.", "INVALID_JSON");
   }
@@ -296,8 +337,15 @@ async function restorePersistentSession(token: string | null): Promise<void> {
     serverStore.logout(token);
     return;
   }
-  serverStore.hydratePersistentAccount(saved.account.profile_data, saved.account.password_hash);
-  serverStore.restorePersistentSession(token, saved.app_user_id, Date.parse(saved.expires_at));
+  serverStore.hydratePersistentAccount(
+    saved.account.profile_data,
+    saved.account.password_hash,
+  );
+  serverStore.restorePersistentSession(
+    token,
+    saved.app_user_id,
+    Date.parse(saved.expires_at),
+  );
 }
 
 let persistentWebsiteSettingsLoadPromise: Promise<void> | null = null;
@@ -330,7 +378,10 @@ async function ensurePersistentWebsiteSettingsLoaded(): Promise<void> {
   await persistentWebsiteSettingsLoadPromise;
 }
 
-async function persistUserAndSession(userId: string, token: string): Promise<void> {
+async function persistUserAndSession(
+  userId: string,
+  token: string,
+): Promise<void> {
   if (!isPersistentAuthConfigured()) return;
   const snapshot = serverStore.getPersistentAccountSnapshot(userId);
   const expiresAt = serverStore.getSessionExpiry(token);
@@ -342,10 +393,16 @@ async function persistUserAndSession(userId: string, token: string): Promise<voi
     );
   }
   await persistPersistentAppAccount(snapshot);
-  await persistPersistentAppSession(token, userId, new Date(expiresAt).toISOString());
+  await persistPersistentAppSession(
+    token,
+    userId,
+    new Date(expiresAt).toISOString(),
+  );
 }
 
-export async function handleApiRequest(request: Request): Promise<Response | null> {
+export async function handleApiRequest(
+  request: Request,
+): Promise<Response | null> {
   const url = new URL(request.url);
   if (!url.pathname.startsWith("/api/")) return null;
 
@@ -393,7 +450,8 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
 
   if (
     method === "PATCH" &&
-    (path === "/api/admin/premium-settings" || path === "/api/admin/website-settings/payments_bank")
+    (path === "/api/admin/premium-settings" ||
+      path === "/api/admin/website-settings/payments_bank")
   ) {
     return jsonResponse(
       {
@@ -419,7 +477,8 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
   ) {
     return jsonResponse(
       {
-        error: "GirlLoop is not open for public accounts yet. Please check back later.",
+        error:
+          "GirlLoop is not open for public accounts yet. Please check back later.",
         code: "PUBLIC_LAUNCH_HOLD",
         blockers: getProductionLaunchBlockers(),
       },
@@ -438,7 +497,9 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     (path.startsWith("/api/admin/referrals/") && path.endsWith("/reverse")) ||
     (!isPersistentAuthConfigured() &&
       ((method === "POST" && path === "/api/groups") ||
-        (method === "POST" && path.startsWith("/api/groups/") && path.endsWith("/join"))));
+        (method === "POST" &&
+          path.startsWith("/api/groups/") &&
+          path.endsWith("/join"))));
 
   const persistenceUserIds = new Set<string>();
 
@@ -453,7 +514,11 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
             : method === "POST" && path === "/api/age/verify"
               ? { scope: "age-verify-ip", limit: 10, windowSeconds: 60 * 60 }
               : method === "POST" && path === "/api/admin/bootstrap"
-                ? { scope: "admin-bootstrap-ip", limit: 3, windowSeconds: 60 * 60 }
+                ? {
+                    scope: "admin-bootstrap-ip",
+                    limit: 3,
+                    windowSeconds: 60 * 60,
+                  }
                 : null;
       if (authPolicy) {
         const forwarded = request.headers.get("x-forwarded-for");
@@ -492,8 +557,14 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     }
     await restorePersistentSession(token);
     if (
-      !(method === "GET" && (path === "/api/health" || path === "/api/ready")) &&
-      !(method === "POST" && (path === "/api/auth/logout" || path === "/api/auth/logout-all"))
+      !(
+        method === "GET" &&
+        (path === "/api/health" || path === "/api/ready")
+      ) &&
+      !(
+        method === "POST" &&
+        (path === "/api/auth/logout" || path === "/api/auth/logout-all")
+      )
     ) {
       await ensurePersistentWebsiteSettingsLoaded();
     }
@@ -536,11 +607,16 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
 
     if (method === "POST" && path === "/api/admin/bootstrap") {
       if (!isHttpsRequest(request)) {
-        throw new AppError(400, "Initial administrator setup requires HTTPS.", "HTTPS_REQUIRED");
+        throw new AppError(
+          400,
+          "Initial administrator setup requires HTTPS.",
+          "HTTPS_REQUIRED",
+        );
       }
 
       const expectedToken = process.env["ADMIN_BOOTSTRAP_TOKEN"]?.trim() ?? "";
-      const suppliedToken = request.headers.get("x-girlloop-bootstrap-token")?.trim() ?? "";
+      const suppliedToken =
+        request.headers.get("x-girlloop-bootstrap-token")?.trim() ?? "";
       if (expectedToken.length < 32) {
         throw new AppError(
           503,
@@ -632,7 +708,13 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       return jsonResponse(
         { user: result.user, token: result.token, bootstrapComplete: true },
         201,
-        { "set-cookie": buildSessionCookie(request, result.token, 7 * 24 * 3600) },
+        {
+          "set-cookie": buildSessionCookie(
+            request,
+            result.token,
+            7 * 24 * 3600,
+          ),
+        },
       );
     }
 
@@ -642,9 +724,9 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     }
 
     if (method === "POST" && path === "/api/presence/leave") {
-      const body = await readJson<{ clientId?: string; connectionId?: string }>(request).catch(
-        () => ({ clientId: undefined, connectionId: undefined }),
-      );
+      const body = await readJson<{ clientId?: string; connectionId?: string }>(
+        request,
+      ).catch(() => ({ clientId: undefined, connectionId: undefined }));
       let resolvedUserId: string | null = null;
       if (token) {
         try {
@@ -653,8 +735,12 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
           resolvedUserId = null;
         }
       }
-      const cleanClient = (body.clientId ?? "").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 64);
-      const connId = (body.connectionId ?? "").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 80);
+      const cleanClient = (body.clientId ?? "")
+        .replace(/[^a-zA-Z0-9_-]/g, "")
+        .slice(0, 64);
+      const connId = (body.connectionId ?? "")
+        .replace(/[^a-zA-Z0-9_-]/g, "")
+        .slice(0, 80);
       if (connId) {
         // An authenticated caller may only remove their own user presence.
         // Anonymous client IDs are not credentials and must not let a signed-in
@@ -671,7 +757,8 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     if (method === "GET" && path === "/api/presence/stream") {
       const rawClientId = url.searchParams.get("clientId") ?? "";
       const cleanClientId =
-        rawClientId.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 64) || crypto.randomUUID();
+        rawClientId.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 64) ||
+        crypto.randomUUID();
       const connId =
         url.searchParams
           .get("connId")
@@ -687,8 +774,11 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         }
       }
 
-      const presenceKey = resolvedUserId ? `user:${resolvedUserId}` : `anon:${cleanClientId}`;
-      const replaceAnonKey = resolvedUserId && rawClientId ? `anon:${cleanClientId}` : undefined;
+      const presenceKey = resolvedUserId
+        ? `user:${resolvedUserId}`
+        : `anon:${cleanClientId}`;
+      const replaceAnonKey =
+        resolvedUserId && rawClientId ? `anon:${cleanClientId}` : undefined;
 
       const encoder = new TextEncoder();
       let unregister: (() => void) | null = null;
@@ -698,13 +788,20 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         start(controller) {
           const send = (data: unknown) => {
             try {
-              controller.enqueue(encoder.encode(`data: ${JSON.stringify(data)}\n\n`));
+              controller.enqueue(
+                encoder.encode(`data: ${JSON.stringify(data)}\n\n`),
+              );
             } catch {
               // ignore closed stream
             }
           };
 
-          unregister = serverStore.registerPresence(presenceKey, connId, send, replaceAnonKey);
+          unregister = serverStore.registerPresence(
+            presenceKey,
+            connId,
+            send,
+            replaceAnonKey,
+          );
           pingTimer = setInterval(() => {
             serverStore.touchPresence(presenceKey, connId);
             try {
@@ -740,14 +837,19 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         gender?: GenderCategory | string;
         anonClientId?: string;
       }>(request);
-      const parsedAge = body.age !== undefined && body.age !== "" ? Number(body.age) : undefined;
+      const parsedAge =
+        body.age !== undefined && body.age !== ""
+          ? Number(body.age)
+          : undefined;
       const result = serverStore.verifyAge({
         ...(parsedAge !== undefined ? { age: parsedAge } : {}),
         ...(body.dob !== undefined ? { dob: body.dob } : {}),
         ...(body.name !== undefined ? { name: body.name } : {}),
         ...(body.username !== undefined ? { username: body.username } : {}),
         ...(body.gender !== undefined ? { gender: body.gender } : {}),
-        ...(body.anonClientId !== undefined ? { anonClientId: body.anonClientId } : {}),
+        ...(body.anonClientId !== undefined
+          ? { anonClientId: body.anonClientId }
+          : {}),
         existingToken: token,
       });
       await persistUserAndSession(result.user.id, result.token);
@@ -758,7 +860,13 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
           calculatedAge: result.calculatedAge,
         },
         200,
-        { "set-cookie": buildSessionCookie(request, result.token, 7 * 24 * 3600) },
+        {
+          "set-cookie": buildSessionCookie(
+            request,
+            result.token,
+            7 * 24 * 3600,
+          ),
+        },
       );
     }
 
@@ -775,12 +883,21 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         interests?: string[];
         referralCode?: string;
       }>(request);
-      const parsedAge = body.age !== undefined && body.age !== "" ? Number(body.age) : undefined;
+      const parsedAge =
+        body.age !== undefined && body.age !== ""
+          ? Number(body.age)
+          : undefined;
       await assertAccountNotBanned(body.email ?? "");
       if (isPersistentAuthConfigured()) {
-        const existingAccount = await findPersistentAppAccountByEmail(body.email ?? "");
+        const existingAccount = await findPersistentAppAccountByEmail(
+          body.email ?? "",
+        );
         if (existingAccount) {
-          throw new AppError(409, "An account with this email already exists.", "EMAIL_TAKEN");
+          throw new AppError(
+            409,
+            "An account with this email already exists.",
+            "EMAIL_TAKEN",
+          );
         }
       }
       const result = serverStore.signup({
@@ -794,7 +911,9 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         ...(parsedAge !== undefined ? { age: parsedAge } : {}),
         ...(body.dob !== undefined ? { dob: body.dob } : {}),
         ...(body.interests !== undefined ? { interests: body.interests } : {}),
-        ...(body.referralCode !== undefined ? { referralCode: body.referralCode } : {}),
+        ...(body.referralCode !== undefined
+          ? { referralCode: body.referralCode }
+          : {}),
       });
       await persistUserAndSession(result.user.id, result.token);
       let referralApplied = false;
@@ -819,20 +938,37 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         }
       }
       persistenceUserIds.add(result.user.id);
-      return jsonResponse({ user: result.user, token: result.token, referralApplied }, 201, {
-        "set-cookie": buildSessionCookie(request, result.token, 7 * 24 * 3600),
-      });
+      return jsonResponse(
+        { user: result.user, token: result.token, referralApplied },
+        201,
+        {
+          "set-cookie": buildSessionCookie(
+            request,
+            result.token,
+            7 * 24 * 3600,
+          ),
+        },
+      );
     }
 
     if (method === "POST" && path === "/api/auth/login") {
-      const body = await readJson<{ email?: string; password?: string }>(request);
+      const body = await readJson<{ email?: string; password?: string }>(
+        request,
+      );
       await assertAccountNotBanned(body.email ?? "");
       if (isPersistentAuthConfigured()) {
         const account = await findPersistentAppAccountByEmail(body.email ?? "");
         if (!account) {
-          throw new AppError(401, "Invalid email or password.", "INVALID_CREDENTIALS");
+          throw new AppError(
+            401,
+            "Invalid email or password.",
+            "INVALID_CREDENTIALS",
+          );
         }
-        serverStore.hydratePersistentAccount(account.profile_data, account.password_hash);
+        serverStore.hydratePersistentAccount(
+          account.profile_data,
+          account.password_hash,
+        );
       }
       const result = serverStore.login({
         email: body.email ?? "",
@@ -862,7 +998,9 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         await deletePersistentAppSession(token);
       }
       serverStore.logout(token);
-      return jsonResponse({ ok: true }, 200, { "set-cookie": buildSessionCookie(request, "", 0) });
+      return jsonResponse({ ok: true }, 200, {
+        "set-cookie": buildSessionCookie(request, "", 0),
+      });
     }
 
     if (method === "GET" && path === "/api/auth/me") {
@@ -900,7 +1038,9 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     }
 
     if (method === "GET" && path === "/api/premium/settings") {
-      return jsonResponse({ premiumSettings: serverStore.getPremiumSettings() });
+      return jsonResponse({
+        premiumSettings: serverStore.getPremiumSettings(),
+      });
     }
 
     if (method === "GET" && path === "/api/random-video/availability") {
@@ -942,8 +1082,15 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       return jsonResponse(serverStore.getPublicAdConfig(maybeUser));
     }
 
-    const adTrackMatch = path.match(/^\/api\/ads\/([^/]+)\/(impression|click)$/);
-    if (method === "POST" && adTrackMatch && adTrackMatch[1] && adTrackMatch[2]) {
+    const adTrackMatch = path.match(
+      /^\/api\/ads\/([^/]+)\/(impression|click)$/,
+    );
+    if (
+      method === "POST" &&
+      adTrackMatch &&
+      adTrackMatch[1] &&
+      adTrackMatch[2]
+    ) {
       const adId = decodeURIComponent(adTrackMatch[1]);
       const kind = adTrackMatch[2] === "click" ? "click" : "impression";
       serverStore.trackAdEvent(adId, kind);
@@ -984,14 +1131,21 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       );
     }
 
-    if (isPersistentAuthConfigured() && ["POST", "PUT", "PATCH", "DELETE"].includes(method)) {
+    if (
+      isPersistentAuthConfigured() &&
+      ["POST", "PUT", "PATCH", "DELETE"].includes(method)
+    ) {
       const policy =
         path.includes("/messages") || path.includes("/direct-messages")
           ? { scope: "message-write-user", limit: 15, windowSeconds: 60 }
           : path.startsWith("/api/reports") || path.endsWith("/report")
             ? { scope: "report-write-user", limit: 5, windowSeconds: 60 * 60 }
             : path === "/api/wallet/credit-requests"
-              ? { scope: "wallet-request-user", limit: 3, windowSeconds: 60 * 60 }
+              ? {
+                  scope: "wallet-request-user",
+                  limit: 3,
+                  windowSeconds: 60 * 60,
+                }
               : { scope: "mutation-write-user", limit: 60, windowSeconds: 60 };
       const limit = await consumeApiRateLimit({
         ...policy,
@@ -1000,7 +1154,8 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       if (!limit.allowed) {
         return jsonResponse(
           {
-            error: "You are doing that too often. Please wait before trying again.",
+            error:
+              "You are doing that too often. Please wait before trying again.",
             code: "RATE_LIMITED",
           },
           429,
@@ -1076,12 +1231,18 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
 
     if (method === "PATCH" && path === "/api/settings/notifications") {
       const body = await readJson<Partial<NotificationPreferences>>(request);
-      const updated = serverStore.updateNotificationPreferences(currentUser, body);
+      const updated = serverStore.updateNotificationPreferences(
+        currentUser,
+        body,
+      );
       return jsonResponse({ user: updated });
     }
 
     if (method === "POST" && path === "/api/age/support-request") {
-      const body = await readJson<{ requestedAgeGroup?: AgeGroup; reason?: string }>(request);
+      const body = await readJson<{
+        requestedAgeGroup?: AgeGroup;
+        reason?: string;
+      }>(request);
       const reqItem = serverStore.submitAgeSupportRequest(currentUser, {
         requestedAgeGroup: body.requestedAgeGroup === "teen" ? "teen" : "adult",
         reason: body.reason ?? "",
@@ -1103,19 +1264,26 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       const result = serverStore.submitPremiumPaymentRequest(currentUser, {
         utrNumber: body.utrNumber ?? "",
         ...(body.kind !== undefined ? { kind: body.kind } : {}),
-        ...(body.paymentApp !== undefined ? { paymentApp: body.paymentApp } : {}),
+        ...(body.paymentApp !== undefined
+          ? { paymentApp: body.paymentApp }
+          : {}),
       });
       return jsonResponse(result, 201);
     }
 
     if (method === "PATCH" && path === "/api/premium/auto-renew") {
       const body = await readJson<{ autoRenew?: boolean }>(request);
-      const user = serverStore.updatePremiumAutoRenew(currentUser, Boolean(body.autoRenew));
+      const user = serverStore.updatePremiumAutoRenew(
+        currentUser,
+        Boolean(body.autoRenew),
+      );
       return jsonResponse({ user });
     }
 
     if (method === "POST" && path === "/api/premium/support") {
-      const body = await readJson<{ subject?: string; message?: string }>(request);
+      const body = await readJson<{ subject?: string; message?: string }>(
+        request,
+      );
       const ticket = serverStore.submitPremiumSupportTicket(currentUser, {
         subject: body.subject ?? "",
         message: body.message ?? "",
@@ -1175,12 +1343,20 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
             : friendship.requester_user_id,
         );
       }
-      for (const block of blocks.outgoing) profileIds.add(block.blocked_user_id);
+      for (const block of blocks.outgoing)
+        profileIds.add(block.blocked_user_id);
 
-      const bannedIds = await listPersistentlyBannedAppAccountIds(Array.from(profileIds));
-      const accounts = await getPersistentAppAccountsByIds(Array.from(profileIds));
+      const bannedIds = await listPersistentlyBannedAppAccountIds(
+        Array.from(profileIds),
+      );
+      const accounts = await getPersistentAppAccountsByIds(
+        Array.from(profileIds),
+      );
       for (const account of accounts) {
-        serverStore.hydratePersistentAccount(account.profile_data, account.password_hash);
+        serverStore.hydratePersistentAccount(
+          account.profile_data,
+          account.password_hash,
+        );
       }
 
       const friends = [];
@@ -1198,7 +1374,10 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         } else if (friendship.status === "pending") {
           requests.push({
             id: friendship.id,
-            direction: friendship.requester_user_id === currentUser.id ? "outgoing" : "incoming",
+            direction:
+              friendship.requester_user_id === currentUser.id
+                ? "outgoing"
+                : "incoming",
             status: friendship.status,
             user: summary,
             createdAt: friendship.created_at,
@@ -1209,9 +1388,12 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       const blocked = blocks.outgoing
         .filter(
           (block) =>
-            !bannedIds.has(block.blocked_user_id) && serverStore.users.has(block.blocked_user_id),
+            !bannedIds.has(block.blocked_user_id) &&
+            serverStore.users.has(block.blocked_user_id),
         )
-        .map((block) => serverStore.getPublicUserSummary(currentUser, block.blocked_user_id));
+        .map((block) =>
+          serverStore.getPublicUserSummary(currentUser, block.blocked_user_id),
+        );
 
       return jsonResponse({ friends, requests, blocked });
     }
@@ -1219,15 +1401,28 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     if (method === "POST" && path === "/api/friends/request") {
       const body = await readJson<{ target?: string }>(request);
       if (!isPersistentAuthConfigured()) {
-        const item = serverStore.sendFriendRequest(currentUser, body.target ?? "");
+        const item = serverStore.sendFriendRequest(
+          currentUser,
+          body.target ?? "",
+        );
         return jsonResponse({ request: item }, 201);
       }
 
       const account = await resolvePersistentAppAccount(body.target ?? "");
-      if (!account) throw new AppError(404, "User not found.", "USER_NOT_FOUND");
-      serverStore.hydratePersistentAccount(account.profile_data, account.password_hash);
-      const friendship = await requestPersistentFriendship(currentUser.id, account.app_user_id);
-      serverStore.notifyPersistentFriendshipChanged(currentUser.id, account.app_user_id);
+      if (!account)
+        throw new AppError(404, "User not found.", "USER_NOT_FOUND");
+      serverStore.hydratePersistentAccount(
+        account.profile_data,
+        account.password_hash,
+      );
+      const friendship = await requestPersistentFriendship(
+        currentUser.id,
+        account.app_user_id,
+      );
+      serverStore.notifyPersistentFriendshipChanged(
+        currentUser.id,
+        account.app_user_id,
+      );
       const item = {
         id: friendship.id,
         direction:
@@ -1235,19 +1430,27 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
             ? ("outgoing" as const)
             : ("incoming" as const),
         status: friendship.status,
-        user: serverStore.getPublicUserSummary(currentUser, account.app_user_id),
+        user: serverStore.getPublicUserSummary(
+          currentUser,
+          account.app_user_id,
+        ),
         createdAt: friendship.created_at,
       };
       return jsonResponse({ request: item }, 201);
     }
 
     if (method === "POST" && path === "/api/friends/respond") {
-      const body = await readJson<{ friendshipId?: string; action?: "accept" | "decline" }>(
-        request,
-      );
+      const body = await readJson<{
+        friendshipId?: string;
+        action?: "accept" | "decline";
+      }>(request);
       const action = body.action === "accept" ? "accept" : "decline";
       if (!isPersistentAuthConfigured()) {
-        serverStore.respondFriendRequest(currentUser, body.friendshipId ?? "", action);
+        serverStore.respondFriendRequest(
+          currentUser,
+          body.friendshipId ?? "",
+          action,
+        );
         return jsonResponse({ ok: true });
       }
 
@@ -1272,8 +1475,12 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       }
 
       const account = await resolvePersistentAppAccount(body.userId ?? "");
-      if (!account) throw new AppError(404, "User not found.", "USER_NOT_FOUND");
-      serverStore.hydratePersistentAccount(account.profile_data, account.password_hash);
+      if (!account)
+        throw new AppError(404, "User not found.", "USER_NOT_FOUND");
+      serverStore.hydratePersistentAccount(
+        account.profile_data,
+        account.password_hash,
+      );
       await createPersistentUserBlock(currentUser.id, account.app_user_id);
       serverStore.blockUser(currentUser, account.app_user_id);
       return jsonResponse({ ok: true });
@@ -1287,7 +1494,8 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       }
 
       const account = await resolvePersistentAppAccount(body.userId ?? "");
-      if (!account) throw new AppError(404, "User not found.", "USER_NOT_FOUND");
+      if (!account)
+        throw new AppError(404, "User not found.", "USER_NOT_FOUND");
       await removePersistentUserBlock(currentUser.id, account.app_user_id);
       serverStore.unblockUser(currentUser, account.app_user_id);
       return jsonResponse({ ok: true });
@@ -1306,34 +1514,51 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       if (method === "POST") {
         const body = await readJson<{ body?: string }>(request);
         if (!isPersistentAuthConfigured()) {
-          const msg = serverStore.sendDirectMessage(currentUser, friendId, body.body ?? "");
+          const msg = serverStore.sendDirectMessage(
+            currentUser,
+            friendId,
+            body.body ?? "",
+          );
           return jsonResponse({ message: msg }, 201);
         }
 
         const account = await resolvePersistentAppAccount(friendId);
-        if (!account) throw new AppError(404, "Friend not found.", "USER_NOT_FOUND");
+        if (!account)
+          throw new AppError(404, "Friend not found.", "USER_NOT_FOUND");
         let target = serverStore.users.get(account.app_user_id);
         if (!target) {
-          serverStore.hydratePersistentAccount(account.profile_data, account.password_hash);
+          serverStore.hydratePersistentAccount(
+            account.profile_data,
+            account.password_hash,
+          );
           target = serverStore.users.get(account.app_user_id);
         }
-        if (!target) throw new AppError(404, "Friend not found.", "USER_NOT_FOUND");
+        if (!target)
+          throw new AppError(404, "Friend not found.", "USER_NOT_FOUND");
 
         const message = await sendPersistentDirectMessage({
           senderUserId: currentUser.id,
           recipientUserId: target.id,
           body: body.body ?? "",
         });
-        serverStore.publishPersistentDirectMessage(currentUser, target, message, false);
+        serverStore.publishPersistentDirectMessage(
+          currentUser,
+          target,
+          message,
+          false,
+        );
         if (target.notificationPreferences?.directMessages !== false) {
           try {
-            const previewAllowed = Boolean(target.notificationPreferences?.showMessagePreview);
+            const previewAllowed = Boolean(
+              target.notificationPreferences?.showMessagePreview,
+            );
             const notification = await createPersistentNotification({
               recipientUserId: target.id,
               type: "direct_message",
               title: `New message from ${currentUser.username}`,
               body: previewAllowed
-                ? message.body.slice(0, 110) + (message.body.length > 110 ? "…" : "")
+                ? message.body.slice(0, 110) +
+                  (message.body.length > 110 ? "…" : "")
                 : "Open Messages to read your new direct message.",
               targetUrl: `/messages?friend=${encodeURIComponent(currentUser.id)}`,
               metadata: { senderId: currentUser.id, messageId: message.id },
@@ -1341,7 +1566,10 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
             });
             serverStore.publishPersistentNotification(notification);
           } catch (notificationError) {
-            console.error("[GirlLoop notification persistence]", notificationError);
+            console.error(
+              "[GirlLoop notification persistence]",
+              notificationError,
+            );
           }
         }
         return jsonResponse({ message }, 201);
@@ -1352,16 +1580,27 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     if (method === "GET" && path === "/api/notifications") {
       const cursor = url.searchParams.get("cursor");
       const rawLimit = url.searchParams.get("limit");
-      if (isPersistentAuthConfigured() && (cursor !== null || rawLimit !== null)) {
+      if (
+        isPersistentAuthConfigured() &&
+        (cursor !== null || rawLimit !== null)
+      ) {
         const parsedLimit = rawLimit === null ? 50 : Number(rawLimit);
-        if (!Number.isInteger(parsedLimit) || parsedLimit < 1 || parsedLimit > 100) {
+        if (
+          !Number.isInteger(parsedLimit) ||
+          parsedLimit < 1 ||
+          parsedLimit > 100
+        ) {
           throw new AppError(
             400,
             "Notification page size must be between 1 and 100.",
             "INVALID_NOTIFICATION_LIMIT",
           );
         }
-        const page = await listPersistentNotificationsPage(currentUser.id, cursor, parsedLimit);
+        const page = await listPersistentNotificationsPage(
+          currentUser.id,
+          cursor,
+          parsedLimit,
+        );
         return jsonResponse(page);
       }
       const notifications = isPersistentAuthConfigured()
@@ -1390,7 +1629,9 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         start(controller) {
           const send = (data: unknown) => {
             try {
-              controller.enqueue(encoder.encode(`data: ${JSON.stringify(data)}\n\n`));
+              controller.enqueue(
+                encoder.encode(`data: ${JSON.stringify(data)}\n\n`),
+              );
             } catch {
               // ignore
             }
@@ -1433,11 +1674,15 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
 
     if (method === "GET" && path === "/api/calls/history") {
       const friendId = url.searchParams.get("friendId") ?? undefined;
-      return jsonResponse({ calls: serverStore.getCallHistory(currentUser, friendId) });
+      return jsonResponse({
+        calls: serverStore.getCallHistory(currentUser, friendId),
+      });
     }
 
     if (method === "POST" && path === "/api/calls/start") {
-      const body = await readJson<{ calleeId?: string; callType?: CallType }>(request);
+      const body = await readJson<{ calleeId?: string; callType?: CallType }>(
+        request,
+      );
       const call = serverStore.startCall(
         currentUser,
         body.calleeId ?? "",
@@ -1449,33 +1694,52 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     const callActionMatch = path.match(
       /^\/api\/calls\/([^/]+)\/(ringing|accept|decline|end|signal|heartbeat|reconnecting|connected)$/,
     );
-    if (method === "POST" && callActionMatch && callActionMatch[1] && callActionMatch[2]) {
+    if (
+      method === "POST" &&
+      callActionMatch &&
+      callActionMatch[1] &&
+      callActionMatch[2]
+    ) {
       const callId = decodeURIComponent(callActionMatch[1]);
       const action = callActionMatch[2];
 
       if (action === "ringing") {
-        return jsonResponse({ call: serverStore.markRinging(currentUser, callId) });
+        return jsonResponse({
+          call: serverStore.markRinging(currentUser, callId),
+        });
       }
       if (action === "accept") {
-        return jsonResponse({ call: serverStore.acceptCall(currentUser, callId) });
+        return jsonResponse({
+          call: serverStore.acceptCall(currentUser, callId),
+        });
       }
       if (action === "decline") {
-        return jsonResponse({ call: serverStore.declineCall(currentUser, callId) });
+        return jsonResponse({
+          call: serverStore.declineCall(currentUser, callId),
+        });
       }
       if (action === "end") {
         const body = await readJson<{ reason?: string }>(request).catch(() => ({
           reason: "hangup",
         }));
-        return jsonResponse({ call: serverStore.endCall(currentUser, callId, body.reason) });
+        return jsonResponse({
+          call: serverStore.endCall(currentUser, callId, body.reason),
+        });
       }
       if (action === "heartbeat") {
-        return jsonResponse({ call: serverStore.heartbeatCall(currentUser, callId) });
+        return jsonResponse({
+          call: serverStore.heartbeatCall(currentUser, callId),
+        });
       }
       if (action === "reconnecting") {
-        return jsonResponse({ call: serverStore.markReconnecting(currentUser, callId) });
+        return jsonResponse({
+          call: serverStore.markReconnecting(currentUser, callId),
+        });
       }
       if (action === "connected") {
-        return jsonResponse({ call: serverStore.markConnected(currentUser, callId) });
+        return jsonResponse({
+          call: serverStore.markConnected(currentUser, callId),
+        });
       }
       if (action === "signal") {
         const body = await readJson<{
@@ -1483,9 +1747,18 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
           payload?: Record<string, unknown>;
         }>(request);
         if (!body.signalType) {
-          throw new AppError(400, "signalType is required.", "MISSING_SIGNAL_TYPE");
+          throw new AppError(
+            400,
+            "signalType is required.",
+            "MISSING_SIGNAL_TYPE",
+          );
         }
-        serverStore.relaySignal(currentUser, callId, body.signalType, body.payload ?? {});
+        serverStore.relaySignal(
+          currentUser,
+          callId,
+          body.signalType,
+          body.payload ?? {},
+        );
         return jsonResponse({ ok: true });
       }
     }
@@ -1495,10 +1768,15 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       const body = await readJson<{
         preferredGender?: PreferredMatchGender | string;
         preferredAgeRange?: PreferredAdultAgeRange | string;
-      }>(request).catch(() => ({ preferredGender: undefined, preferredAgeRange: undefined }));
+      }>(request).catch(() => ({
+        preferredGender: undefined,
+        preferredAgeRange: undefined,
+      }));
       return jsonResponse(
         serverStore.joinRandomVideoQueue(currentUser, undefined, {
-          ...(body.preferredGender !== undefined ? { preferredGender: body.preferredGender } : {}),
+          ...(body.preferredGender !== undefined
+            ? { preferredGender: body.preferredGender }
+            : {}),
           ...(body.preferredAgeRange !== undefined
             ? { preferredAgeRange: body.preferredAgeRange }
             : {}),
@@ -1527,7 +1805,9 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       }));
       return jsonResponse(
         serverStore.nextRandomVideo(currentUser, body.sessionId, {
-          ...(body.preferredGender !== undefined ? { preferredGender: body.preferredGender } : {}),
+          ...(body.preferredGender !== undefined
+            ? { preferredGender: body.preferredGender }
+            : {}),
           ...(body.preferredAgeRange !== undefined
             ? { preferredAgeRange: body.preferredAgeRange }
             : {}),
@@ -1538,7 +1818,12 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     const rvActionMatch = path.match(
       /^\/api\/random-video\/([^/]+)\/(end|signal|heartbeat|reconnecting|connected)$/,
     );
-    if (method === "POST" && rvActionMatch && rvActionMatch[1] && rvActionMatch[2]) {
+    if (
+      method === "POST" &&
+      rvActionMatch &&
+      rvActionMatch[1] &&
+      rvActionMatch[2]
+    ) {
       const sessionId = decodeURIComponent(rvActionMatch[1]);
       const action = rvActionMatch[2];
 
@@ -1547,17 +1832,27 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
           reason: "hangup",
         }));
         return jsonResponse({
-          session: serverStore.endRandomVideoSession(currentUser, sessionId, body.reason),
+          session: serverStore.endRandomVideoSession(
+            currentUser,
+            sessionId,
+            body.reason,
+          ),
         });
       }
       if (action === "heartbeat") {
         return jsonResponse({
-          session: serverStore.heartbeatRandomVideoSession(currentUser, sessionId),
+          session: serverStore.heartbeatRandomVideoSession(
+            currentUser,
+            sessionId,
+          ),
         });
       }
       if (action === "reconnecting") {
         return jsonResponse({
-          session: serverStore.markRandomVideoReconnecting(currentUser, sessionId),
+          session: serverStore.markRandomVideoReconnecting(
+            currentUser,
+            sessionId,
+          ),
         });
       }
       if (action === "connected") {
@@ -1571,7 +1866,11 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
           payload?: Record<string, unknown>;
         }>(request);
         if (!body.signalType) {
-          throw new AppError(400, "signalType is required.", "MISSING_SIGNAL_TYPE");
+          throw new AppError(
+            400,
+            "signalType is required.",
+            "MISSING_SIGNAL_TYPE",
+          );
         }
         serverStore.relayRandomVideoSignal(
           currentUser,
@@ -1585,17 +1884,24 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
 
     // ==================== RANDOM TEXT CHAT (AGE-ISOLATED + PREMIUM 18+ PREFS) ====================
     if (method === "GET" && path === "/api/random-chat/active") {
-      return jsonResponse({ session: serverStore.getActiveRandomChat(currentUser) });
+      return jsonResponse({
+        session: serverStore.getActiveRandomChat(currentUser),
+      });
     }
 
     if (method === "POST" && path === "/api/random-chat/join") {
       const body = await readJson<{
         preferredGender?: PreferredMatchGender | string;
         preferredAgeRange?: PreferredAdultAgeRange | string;
-      }>(request).catch(() => ({ preferredGender: undefined, preferredAgeRange: undefined }));
+      }>(request).catch(() => ({
+        preferredGender: undefined,
+        preferredAgeRange: undefined,
+      }));
       return jsonResponse(
         serverStore.joinRandomChatQueue(currentUser, undefined, {
-          ...(body.preferredGender !== undefined ? { preferredGender: body.preferredGender } : {}),
+          ...(body.preferredGender !== undefined
+            ? { preferredGender: body.preferredGender }
+            : {}),
           ...(body.preferredAgeRange !== undefined
             ? { preferredAgeRange: body.preferredAgeRange }
             : {}),
@@ -1626,24 +1932,41 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       }));
       return jsonResponse(
         serverStore.nextRandomChat(currentUser, body.sessionId, {
-          ...(body.preferredGender !== undefined ? { preferredGender: body.preferredGender } : {}),
+          ...(body.preferredGender !== undefined
+            ? { preferredGender: body.preferredGender }
+            : {}),
           ...(body.preferredAgeRange !== undefined
             ? { preferredAgeRange: body.preferredAgeRange }
             : {}),
-          ...(body.countSkip !== undefined ? { countSkip: body.countSkip } : {}),
+          ...(body.countSkip !== undefined
+            ? { countSkip: body.countSkip }
+            : {}),
         }),
       );
     }
 
-    const rcActionMatch = path.match(/^\/api\/random-chat\/([^/]+)\/(message|end)$/);
-    if (method === "POST" && rcActionMatch && rcActionMatch[1] && rcActionMatch[2]) {
+    const rcActionMatch = path.match(
+      /^\/api\/random-chat\/([^/]+)\/(message|end)$/,
+    );
+    if (
+      method === "POST" &&
+      rcActionMatch &&
+      rcActionMatch[1] &&
+      rcActionMatch[2]
+    ) {
       const sessionId = decodeURIComponent(rcActionMatch[1]);
       if (rcActionMatch[2] === "message") {
         const body = await readJson<{ body?: string }>(request);
-        const message = serverStore.sendRandomChatMessage(currentUser, sessionId, body.body ?? "");
+        const message = serverStore.sendRandomChatMessage(
+          currentUser,
+          sessionId,
+          body.body ?? "",
+        );
         return jsonResponse({ message }, 201);
       }
-      const body = await readJson<{ reason?: string }>(request).catch(() => ({ reason: "ended" }));
+      const body = await readJson<{ reason?: string }>(request).catch(() => ({
+        reason: "ended",
+      }));
       serverStore.endRandomChatSession(currentUser, sessionId, body.reason);
       return jsonResponse({ ok: true });
     }
@@ -1651,7 +1974,11 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     // ==================== WALLET: ADMIN-APPROVED BALANCE CREDITS ====================
     if (method === "GET" && path === "/api/wallet") {
       if (currentUser.isGuest) {
-        throw new AppError(401, "Create an account to use the wallet.", "REGISTRATION_REQUIRED");
+        throw new AppError(
+          401,
+          "Create an account to use the wallet.",
+          "REGISTRATION_REQUIRED",
+        );
       }
       return jsonResponse(await getWalletOverviewData(currentUser.email));
     }
@@ -1664,7 +1991,9 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
           "REGISTRATION_REQUIRED",
         );
       }
-      const body = await readJson<{ amountInr?: number; reason?: string }>(request);
+      const body = await readJson<{ amountInr?: number; reason?: string }>(
+        request,
+      );
       const creditRequest = await requestWalletCredit({
         email: currentUser.email,
         userId: currentUser.id,
@@ -1685,7 +2014,9 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
 
     if (method === "POST" && path === "/api/wallet/topup/test-confirm") {
       const body = await readJson<{ orderId?: string }>(request);
-      return jsonResponse(serverStore.confirmTestGatewayOrder(currentUser, body.orderId ?? ""));
+      return jsonResponse(
+        serverStore.confirmTestGatewayOrder(currentUser, body.orderId ?? ""),
+      );
     }
 
     if (method === "POST" && path === "/api/wallet/topup/upi") {
@@ -1697,16 +2028,22 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       const res = serverStore.submitWalletUpiTopup(currentUser, {
         amountInr: Number(body.amountInr ?? 0),
         utrNumber: body.utrNumber ?? "",
-        ...(body.paymentApp !== undefined ? { paymentApp: body.paymentApp } : {}),
+        ...(body.paymentApp !== undefined
+          ? { paymentApp: body.paymentApp }
+          : {}),
       });
       return jsonResponse(res, 201);
     }
 
     if (method === "POST" && path === "/api/premium/pay-wallet") {
-      const body = await readJson<{ idempotencyKey?: string }>(request).catch(() => ({
-        idempotencyKey: undefined,
-      }));
-      return jsonResponse(serverStore.payPremiumFromWallet(currentUser, body.idempotencyKey));
+      const body = await readJson<{ idempotencyKey?: string }>(request).catch(
+        () => ({
+          idempotencyKey: undefined,
+        }),
+      );
+      return jsonResponse(
+        serverStore.payPremiumFromWallet(currentUser, body.idempotencyKey),
+      );
     }
 
     // ==================== PREMIUM & USER-CREATED GROUPS ====================
@@ -1714,10 +2051,14 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       if (isPersistentAuthConfigured()) {
         const groups = await listPersistentGroups(currentUser);
         return jsonResponse({
-          groups: groups.filter((group) => group.myMembershipStatus === "active"),
+          groups: groups.filter(
+            (group) => group.myMembershipStatus === "active",
+          ),
         });
       }
-      return jsonResponse({ groups: serverStore.getUserJoinedGroups(currentUser) });
+      return jsonResponse({
+        groups: serverStore.getUserJoinedGroups(currentUser),
+      });
     }
 
     if (method === "POST" && path === "/api/groups") {
@@ -1754,11 +2095,19 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         name: body.name ?? "",
         description: body.description ?? "",
         category: body.category ?? "Community",
-        ...(body.visibility !== undefined ? { visibility: body.visibility } : {}),
-        ...(body.coverImageUrl !== undefined ? { coverImageUrl: body.coverImageUrl } : {}),
+        ...(body.visibility !== undefined
+          ? { visibility: body.visibility }
+          : {}),
+        ...(body.coverImageUrl !== undefined
+          ? { coverImageUrl: body.coverImageUrl }
+          : {}),
         ...(body.rules !== undefined ? { rules: body.rules } : {}),
-        ...(body.entryFeeInr !== undefined ? { entryFeeInr: body.entryFeeInr } : {}),
-        ...(body.idempotencyKey !== undefined ? { idempotencyKey: body.idempotencyKey } : {}),
+        ...(body.entryFeeInr !== undefined
+          ? { entryFeeInr: body.entryFeeInr }
+          : {}),
+        ...(body.idempotencyKey !== undefined
+          ? { idempotencyKey: body.idempotencyKey }
+          : {}),
       });
       return jsonResponse(res, 201);
     }
@@ -1776,13 +2125,20 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     const groupActionMatch = path.match(
       /^\/api\/groups\/([^/]+)\/(join|leave|messages|report|moderate)$/,
     );
-    if (method === "POST" && groupActionMatch && groupActionMatch[1] && groupActionMatch[2]) {
+    if (
+      method === "POST" &&
+      groupActionMatch &&
+      groupActionMatch[1] &&
+      groupActionMatch[2]
+    ) {
       const groupId = decodeURIComponent(groupActionMatch[1]);
       const action = groupActionMatch[2];
       if (action === "join") {
-        const body = await readJson<{ idempotencyKey?: string }>(request).catch(() => ({
-          idempotencyKey: undefined,
-        }));
+        const body = await readJson<{ idempotencyKey?: string }>(request).catch(
+          () => ({
+            idempotencyKey: undefined,
+          }),
+        );
         return jsonResponse(
           isPersistentAuthConfigured()
             ? await joinPersistentGroup(currentUser, groupId)
@@ -1800,7 +2156,11 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       if (action === "messages") {
         const body = await readJson<{ body?: string }>(request);
         if (isPersistentAuthConfigured()) {
-          const message = await sendPersistentGroupMessage(currentUser, groupId, body.body ?? "");
+          const message = await sendPersistentGroupMessage(
+            currentUser,
+            groupId,
+            body.body ?? "",
+          );
           const detail = await getPersistentGroupDetail(currentUser, groupId);
           serverStore.publishPersistentGroupMessage(
             message,
@@ -1808,7 +2168,11 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
           );
           return jsonResponse({ message }, 201);
         }
-        const message = serverStore.sendGroupMessage(currentUser, groupId, body.body ?? "");
+        const message = serverStore.sendGroupMessage(
+          currentUser,
+          groupId,
+          body.body ?? "",
+        );
         return jsonResponse({ message }, 201);
       }
       if (action === "report") {
@@ -1819,12 +2183,16 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         }>(request);
         const report = isPersistentAuthConfigured()
           ? await reportPersistentGroup(currentUser, groupId, {
-              ...(body.messageId !== undefined ? { messageId: body.messageId } : {}),
+              ...(body.messageId !== undefined
+                ? { messageId: body.messageId }
+                : {}),
               reason: body.reason ?? "",
               ...(body.details !== undefined ? { details: body.details } : {}),
             })
           : serverStore.reportGroup(currentUser, groupId, {
-              ...(body.messageId !== undefined ? { messageId: body.messageId } : {}),
+              ...(body.messageId !== undefined
+                ? { messageId: body.messageId }
+                : {}),
               reason: body.reason ?? "",
               ...(body.details !== undefined ? { details: body.details } : {}),
             });
@@ -1832,26 +2200,42 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       }
       if (action === "moderate") {
         const body = await readJson<{
-          action?: "approve_member" | "decline_member" | "remove_member" | "delete_message";
+          action?:
+            | "approve_member"
+            | "decline_member"
+            | "remove_member"
+            | "delete_message";
           targetUserId?: string;
           messageId?: string;
         }>(request);
         if (!body.action) {
-          throw new AppError(400, "Moderation action is required.", "MISSING_ACTION");
+          throw new AppError(
+            400,
+            "Moderation action is required.",
+            "MISSING_ACTION",
+          );
         }
         if (isPersistentAuthConfigured()) {
           await moderatePersistentGroup({
             actor: currentUser,
             groupId,
             action: body.action,
-            ...(body.targetUserId !== undefined ? { targetUserId: body.targetUserId } : {}),
-            ...(body.messageId !== undefined ? { messageId: body.messageId } : {}),
+            ...(body.targetUserId !== undefined
+              ? { targetUserId: body.targetUserId }
+              : {}),
+            ...(body.messageId !== undefined
+              ? { messageId: body.messageId }
+              : {}),
           });
         } else {
           serverStore.ownerModerateGroup(currentUser, groupId, {
             action: body.action,
-            ...(body.targetUserId !== undefined ? { targetUserId: body.targetUserId } : {}),
-            ...(body.messageId !== undefined ? { messageId: body.messageId } : {}),
+            ...(body.targetUserId !== undefined
+              ? { targetUserId: body.targetUserId }
+              : {}),
+            ...(body.messageId !== undefined
+              ? { messageId: body.messageId }
+              : {}),
           });
         }
         return jsonResponse({ ok: true });
@@ -1861,16 +2245,26 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     // ==================== REFERRALS ====================
     if (method === "GET" && path === "/api/referrals") {
       if (isPersistentAuthConfigured()) {
-        const referrals = await getPersistentReferralRecordsForUser(currentUser.id);
-        const rewarded = referrals.filter((referral) => referral.status === "rewarded");
+        const referrals = await getPersistentReferralRecordsForUser(
+          currentUser.id,
+        );
+        const rewarded = referrals.filter(
+          (referral) => referral.status === "rewarded",
+        );
         return jsonResponse({
           referralCode: currentUser.referralCode,
-          rewardPerConversionInr: serverStore.referralConfigSettings.rewardAmountInr,
+          rewardPerConversionInr:
+            serverStore.referralConfigSettings.rewardAmountInr,
           referralsEnabled: serverStore.referralConfigSettings.enabled,
           totalReferrals: referrals.length,
-          pendingReferrals: referrals.filter((referral) => referral.status === "pending").length,
+          pendingReferrals: referrals.filter(
+            (referral) => referral.status === "pending",
+          ).length,
           rewardedReferrals: rewarded.length,
-          totalEarnedInr: rewarded.reduce((total, referral) => total + referral.rewardAmountInr, 0),
+          totalEarnedInr: rewarded.reduce(
+            (total, referral) => total + referral.rewardAmountInr,
+            0,
+          ),
           referrals,
           rules: [...serverStore.referralConfigSettings.rules],
         });
@@ -1909,10 +2303,15 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     }
 
     if (method === "POST" && path === "/api/admin/claim-super-admin") {
-      const body = await readJson<{ confirmSecret?: string }>(request).catch(() => ({
-        confirmSecret: undefined,
-      }));
-      const updated = serverStore.claimSuperAdmin(currentUser, body.confirmSecret);
+      const body = await readJson<{ confirmSecret?: string }>(request).catch(
+        () => ({
+          confirmSecret: undefined,
+        }),
+      );
+      const updated = serverStore.claimSuperAdmin(
+        currentUser,
+        body.confirmSecret,
+      );
       return jsonResponse({ user: updated });
     }
 
@@ -1926,9 +2325,12 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         ? {
             groups: await listPersistentGroups(
               currentUser,
-              currentUser.role === "super_admin" || currentUser.role === "admin",
+              currentUser.role === "super_admin" ||
+                currentUser.role === "admin",
             ),
-            groupReports: canReviewGroups ? await listPersistentGroupReports() : [],
+            groupReports: canReviewGroups
+              ? await listPersistentGroupReports()
+              : [],
           }
         : {};
       const canSeeFinance =
@@ -1965,12 +2367,18 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
 
     if (method === "PATCH" && path === "/api/admin/moderation-settings") {
       const body = await readJson<Partial<ModerationSettings>>(request);
-      const moderationSettings = serverStore.updateModerationSettings(currentUser, body);
+      const moderationSettings = serverStore.updateModerationSettings(
+        currentUser,
+        body,
+      );
       return jsonResponse({ moderationSettings });
     }
 
     if (method === "POST" && path === "/api/admin/sessions/terminate") {
-      const body = await readJson<{ kind?: "call" | "random_video"; sessionId?: string }>(request);
+      const body = await readJson<{
+        kind?: "call" | "random_video";
+        sessionId?: string;
+      }>(request);
       serverStore.adminTerminateSession(
         currentUser,
         body.kind === "random_video" ? "random_video" : "call",
@@ -1982,7 +2390,9 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     const adminRoleMatch = path.match(/^\/api\/admin\/roles\/([^/]+)$/);
     if (method === "PATCH" && adminRoleMatch && adminRoleMatch[1]) {
       const targetId = decodeURIComponent(adminRoleMatch[1]);
-      const body = await readJson<{ role?: UserRole; confirmSecret?: string }>(request);
+      const body = await readJson<{ role?: UserRole; confirmSecret?: string }>(
+        request,
+      );
       if (!body.role) {
         throw new AppError(400, "Role is required.", "MISSING_ROLE");
       }
@@ -1996,7 +2406,9 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       return jsonResponse({ user });
     }
 
-    const adminUserAuditMatch = path.match(/^\/api\/admin\/users\/([^/]+)\/audit$/);
+    const adminUserAuditMatch = path.match(
+      /^\/api\/admin\/users\/([^/]+)\/audit$/,
+    );
     if (method === "GET" && adminUserAuditMatch && adminUserAuditMatch[1]) {
       serverStore.requireModerator(currentUser);
       const targetId = decodeURIComponent(adminUserAuditMatch[1]);
@@ -2021,12 +2433,17 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         role?: UserRole;
       }>(request);
       const targetBefore = serverStore.users.get(targetId);
-      if (!targetBefore) throw new AppError(404, "User not found.", "USER_NOT_FOUND");
+      if (!targetBefore)
+        throw new AppError(404, "User not found.", "USER_NOT_FOUND");
       const shouldPersistBan =
         body.isBanned !== undefined ||
         body.accountStatus === "banned" ||
-        (body.accountStatus === "active" && targetBefore.accountStatus === "banned");
-      if (targetBefore.isGuest && (body.accountStatus === "banned" || body.isBanned === true)) {
+        (body.accountStatus === "active" &&
+          targetBefore.accountStatus === "banned");
+      if (
+        targetBefore.isGuest &&
+        (body.accountStatus === "banned" || body.isBanned === true)
+      ) {
         throw new AppError(
           400,
           "Permanent bans require a registered account. Use a temporary restriction for guests.",
@@ -2035,7 +2452,11 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       }
       const previousStatus = targetBefore.accountStatus;
       const previousReason = targetBefore.moderationReason;
-      const user = serverStore.updateUserRestriction(currentUser, targetId, body);
+      const user = serverStore.updateUserRestriction(
+        currentUser,
+        targetId,
+        body,
+      );
       persistenceUserIds.add(targetId);
 
       if (shouldPersistBan && !targetBefore.isGuest) {
@@ -2071,8 +2492,12 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       }>(request);
       const report = serverStore.reviewCallReport(currentUser, reportId, {
         status: body.status ?? "reviewed",
-        ...(body.adminNotes !== undefined ? { adminNotes: body.adminNotes } : {}),
-        ...(body.restrictCalls !== undefined ? { restrictCalls: body.restrictCalls } : {}),
+        ...(body.adminNotes !== undefined
+          ? { adminNotes: body.adminNotes }
+          : {}),
+        ...(body.restrictCalls !== undefined
+          ? { restrictCalls: body.restrictCalls }
+          : {}),
         ...(body.restrictRandomVideo !== undefined
           ? { restrictRandomVideo: body.restrictRandomVideo }
           : {}),
@@ -2088,7 +2513,9 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
             username: reportedUser.username,
             isBanned: true,
             reason:
-              body.adminNotes?.trim() || report.reason || "Account banned after a safety report.",
+              body.adminNotes?.trim() ||
+              report.reason ||
+              "Account banned after a safety report.",
             adminEmail: currentUser.email,
           });
         }
@@ -2096,16 +2523,25 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       return jsonResponse({ report });
     }
 
-    const adminAgeReqMatch = path.match(/^\/api\/admin\/age-requests\/([^/]+)$/);
+    const adminAgeReqMatch = path.match(
+      /^\/api\/admin\/age-requests\/([^/]+)$/,
+    );
     if (method === "PATCH" && adminAgeReqMatch && adminAgeReqMatch[1]) {
       const reqId = decodeURIComponent(adminAgeReqMatch[1]);
-      const body = await readJson<{ status?: "approved" | "rejected"; adminNotes?: string }>(
-        request,
+      const body = await readJson<{
+        status?: "approved" | "rejected";
+        adminNotes?: string;
+      }>(request);
+      const requestItem = serverStore.reviewAgeSupportRequest(
+        currentUser,
+        reqId,
+        {
+          status: body.status === "approved" ? "approved" : "rejected",
+          ...(body.adminNotes !== undefined
+            ? { adminNotes: body.adminNotes }
+            : {}),
+        },
       );
-      const requestItem = serverStore.reviewAgeSupportRequest(currentUser, reqId, {
-        status: body.status === "approved" ? "approved" : "rejected",
-        ...(body.adminNotes !== undefined ? { adminNotes: body.adminNotes } : {}),
-      });
       return jsonResponse({ request: requestItem });
     }
 
@@ -2119,11 +2555,16 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         premiumEnabled?: boolean;
         features?: Partial<PremiumFeatureFlags>;
       }>(request);
-      const premiumSettings = serverStore.updatePremiumSettings(currentUser, body);
+      const premiumSettings = serverStore.updatePremiumSettings(
+        currentUser,
+        body,
+      );
       return jsonResponse({ premiumSettings });
     }
 
-    const adminPremReqMatch = path.match(/^\/api\/admin\/premium-requests\/([^/]+)$/);
+    const adminPremReqMatch = path.match(
+      /^\/api\/admin\/premium-requests\/([^/]+)$/,
+    );
     if (method === "PATCH" && adminPremReqMatch && adminPremReqMatch[1]) {
       const reqId = decodeURIComponent(adminPremReqMatch[1]);
       const body = await readJson<{
@@ -2131,15 +2572,25 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         adminNotes?: string;
         extendDays?: number;
       }>(request);
-      const result = serverStore.reviewPremiumPaymentRequest(currentUser, reqId, {
-        status: body.status === "approved" ? "approved" : "rejected",
-        ...(body.adminNotes !== undefined ? { adminNotes: body.adminNotes } : {}),
-        ...(body.extendDays !== undefined ? { extendDays: body.extendDays } : {}),
-      });
+      const result = serverStore.reviewPremiumPaymentRequest(
+        currentUser,
+        reqId,
+        {
+          status: body.status === "approved" ? "approved" : "rejected",
+          ...(body.adminNotes !== undefined
+            ? { adminNotes: body.adminNotes }
+            : {}),
+          ...(body.extendDays !== undefined
+            ? { extendDays: body.extendDays }
+            : {}),
+        },
+      );
       return jsonResponse(result);
     }
 
-    const adminUserPremMatch = path.match(/^\/api\/admin\/users\/([^/]+)\/premium$/);
+    const adminUserPremMatch = path.match(
+      /^\/api\/admin\/users\/([^/]+)\/premium$/,
+    );
     if (method === "POST" && adminUserPremMatch && adminUserPremMatch[1]) {
       const targetId = decodeURIComponent(adminUserPremMatch[1]);
       const body = await readJson<{
@@ -2148,28 +2599,40 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       }>(request);
       const user = serverStore.adminManageUserPremium(currentUser, targetId, {
         action:
-          body.action === "revoke" ? "revoke" : body.action === "extend" ? "extend" : "activate",
+          body.action === "revoke"
+            ? "revoke"
+            : body.action === "extend"
+              ? "extend"
+              : "activate",
         ...(body.days !== undefined ? { days: body.days } : {}),
       });
       return jsonResponse({ user });
     }
 
-    const adminSupportMatch = path.match(/^\/api\/admin\/premium-support\/([^/]+)$/);
+    const adminSupportMatch = path.match(
+      /^\/api\/admin\/premium-support\/([^/]+)$/,
+    );
     if (method === "PATCH" && adminSupportMatch && adminSupportMatch[1]) {
       const ticketId = decodeURIComponent(adminSupportMatch[1]);
       const body = await readJson<{
         status?: "open" | "in_progress" | "resolved";
         adminReply?: string;
       }>(request);
-      const ticket = serverStore.replyPremiumSupportTicket(currentUser, ticketId, {
-        status:
-          body.status === "resolved"
-            ? "resolved"
-            : body.status === "in_progress"
-              ? "in_progress"
-              : "open",
-        ...(body.adminReply !== undefined ? { adminReply: body.adminReply } : {}),
-      });
+      const ticket = serverStore.replyPremiumSupportTicket(
+        currentUser,
+        ticketId,
+        {
+          status:
+            body.status === "resolved"
+              ? "resolved"
+              : body.status === "in_progress"
+                ? "in_progress"
+                : "open",
+          ...(body.adminReply !== undefined
+            ? { adminReply: body.adminReply }
+            : {}),
+        },
+      );
       return jsonResponse({ ticket });
     }
 
@@ -2185,20 +2648,29 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     ) {
       const txId = decodeURIComponent(adminWalletTxActionMatch[1]);
       if (adminWalletTxActionMatch[2] === "review") {
-        const body = await readJson<{ status?: "approved" | "rejected"; adminNotes?: string }>(
-          request,
-        );
+        const body = await readJson<{
+          status?: "approved" | "rejected";
+          adminNotes?: string;
+        }>(request);
         return jsonResponse(
           serverStore.adminReviewWalletTopup(currentUser, txId, {
             status: body.status === "approved" ? "approved" : "rejected",
-            ...(body.adminNotes !== undefined ? { adminNotes: body.adminNotes } : {}),
+            ...(body.adminNotes !== undefined
+              ? { adminNotes: body.adminNotes }
+              : {}),
           }),
         );
       }
       const body = await readJson<{ reason?: string }>(request).catch(() => ({
         reason: "Admin refund",
       }));
-      return jsonResponse(serverStore.adminRefundWalletTransaction(currentUser, txId, body.reason));
+      return jsonResponse(
+        serverStore.adminRefundWalletTransaction(
+          currentUser,
+          txId,
+          body.reason,
+        ),
+      );
     }
 
     if (method === "POST" && path === "/api/admin/wallet/adjust") {
@@ -2214,12 +2686,18 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       if (target?.isGuest) {
         throw new AppError(404, "Registered user not found.", "USER_NOT_FOUND");
       }
-      const savedWalletTarget = await findWalletAccountByAppUserId(body.userId ?? "");
+      const savedWalletTarget = await findWalletAccountByAppUserId(
+        body.userId ?? "",
+      );
       const targetEmail = savedWalletTarget?.email ?? target?.email;
       const targetUserId = savedWalletTarget?.userId ?? target?.id;
       const targetUsername = savedWalletTarget?.username ?? target?.username;
       if (!targetEmail || !targetUserId || !targetUsername) {
-        throw new AppError(404, "Registered wallet account not found.", "USER_NOT_FOUND");
+        throw new AppError(
+          404,
+          "Registered wallet account not found.",
+          "USER_NOT_FOUND",
+        );
       }
       const result = await adjustWalletBalance({
         email: targetEmail,
@@ -2239,9 +2717,10 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     );
     if (method === "POST" && creditReviewMatch && creditReviewMatch[1]) {
       serverStore.requireAdmin(currentUser);
-      const body = await readJson<{ status?: "approved" | "rejected"; adminNote?: string }>(
-        request,
-      );
+      const body = await readJson<{
+        status?: "approved" | "rejected";
+        adminNote?: string;
+      }>(request);
       const result = await reviewWalletCreditRequest({
         requestId: decodeURIComponent(creditReviewMatch[1]),
         approve: body.status === "approved",
@@ -2260,13 +2739,23 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         status?: GroupStatus;
       }>(request);
       const group = isPersistentAuthConfigured()
-        ? await adminUpdatePersistentGroup({ admin: currentUser, groupId, ...body })
+        ? await adminUpdatePersistentGroup({
+            admin: currentUser,
+            groupId,
+            ...body,
+          })
         : serverStore.adminUpdateGroup(currentUser, groupId, body);
       return jsonResponse({ group });
     }
 
-    const adminGroupReportMatch = path.match(/^\/api\/admin\/group-reports\/([^/]+)$/);
-    if (method === "PATCH" && adminGroupReportMatch && adminGroupReportMatch[1]) {
+    const adminGroupReportMatch = path.match(
+      /^\/api\/admin\/group-reports\/([^/]+)$/,
+    );
+    if (
+      method === "PATCH" &&
+      adminGroupReportMatch &&
+      adminGroupReportMatch[1]
+    ) {
       const reportId = decodeURIComponent(adminGroupReportMatch[1]);
       const body = await readJson<{
         status?: CallReportStatus;
@@ -2275,17 +2764,35 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       }>(request);
       const reviewInput = {
         status: body.status ?? "reviewed",
-        ...(body.adminNotes !== undefined ? { adminNotes: body.adminNotes } : {}),
-        ...(body.suspendGroup !== undefined ? { suspendGroup: body.suspendGroup } : {}),
+        ...(body.adminNotes !== undefined
+          ? { adminNotes: body.adminNotes }
+          : {}),
+        ...(body.suspendGroup !== undefined
+          ? { suspendGroup: body.suspendGroup }
+          : {}),
       };
       const report = isPersistentAuthConfigured()
-        ? await reviewPersistentGroupReport({ admin: currentUser, reportId, ...reviewInput })
-        : serverStore.adminReviewGroupReport(currentUser, reportId, reviewInput);
+        ? await reviewPersistentGroupReport({
+            admin: currentUser,
+            reportId,
+            ...reviewInput,
+          })
+        : serverStore.adminReviewGroupReport(
+            currentUser,
+            reportId,
+            reviewInput,
+          );
       return jsonResponse({ report });
     }
 
-    const adminReferralReverseMatch = path.match(/^\/api\/admin\/referrals\/([^/]+)\/reverse$/);
-    if (method === "POST" && adminReferralReverseMatch && adminReferralReverseMatch[1]) {
+    const adminReferralReverseMatch = path.match(
+      /^\/api\/admin\/referrals\/([^/]+)\/reverse$/,
+    );
+    if (
+      method === "POST" &&
+      adminReferralReverseMatch &&
+      adminReferralReverseMatch[1]
+    ) {
       const referralId = decodeURIComponent(adminReferralReverseMatch[1]);
       const body = await readJson<{ reason?: string }>(request).catch(() => ({
         reason: "Reversed by administrator",
@@ -2298,13 +2805,22 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
             reason,
             adminEmail: currentUser.email,
           })
-        : serverStore.adminReverseReferralReward(currentUser, referralId, reason);
+        : serverStore.adminReverseReferralReward(
+            currentUser,
+            referralId,
+            reason,
+          );
       return jsonResponse({ referral });
     }
 
     if (method === "PATCH" && path === "/api/admin/ads/settings") {
-      const body = await readJson<{ adsEnabled?: boolean; providerMode?: AdProviderMode }>(request);
-      return jsonResponse({ adConfig: serverStore.adminUpdateAdSettings(currentUser, body) });
+      const body = await readJson<{
+        adsEnabled?: boolean;
+        providerMode?: AdProviderMode;
+      }>(request);
+      return jsonResponse({
+        adConfig: serverStore.adminUpdateAdSettings(currentUser, body),
+      });
     }
 
     if (method === "POST" && path === "/api/admin/ads/placements") {
@@ -2334,14 +2850,18 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
               ? { providerPlacementId: body.providerPlacementId }
               : {}),
             ...(body.audience !== undefined ? { audience: body.audience } : {}),
-            ...(body.isEnabled !== undefined ? { isEnabled: body.isEnabled } : {}),
+            ...(body.isEnabled !== undefined
+              ? { isEnabled: body.isEnabled }
+              : {}),
           }),
         },
         201,
       );
     }
 
-    const adminAdDeleteMatch = path.match(/^\/api\/admin\/ads\/placements\/([^/]+)$/);
+    const adminAdDeleteMatch = path.match(
+      /^\/api\/admin\/ads\/placements\/([^/]+)$/,
+    );
     if (method === "DELETE" && adminAdDeleteMatch && adminAdDeleteMatch[1]) {
       const adId = decodeURIComponent(adminAdDeleteMatch[1]);
       serverStore.adminDeleteAdPlacement(currentUser, adId);
@@ -2358,27 +2878,41 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         isPublished?: boolean;
       }>(request);
       return jsonResponse({
-        appDownloadSettings: serverStore.adminUpdateDownloadSettings(currentUser, body),
+        appDownloadSettings: serverStore.adminUpdateDownloadSettings(
+          currentUser,
+          body,
+        ),
       });
     }
 
     if (method === "GET" && path === "/api/admin/website-settings") {
-      return jsonResponse({ websiteConfig: serverStore.getAdminWebsiteConfig(currentUser) });
+      return jsonResponse({
+        websiteConfig: serverStore.getAdminWebsiteConfig(currentUser),
+      });
     }
 
     const adminSettingsRestoreMatch = path.match(
       /^\/api\/admin\/website-settings\/restore\/([^/]+)$/,
     );
-    if (method === "POST" && adminSettingsRestoreMatch && adminSettingsRestoreMatch[1]) {
+    if (
+      method === "POST" &&
+      adminSettingsRestoreMatch &&
+      adminSettingsRestoreMatch[1]
+    ) {
       const historyId = decodeURIComponent(adminSettingsRestoreMatch[1]);
-      const body = await readJson<{ confirmSecret?: string }>(request).catch(() => ({
-        confirmSecret: undefined,
-      }));
+      const body = await readJson<{ confirmSecret?: string }>(request).catch(
+        () => ({
+          confirmSecret: undefined,
+        }),
+      );
       const persistent = isPersistentAuthConfigured();
-      const historyEntry = serverStore.getWebsiteSettingsHistoryEntry(historyId);
+      const historyEntry =
+        serverStore.getWebsiteSettingsHistoryEntry(historyId);
       const previousSnapshot =
         persistent && historyEntry
-          ? serverStore.getWebsiteSettingsPersistenceSnapshot(historyEntry.section)
+          ? serverStore.getWebsiteSettingsPersistenceSnapshot(
+              historyEntry.section,
+            )
           : null;
       let websiteConfig: ReturnType<typeof serverStore.getAdminWebsiteConfig>;
       try {
@@ -2390,14 +2924,17 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         );
       } catch (error) {
         if (persistent && previousSnapshot) {
-          serverStore.restoreWebsiteSettingsPersistenceSnapshot(previousSnapshot);
+          serverStore.restoreWebsiteSettingsPersistenceSnapshot(
+            previousSnapshot,
+          );
         }
         throw error;
       }
       if (persistent && previousSnapshot && historyEntry) {
-        const updatedSnapshot = serverStore.getWebsiteSettingsPersistenceSnapshot(
-          historyEntry.section,
-        );
+        const updatedSnapshot =
+          serverStore.getWebsiteSettingsPersistenceSnapshot(
+            historyEntry.section,
+          );
         try {
           await updatePersistentWebsiteSettingsSection({
             section: historyEntry.section,
@@ -2414,12 +2951,20 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
           } catch (refreshError) {
             persistentWebsiteSettingsLoadPromise = null;
             console.warn("[GirlLoop website settings refresh]", {
-              code: refreshError instanceof AppError ? refreshError.code : "UNKNOWN",
+              code:
+                refreshError instanceof AppError
+                  ? refreshError.code
+                  : "UNKNOWN",
             });
           }
         } catch (error) {
-          serverStore.restoreWebsiteSettingsPersistenceSnapshot(previousSnapshot);
-          if (error instanceof AppError && error.code === "SETTINGS_VERSION_CONFLICT") {
+          serverStore.restoreWebsiteSettingsPersistenceSnapshot(
+            previousSnapshot,
+          );
+          if (
+            error instanceof AppError &&
+            error.code === "SETTINGS_VERSION_CONFLICT"
+          ) {
             try {
               await refreshPersistentWebsiteSettingsState();
             } catch {
@@ -2430,13 +2975,23 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         }
       }
       return jsonResponse({
-        websiteConfig: persistent ? serverStore.getAdminWebsiteConfig(currentUser) : websiteConfig,
+        websiteConfig: persistent
+          ? serverStore.getAdminWebsiteConfig(currentUser)
+          : websiteConfig,
       });
     }
 
-    const adminSettingsSectionMatch = path.match(/^\/api\/admin\/website-settings\/([^/]+)$/);
-    if (method === "PATCH" && adminSettingsSectionMatch && adminSettingsSectionMatch[1]) {
-      const section = decodeURIComponent(adminSettingsSectionMatch[1]) as WebsiteSettingsSection;
+    const adminSettingsSectionMatch = path.match(
+      /^\/api\/admin\/website-settings\/([^/]+)$/,
+    );
+    if (
+      method === "PATCH" &&
+      adminSettingsSectionMatch &&
+      adminSettingsSectionMatch[1]
+    ) {
+      const section = decodeURIComponent(
+        adminSettingsSectionMatch[1],
+      ) as WebsiteSettingsSection;
       const validSections = new Set<WebsiteSettingsSection>([
         "branding",
         "chat_experience",
@@ -2448,7 +3003,11 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         "notification_config",
       ]);
       if (!validSections.has(section)) {
-        throw new AppError(400, "Unknown website settings section.", "INVALID_SECTION");
+        throw new AppError(
+          400,
+          "Unknown website settings section.",
+          "INVALID_SECTION",
+        );
       }
       const body = await readJson<{
         patch?: Record<string, unknown>;
@@ -2458,7 +3017,9 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       }>(request);
       const { patch: explicitPatch, note, confirmSecret, ...rest } = body;
       const payloadPatch =
-        explicitPatch && typeof explicitPatch === "object" ? explicitPatch : rest;
+        explicitPatch && typeof explicitPatch === "object"
+          ? explicitPatch
+          : rest;
       const persistent = isPersistentAuthConfigured();
       const previousSnapshot = persistent
         ? serverStore.getWebsiteSettingsPersistenceSnapshot(section)
@@ -2475,12 +3036,15 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         );
       } catch (error) {
         if (persistent && previousSnapshot) {
-          serverStore.restoreWebsiteSettingsPersistenceSnapshot(previousSnapshot);
+          serverStore.restoreWebsiteSettingsPersistenceSnapshot(
+            previousSnapshot,
+          );
         }
         throw error;
       }
       if (persistent && previousSnapshot) {
-        const updatedSnapshot = serverStore.getWebsiteSettingsPersistenceSnapshot(section);
+        const updatedSnapshot =
+          serverStore.getWebsiteSettingsPersistenceSnapshot(section);
         const newHistoryEntry = updatedSnapshot.history.find(
           (entry) => entry.version === updatedSnapshot.version,
         );
@@ -2493,19 +3057,29 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
             changedByUserId: currentUser.id,
             changedByLabel: currentUser.username || currentUser.email,
             actorEmail: currentUser.email,
-            changeNote: newHistoryEntry?.changeNote ?? (typeof note === "string" ? note : ""),
+            changeNote:
+              newHistoryEntry?.changeNote ??
+              (typeof note === "string" ? note : ""),
           });
           try {
             await refreshPersistentWebsiteSettingsState();
           } catch (refreshError) {
             persistentWebsiteSettingsLoadPromise = null;
             console.warn("[GirlLoop website settings refresh]", {
-              code: refreshError instanceof AppError ? refreshError.code : "UNKNOWN",
+              code:
+                refreshError instanceof AppError
+                  ? refreshError.code
+                  : "UNKNOWN",
             });
           }
         } catch (error) {
-          serverStore.restoreWebsiteSettingsPersistenceSnapshot(previousSnapshot);
-          if (error instanceof AppError && error.code === "SETTINGS_VERSION_CONFLICT") {
+          serverStore.restoreWebsiteSettingsPersistenceSnapshot(
+            previousSnapshot,
+          );
+          if (
+            error instanceof AppError &&
+            error.code === "SETTINGS_VERSION_CONFLICT"
+          ) {
             try {
               await refreshPersistentWebsiteSettingsState();
             } catch {
@@ -2516,7 +3090,9 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         }
       }
       return jsonResponse({
-        websiteConfig: persistent ? serverStore.getAdminWebsiteConfig(currentUser) : websiteConfig,
+        websiteConfig: persistent
+          ? serverStore.getAdminWebsiteConfig(currentUser)
+          : websiteConfig,
       });
     }
 
@@ -2534,13 +3110,17 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
           adminEmail: currentUser.email,
           title: body.title ?? "",
           body: body.body ?? "",
-          ...(body.targetUrl !== undefined ? { targetUrl: body.targetUrl } : {}),
+          ...(body.targetUrl !== undefined
+            ? { targetUrl: body.targetUrl }
+            : {}),
           ...(body.audience !== undefined ? { audience: body.audience } : {}),
           ...(request.headers.get("idempotency-key")
             ? { idempotencyKey: request.headers.get("idempotency-key")! }
             : {}),
-          notificationsEnabled: serverStore.notificationConfigSettings.notificationsEnabled,
-          announcementsEnabled: serverStore.notificationConfigSettings.announcementsEnabled,
+          notificationsEnabled:
+            serverStore.notificationConfigSettings.notificationsEnabled,
+          announcementsEnabled:
+            serverStore.notificationConfigSettings.announcementsEnabled,
           premiumEnabled: serverStore.premiumSettings.premiumEnabled,
         });
         return jsonResponse(result, result.complete ? 201 : 207);
@@ -2549,7 +3129,9 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         serverStore.adminBroadcastAnnouncement(currentUser, {
           title: body.title ?? "",
           body: body.body ?? "",
-          ...(body.targetUrl !== undefined ? { targetUrl: body.targetUrl } : {}),
+          ...(body.targetUrl !== undefined
+            ? { targetUrl: body.targetUrl }
+            : {}),
           ...(body.audience !== undefined ? { audience: body.audience } : {}),
         }),
         201,
