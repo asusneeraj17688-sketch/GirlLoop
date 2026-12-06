@@ -490,6 +490,33 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
             { "retry-after": String(limit.retryAfterSeconds) },
           );
         }
+
+        // Add an account-scoped bucket for login so attempts from many IPs
+        // cannot evade the per-IP limit. The limiter HMACs this identifier
+        // before persistence; the email itself is never stored in the bucket.
+        if (method === "POST" && path === "/api/auth/login") {
+          const loginBody = await readJson<{ email?: unknown }>(request.clone()).catch(() => null);
+          const normalizedEmail =
+            typeof loginBody?.email === "string" ? loginBody.email.trim().toLowerCase() : "";
+          if (normalizedEmail.length > 0 && normalizedEmail.length <= 320) {
+            const accountLimit = await consumeApiRateLimit({
+              scope: "auth-login-email",
+              identifier: normalizedEmail,
+              limit: 10,
+              windowSeconds: 15 * 60,
+            });
+            if (!accountLimit.allowed) {
+              return jsonResponse(
+                {
+                  error: "Too many attempts. Please wait before trying again.",
+                  code: "RATE_LIMITED",
+                },
+                429,
+                { "retry-after": String(accountLimit.retryAfterSeconds) },
+              );
+            }
+          }
+        }
       }
     }
     const persistentAuthRoutes = new Set([
