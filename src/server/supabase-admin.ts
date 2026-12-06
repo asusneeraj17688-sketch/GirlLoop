@@ -748,11 +748,15 @@ export async function getPersistentWebsiteSettings(
   const [settingsResult, historyResult] = await Promise.all([
     client
       .from("girlloop_website_settings")
-      .select("section,version,value,updated_by_user_id,updated_by_label,change_note,updated_at")
+      .select(
+        "section,version,value,updated_by_user_id,updated_by_label,change_note,updated_at",
+      )
       .order("section", { ascending: true }),
     client
       .from("girlloop_website_settings_history")
-      .select("id,section,version,value,changed_by_user_id,changed_by_label,change_note,created_at")
+      .select(
+        "id,section,version,value,changed_by_user_id,changed_by_label,change_note,created_at",
+      )
       .order("created_at", { ascending: false })
       .limit(2000),
   ]);
@@ -783,36 +787,41 @@ export async function getPersistentWebsiteSettings(
   return { settings, history };
 }
 
-export async function updatePersistentWebsiteSettings(input: {
-  section: WebsiteSettingsSection;
-  expectedVersion: number;
-  previousValue: Record<string, unknown>;
-  value: Record<string, unknown>;
-  changedByUserId: string;
-  changedByLabel: string;
-  actorEmail: string;
-  changeNote: string;
-}, client: SupabaseClient = getSupabaseAdminClient()): Promise<{
+export async function updatePersistentWebsiteSettings(
+  input: {
+    section: WebsiteSettingsSection;
+    expectedVersion: number;
+    previousValue: Record<string, unknown>;
+    value: Record<string, unknown>;
+    changedByUserId: string;
+    changedByLabel: string;
+    actorEmail: string;
+    changeNote: string;
+  },
+  client: SupabaseClient = getSupabaseAdminClient(),
+): Promise<{
   section: WebsiteSettingsSection;
   version: number;
   value: Record<string, unknown>;
   updatedAt: string;
 }> {
-  if (!WEBSITE_SETTINGS_SECTIONS.has(input.section)
-    || !UUID_PATTERN.test(input.changedByUserId)
-    || !Number.isInteger(input.expectedVersion)
-    || input.expectedVersion < 1
-    || !input.previousValue
-    || typeof input.previousValue !== "object"
-    || Array.isArray(input.previousValue)
-    || !input.value
-    || typeof input.value !== "object"
-    || Array.isArray(input.value)
-    || new TextEncoder().encode(JSON.stringify(input.value)).byteLength > 100_000
-    || input.changedByLabel.trim().length < 1
-    || input.changedByLabel.trim().length > 120
-    || input.actorEmail.trim().length < 3
-    || input.actorEmail.trim().length > 254) {
+  if (
+    !WEBSITE_SETTINGS_SECTIONS.has(input.section) ||
+    !UUID_PATTERN.test(input.changedByUserId) ||
+    !Number.isInteger(input.expectedVersion) ||
+    input.expectedVersion < 1 ||
+    !input.previousValue ||
+    typeof input.previousValue !== "object" ||
+    Array.isArray(input.previousValue) ||
+    !input.value ||
+    typeof input.value !== "object" ||
+    Array.isArray(input.value) ||
+    new TextEncoder().encode(JSON.stringify(input.value)).byteLength > 100_000 ||
+    input.changedByLabel.trim().length < 1 ||
+    input.changedByLabel.trim().length > 120 ||
+    input.actorEmail.trim().length < 3 ||
+    input.actorEmail.trim().length > 254
+  ) {
     throw new AppError(400, "The website settings update is invalid.", "INVALID_SETTINGS");
   }
 
@@ -836,7 +845,11 @@ export async function updatePersistentWebsiteSettings(input: {
   }
   if (error) throwDatabaseError(error, "Website settings could not be saved.");
   if (!data || typeof data !== "object" || Array.isArray(data)) {
-    throw new AppError(503, "The website settings update was not confirmed.", "SETTINGS_WRITE_UNCONFIRMED");
+    throw new AppError(
+      503,
+      "The website settings update was not confirmed.",
+      "SETTINGS_WRITE_UNCONFIRMED",
+    );
   }
 
   const row = data as {
@@ -853,7 +866,11 @@ export async function updatePersistentWebsiteSettings(input: {
     Array.isArray(row.value) ||
     typeof row.updated_at !== "string"
   ) {
-    throw new AppError(503, "The website settings response was invalid.", "SETTINGS_WRITE_UNCONFIRMED");
+    throw new AppError(
+      503,
+      "The website settings response was invalid.",
+      "SETTINGS_WRITE_UNCONFIRMED",
+    );
   }
 
   return {
