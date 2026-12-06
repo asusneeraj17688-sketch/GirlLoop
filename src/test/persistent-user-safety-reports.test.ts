@@ -113,16 +113,17 @@ describe("persistent user safety reports", () => {
   it(
     "stores member abuse reports through persistent storage during the production launch hold",
     async () => {
-    const reporter = createAccount("Reporter");
-    const target = createAccount("Reported");
-    enableStoredSession(reporter);
-    vi.stubEnv("NODE_ENV", "production");
-    const report = makeReport({
-      reporterId: reporter.user.id,
-      reporterUsername: reporter.user.username,
-      reportedUserId: target.user.id,
-      source: "profile",
-    });
+      const reporter = createAccount("Reporter");
+      const target = createAccount("Reported");
+      enableStoredSession(reporter);
+      vi.stubEnv("NODE_ENV", "production");
+      const report = makeReport({
+        reporterId: reporter.user.id,
+        reporterUsername: reporter.user.username,
+        reportedUserId: target.user.id,
+        source: "profile",
+    },
+  );
     vi.mocked(secureAdmin.createPersistentUserReport).mockResolvedValue(report);
 
     const response = await apiJson<{ report: CallReport }>("/api/reports/call", {
