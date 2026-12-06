@@ -242,6 +242,14 @@ The current staging inventory has no copied real user accounts or session data; 
 
 The production launch gate now includes explicit blockers for backend persistence, account recovery, backup/restore/rollback, monitoring/incident response, multi-instance/client QA and production-host configuration. These remain hard-coded release blockers; environment variables cannot bypass them. Do not remove a blocker until its implementation and verification evidence are reviewed.
 
+## Stage 22 — self-declared age is not age assurance (6 December 2026)
+
+The onboarding age and date-of-birth fields now determine only a **declared** age space. They do not set `ageVerified` or `ageVerifiedAt`. New guests and new accounts created from a typed age remain unverified. A support/admin age-category correction also remains unverified. Normal onboarding/signup cannot silently change an already locked declared age; the user must submit a support request. A mismatched value cannot overwrite a provider-verified age record.
+
+The random-video engine now requires `ageVerified === true` and an adult age group; self-declared adults cannot join. The unit test simulates a trusted provider result only in an isolated test fixture to exercise queue matching. There is still no provider integration in production. Teen accounts remain excluded from stranger video. The public random-chat and random-video APIs remain held at `410 SAFE_MODE_DISABLED`, and the global production launch hold remains in place.
+
+**Migration note:** no application accounts exist in the inspected staging account table, and the live older project does not yet contain the new custom account table. Before any future cutover that includes existing custom account rows, a tracked migration must clear any legacy `profile_data.ageVerified=true` values that came from self-declaration. The connected desktop required to generate the repository migration with the Supabase CLI was offline during this work, so no untracked remote database change was made.
+
 ## Current engineering checkpoint — 5 December 2026 (Stages 13–16)
 
 This checkpoint supersedes the older PR/deployment snapshots above wherever they conflict.
