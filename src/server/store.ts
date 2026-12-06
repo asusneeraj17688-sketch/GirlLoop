@@ -6101,6 +6101,28 @@ class GirlLoopStore {
     }>;
     history: WebsiteSettingsHistoryEntry[];
   }): void {
+    // Start from trusted defaults on every hydration so deleted/missing rows
+    // never leave stale process-local settings behind after a restart or test.
+    this.brandingSettings = createDefaultBrandingSettings();
+    this.chatExperienceSettings = createDefaultChatExperienceSettings();
+    this.paymentBankSettings = createDefaultPaymentBankSettings();
+    this.referralConfigSettings = createDefaultReferralConfigSettings();
+    this.groupConfigSettings = createDefaultGroupConfigSettings();
+    this.downloadMaintenanceSettings = createDefaultDownloadMaintenanceSettings();
+    this.contentPagesSettings = createDefaultContentPagesSettings();
+    this.notificationConfigSettings = createDefaultNotificationConfigSettings();
+    this.settingsVersions = {
+      branding: 1,
+      chat_experience: 1,
+      payments_bank: 1,
+      referral_config: 1,
+      group_config: 1,
+      download_maintenance: 1,
+      content_pages: 1,
+      notification_config: 1,
+    };
+    this.settingsHistory = [];
+
     const settings = new Map(input.settings.map((row) => [row.section, row]));
     const apply = (section: WebsiteSettingsSection) => {
       const row = settings.get(section);
