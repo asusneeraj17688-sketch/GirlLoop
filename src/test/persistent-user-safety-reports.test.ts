@@ -122,35 +122,35 @@ describe("persistent user safety reports", () => {
         reporterUsername: reporter.user.username,
         reportedUserId: target.user.id,
         source: "profile",
+      });
+      vi.mocked(secureAdmin.createPersistentUserReport).mockResolvedValue(report);
+
+      const response = await apiJson<{ report: CallReport }>("/api/reports/call", {
+        method: "POST",
+        token: reporter.token,
+        body: {
+          source: "profile",
+          reportedUserId: target.user.id,
+          reason: "Harassment or bullying",
+          details: "Repeated unwanted messages",
+        },
+      });
+
+      expect(response.status).toBe(201);
+      expect(response.data.report).toEqual(report);
+      expect(secureAdmin.createPersistentUserReport).toHaveBeenCalledWith(
+        expect.objectContaining({ id: reporter.user.id }),
+        {
+          source: "profile",
+          reportedUserId: target.user.id,
+          callId: null,
+          callType: null,
+          reason: "Harassment or bullying",
+          details: "Repeated unwanted messages",
+        },
+      );
     },
   );
-    vi.mocked(secureAdmin.createPersistentUserReport).mockResolvedValue(report);
-
-    const response = await apiJson<{ report: CallReport }>("/api/reports/call", {
-      method: "POST",
-      token: reporter.token,
-      body: {
-        source: "profile",
-        reportedUserId: target.user.id,
-        reason: "Harassment or bullying",
-        details: "Repeated unwanted messages",
-      },
-    });
-
-    expect(response.status).toBe(201);
-    expect(response.data.report).toEqual(report);
-    expect(secureAdmin.createPersistentUserReport).toHaveBeenCalledWith(
-      expect.objectContaining({ id: reporter.user.id }),
-      {
-        source: "profile",
-        reportedUserId: target.user.id,
-        callId: null,
-        callType: null,
-        reason: "Harassment or bullying",
-        details: "Repeated unwanted messages",
-      },
-    );
-  });
 
   it("routes moderator review and safety actions through the persistent report RPC", async () => {
     const adminEmail = `safety_admin_${crypto.randomUUID().slice(0, 8)}@example.com`;
@@ -165,20 +165,17 @@ describe("persistent user safety reports", () => {
     });
     vi.mocked(secureAdmin.reviewPersistentUserReport).mockResolvedValue(report);
 
-    const response = await apiJson<{ report: CallReport }>(
-      `/api/admin/reports/${report.id}`,
-      {
-        method: "PATCH",
-        token: admin.token,
-        body: {
-          status: "action_taken",
-          adminNotes: "Reviewed by moderator",
-          restrictCalls: true,
-          restrictRandomVideo: true,
-          banUser: true,
-        },
+    const response = await apiJson<{ report: CallReport }>(`/api/admin/reports/${report.id}`, {
+      method: "PATCH",
+      token: admin.token,
+      body: {
+        status: "action_taken",
+        adminNotes: "Reviewed by moderator",
+        restrictCalls: true,
+        restrictRandomVideo: true,
+        banUser: true,
       },
-    );
+    });
 
     expect(response.status).toBe(200);
     expect(response.data.report).toEqual(report);
