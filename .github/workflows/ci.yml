@@ -58,6 +58,7 @@ jobs:
           src/test/admin-bootstrap.test.ts
           src/test/notification-outbox-worker.test.ts
           src/test/cookie-session-csrf.test.ts
+          src/test/referral-persistence.test.ts
 
       - name: Lint
         run: bun run lint

@@ -268,6 +268,16 @@ Supabase advisors now report two additional informational `rls_enabled_no_policy
 
 This stage does not include referral/reward persistence, call/session signalling persistence, account recovery, backups/restore rehearsals, monitoring/incident response, independent reviews, or a production deploy. The PR remains draft/unmerged and Render remains on its older Stage 12 branch. Public signup and stranger chat/video remain disabled.
 
+## Stage 25 — durable referral claims and reward ledger (6 December 2026)
+
+Registered signup now attempts to create a referral claim through the server-only `gl_referral_create_claim` RPC after the account and session are safely persisted. Referral history and finance-admin overview read from `girlloop_referrals`, not process-local maps. Referral codes are unique across registered accounts, one referred account can have only one claim, and self-referrals, operations accounts, banned/inactive accounts, guests and same-email claims are rejected.
+
+The schema adds a private `girlloop_referrals` table and extends the wallet-ledger source constraint for future `premium_purchase`, `referral_reward` and `referral_reversal` entries. The reward RPC requires both a real persisted Premium debit ledger entry and a currently active Premium account with a future expiry; it locks the referral and wallet, issues at most one reward, and writes the ledger and audit record atomically. The reversal RPC is idempotent, records its reason, and claws back no more than the current available wallet balance.
+
+**Payment/reward activation remains deliberately blocked.** The existing `/api/premium/pay-wallet` endpoint still returns `503 PAYMENTS_NOT_READY`, because a fully durable Premium purchase/settlement path is not yet implemented or reconciled. The reward RPC is not called by any public purchase route in this stage; no referral payout can be triggered merely by signup or a client-supplied payment reference. The admin reversal route also remains behind the same payment-readiness hold. This stage prepares and verifies the server/database path without enabling payments or creating test balances.
+
+The migration is committed as `supabase/migrations/20261206135711_durable_referral_claims_rewards.sql` and is intended for **GirlLoop-Staging only**. All new tables and RPCs are RLS-enabled/server-only, with no browser-role privileges and `SECURITY INVOKER` functions using an empty search path. No production database changes or deployment are included. Public signup and stranger chat/video remain disabled.
+
 ## Current engineering checkpoint — 5 December 2026 (Stages 13–16)
 
 This checkpoint supersedes the older PR/deployment snapshots above wherever they conflict.
