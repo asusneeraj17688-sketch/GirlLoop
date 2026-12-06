@@ -414,3 +414,28 @@ Branch: `stage-31-canonical-auth-and-recovery-boundary`
 ## Release decision
 
 Secure account recovery remains incomplete until the canonical app account store is reset through a verified email-delivery flow and the full flow is tested. Public signup remains held. Provider-backed age assurance, independent adult-led teen-safety review, privacy/jurisdiction approval, and staffed moderation remain launch blockers. Random stranger chat/video and online payments remain disabled.
+
+
+# Stage 32 — privacy requests and basic account export
+
+Date: 6 December 2026  
+Branch: `stage-32-privacy-requests-and-account-export`
+
+## Change
+
+- Added an authenticated privacy request intake for full data-access/export review and account-deletion review.
+- Requests are stored in a private RLS-enabled table; the account reference uses `ON DELETE SET NULL`, and a partial unique index prevents duplicate active requests of the same type.
+- Added a basic JSON export limited to the signed-in account's own profile and preferences, with private/no-store headers and an account-scoped rate limit.
+- Added settings controls for downloading the basic export, submitting access/deletion review requests, and viewing the user's own request status.
+- The new privacy request table is included in the operational readiness probe.
+
+## Verification and limitations
+
+- Migration `20261206174641_privacy_requests_and_account_export` was applied to staging only. RLS and service-role-only access were verified; no test or production data was inserted.
+- The basic export excludes messages, group content, safety reports, moderation notes, financial records, referrals, operational logs, and other members' information. It is not a complete legal export of all records.
+- Deletion intake does not delete or anonymize accounts or linked data. A reviewed jurisdiction-specific retention policy, legal-hold process, and adult accountable operator are required first.
+- No Render deploy, production database change, or environment-variable change was made.
+
+## Release decision
+
+This implementation does not satisfy the outstanding privacy/jurisdiction sign-off. Public signup remains held; stranger chat/video and payments remain disabled. Provider-backed age assurance, independent teen-safety review, privacy/jurisdiction approval, staffed moderation, secure account recovery, and approved deletion handling remain mandatory release gates.
