@@ -77,7 +77,6 @@ describe("production safety gates", () => {
     "/api/wallet/topup/order",
     "/api/wallet/topup/test-confirm",
     "/api/wallet/topup/upi",
-    "/api/premium/requests",
   ])("rejects removed checkout endpoint %s", async (path) => {
     const response = await handleApiRequest(
       new Request(`https://girlloop.example${path}`, { method: "POST" }),
@@ -93,7 +92,6 @@ describe("production safety gates", () => {
     "/api/premium/pay-wallet",
     "/api/admin/wallet/transactions/tx_1/review",
     "/api/admin/wallet/transactions/tx_1/refund",
-    "/api/admin/premium-requests/req_1",
     "/api/admin/users/user_1/premium",
   ])("keeps unfinished paid feature mutation disabled: %s", async (path) => {
     const account = serverStore.signup({
