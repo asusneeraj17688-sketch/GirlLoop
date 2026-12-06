@@ -249,6 +249,7 @@ describe("persistent app accounts and hashed sessions", () => {
     expect(result.data.user.email).toBe(identity.email);
     expect(secureAdmin.persistPersistentAppAccount).toHaveBeenCalled();
   });
+
   it("saves a durable referral claim after the new account is persisted", async () => {
     const identity = uniqueIdentity();
     const referral = {
