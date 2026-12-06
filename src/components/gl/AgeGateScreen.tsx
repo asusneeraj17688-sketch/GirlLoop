@@ -112,7 +112,7 @@ export function AgeGateScreen({ onVerified }: { onVerified?: () => void }) {
             Welcome to GirlLoop!
           </h1>
           <p className="mt-2 text-base text-muted-foreground">
-            Let&apos;s get to know you. What&apos;s your name and how old are you?
+            Enter your age to choose your declared age space. It is not independently verified yet.
           </p>
 
           <form onSubmit={(e) => void handleSubmit(e)} className="mt-6 space-y-5">
