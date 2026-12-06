@@ -10,6 +10,14 @@ GirlLoop is being hardened as a moderated community and accepted-friend app. Ran
 
 Teen and adult groups are separated in the database by a declared age-space value. **The current age gate is self-declared; it is not proof of age.** Do not represent the product as having verified age separation, and do not launch it publicly for teens until an appropriate age-assurance, parental-consent, privacy and child-safety design has been reviewed and implemented.
 
+## Feature preservation and current release gate
+
+Random chat and random video are core GirlLoop product features and are **retained, not deleted**. The repository still contains the random-video queue/matching domain logic and related automated tests. The `/chat` and `/video-chat` pages explain the temporary gate. At the server boundary, `/api/random-chat/*` and `/api/random-video/*` return `410 SAFE_MODE_DISABLED` in the current release; this is an intentional safety gate, not a removal of the product requirement.
+
+The current age input is self-declared and cannot establish that someone is an adult. Do not enable stranger matching for a user based on a typed age or a client-side flag. Any future stranger chat/video rollout requires a real provider-backed age-assurance system, verified-adult-only eligibility, server-enforced access control, operational moderation/report response, and independent safety, privacy, and jurisdiction review. Teen accounts must remain in age-appropriate moderated experiences and must not enter stranger-matching queues.
+
+Live production counters must use measured presence/session data. Do not display invented active-user or active-video counts as real traffic. Synthetic counts may appear only in a non-production demo clearly marked **DEMO DATA**, and must never be mixed into production analytics or admin reports.
+
 ## Work completed and verified
 
 - The initial six stacked draft PRs implement safety hardening, admin-approved wallet credits and persistent bans, persistent app accounts/sessions, durable same-age friendships/blocks/direct messages, durable age-separated groups, and production startup/readiness gates. Later stacked draft PRs add durable notification storage, polling/reconnect recovery and shared rate limits.
