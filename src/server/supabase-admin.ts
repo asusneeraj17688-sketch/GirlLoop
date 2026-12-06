@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { isPersistentAnnouncementRecipient } from "../lib/announcement-targeting";
 import type {
   AgeGroup,
   AppNotification,
@@ -608,6 +609,7 @@ export async function broadcastPersistentAnnouncement(
   });
   const auditSaved = !auditError;
   if (auditError) {
+    failedCount++;
     console.error("[GirlLoop announcement] audit persistence failed", {
       code: typeof auditError.code === "string" ? auditError.code : "UNKNOWN",
     });

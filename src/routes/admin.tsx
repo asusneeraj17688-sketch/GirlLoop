@@ -4287,7 +4287,10 @@ function Admin() {
                           minLength={2}
                           maxLength={100}
                           value={annTitle}
-                          onChange={(e) => setAnnTitle(e.target.value)}
+                          onChange={(e) => {
+                            setAnnTitle(e.target.value);
+                            setAnnouncementRequestKey(crypto.randomUUID());
+                          }}
                           placeholder="e.g. Weekend Coding & Music Hangout"
                           className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2 text-xs"
                         />
@@ -4297,7 +4300,8 @@ function Admin() {
                         <select
                           value={annAudience}
                           onChange={(e) =>
-                            setAnnAudience(e.target.value as "all" | "adult" | "teen" | "premium")
+                            setAnnAudience(e.target.value as "all" | "adult" | "teen" | "premium");
+                            setAnnouncementRequestKey(crypto.randomUUID());
                           }
                           className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2 text-xs"
                         >
@@ -4316,7 +4320,10 @@ function Admin() {
                         maxLength={500}
                         rows={3}
                         value={annBody}
-                        onChange={(e) => setAnnBody(e.target.value)}
+                        onChange={(e) => {
+                          setAnnBody(e.target.value);
+                          setAnnouncementRequestKey(crypto.randomUUID());
+                        }}
                         placeholder="Write announcement delivered immediately to matching users' notification bell…"
                         className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2 text-xs"
                       />
@@ -4325,7 +4332,10 @@ function Admin() {
                       Target App Route (optional, starts with /)
                       <input
                         value={annTargetUrl}
-                        onChange={(e) => setAnnTargetUrl(e.target.value)}
+                        onChange={(e) => {
+                        setAnnTargetUrl(e.target.value);
+                        setAnnouncementRequestKey(crypto.randomUUID());
+                      }}
                         placeholder="/notifications"
                         className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2 font-mono text-xs"
                       />
