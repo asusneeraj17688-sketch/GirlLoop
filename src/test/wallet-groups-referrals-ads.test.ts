@@ -95,7 +95,6 @@ describe("GirlLoop Wallet, Groups (₹15/₹10), Referrals (₹20), Ads, QR Uplo
       "/api/wallet/topup/order",
       "/api/wallet/topup/test-confirm",
       "/api/wallet/topup/upi",
-      "/api/premium/requests",
     ];
 
     for (const path of removedGatewayPaths) {
@@ -107,6 +106,14 @@ describe("GirlLoop Wallet, Groups (₹15/₹10), Referrals (₹20), Ads, QR Uplo
       expect(response.status).toBe(410);
       expect(response.data.code).toBe("PAYMENT_GATEWAY_REMOVED");
     }
+
+    const invalidUtr = await apiJson<{ code: string }>("/api/premium/requests", {
+      method: "POST",
+      token: account.token,
+      body: {},
+    });
+    expect(invalidUtr.status).toBe(400);
+    expect(invalidUtr.data.code).toBe("INVALID_UTR");
 
     const premiumPaused = await apiJson<{ code: string }>("/api/premium/pay-wallet", {
       method: "POST",
