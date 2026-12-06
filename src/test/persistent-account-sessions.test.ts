@@ -355,5 +355,4 @@ describe("persistent app accounts and hashed sessions", () => {
       signup.data.user.id,
     );
   });
-
 });
