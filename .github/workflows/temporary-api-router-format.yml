@@ -1,0 +1,34 @@
+name: Temporary api-router formatting
+on:
+  push:
+    branches:
+      - stage-29-account-scoped-login-rate-limits
+    paths:
+      - src/server/api-router.ts
+      - .github/workflows/temporary-api-router-format.yml
+permissions:
+  contents: write
+jobs:
+  format:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: stage-29-account-scoped-login-rate-limits
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+      - run: bunx prettier --write src/server/api-router.ts
+      - name: Commit formatted file
+        run: |
+          if git diff --quiet -- src/server/api-router.ts; then
+            echo "api-router.ts already formatted"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add src/server/api-router.ts
+          git commit -m "Format api-router.ts with Prettier"
+          git push origin HEAD:stage-29-account-scoped-login-rate-limits
