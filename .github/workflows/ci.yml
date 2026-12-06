@@ -30,7 +30,7 @@ jobs:
 
       - name: Check formatting
         run: >
-          bunx prettier --write
+          bunx prettier --check
           README.md
           package.json
           src/routes/admin.tsx
@@ -72,18 +72,6 @@ jobs:
           docs/privacy-request-and-export.md
           docs/privacy-request-triage.md
           src/test/auth-provider-consistency.test.ts
-
-      - name: Capture Stage 33 formatter patch
-        if: always()
-        run: git diff --binary > stage33-prettier.patch
-
-      - name: Upload Stage 33 formatter patch
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: stage33-prettier-patch
-          path: stage33-prettier.patch
-          if-no-files-found: warn
 
       - name: Lint
         run: bun run lint
