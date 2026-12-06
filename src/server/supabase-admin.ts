@@ -15,6 +15,8 @@ import type {
   UserProfile,
   WalletCreditRequest,
   WalletTransaction,
+  WebsiteSettingsHistoryEntry,
+  WebsiteSettingsSection,
 } from "../lib/types";
 import { AppError } from "./store";
 
@@ -76,6 +78,47 @@ type DbReferral = {
   rewarded_at: string | null;
   reversed_at: string | null;
 };
+
+type DbWebsiteSetting = {
+  section: WebsiteSettingsSection;
+  version: number;
+  value: Record<string, unknown>;
+  updated_by_user_id: string;
+  updated_by_label: string;
+  change_note: string;
+  updated_at: string;
+};
+
+type DbWebsiteSettingsHistory = {
+  id: string;
+  section: WebsiteSettingsSection;
+  version: number;
+  value: Record<string, unknown>;
+  changed_by_user_id: string;
+  changed_by_label: string;
+  change_note: string;
+  created_at: string;
+};
+
+export type PersistentWebsiteSettings = {
+  settings: Array<{
+    section: WebsiteSettingsSection;
+    version: number;
+    value: Record<string, unknown>;
+  }>;
+  history: WebsiteSettingsHistoryEntry[];
+};
+
+const WEBSITE_SETTINGS_SECTIONS = new Set<WebsiteSettingsSection>([
+  "branding",
+  "chat_experience",
+  "payments_bank",
+  "referral_config",
+  "group_config",
+  "download_maintenance",
+  "content_pages",
+  "notification_config",
+]);
 
 export type WalletOverviewData = {
   balanceInr: number;
@@ -697,6 +740,128 @@ export async function getPersistentReferralRecordsForUser(
     .limit(500);
   if (error) throwDatabaseError(error, "Referral history could not be loaded.");
   return ((data ?? []) as DbReferral[]).map(mapPersistentReferral);
+}
+
+export async function getPersistentWebsiteSettings(
+  client: SupabaseClient = getSupabaseAdminClient(),
+): Promise<PersistentWebsiteSettings> {
+  const [settingsResult, historyResult] = await Promise.all([
+    client
+      .from("girlloop_website_settings")
+      .select("section,version,value,updated_by_user_id,updated_by_label,change_note,updated_at")
+      .order("section", { ascending: true }),
+    client
+      .from("girlloop_website_settings_history")
+      .select("id,section,version,value,changed_by_user_id,changed_by_label,change_note,created_at")
+      .order("created_at", { ascending: false })
+      .limit(2000),
+  ]);
+
+  if (settingsResult.error) {
+    throwDatabaseError(settingsResult.error, "Website settings could not be loaded.");
+  }
+  if (historyResult.error) {
+    throwDatabaseError(historyResult.error, "Website settings history could not be loaded.");
+  }
+
+  const settings = ((settingsResult.data ?? []) as DbWebsiteSetting[]).map((row) => ({
+    section: row.section,
+    version: Number(row.version),
+    value: row.value,
+  }));
+  const history = ((historyResult.data ?? []) as DbWebsiteSettingsHistory[]).map((row) => ({
+    id: row.id,
+    section: row.section,
+    version: Number(row.version),
+    value: row.value,
+    changedByUserId: row.changed_by_user_id,
+    changedByLabel: row.changed_by_label,
+    changeNote: row.change_note,
+    createdAt: row.created_at,
+  }));
+
+  return { settings, history };
+}
+
+export async function updatePersistentWebsiteSettings(input: {
+  section: WebsiteSettingsSection;
+  expectedVersion: number;
+  previousValue: Record<string, unknown>;
+  value: Record<string, unknown>;
+  changedByUserId: string;
+  changedByLabel: string;
+  actorEmail: string;
+  changeNote: string;
+}, client: SupabaseClient = getSupabaseAdminClient()): Promise<{
+  section: WebsiteSettingsSection;
+  version: number;
+  value: Record<string, unknown>;
+  updatedAt: string;
+}> {
+  if (!WEBSITE_SETTINGS_SECTIONS.has(input.section)
+    || !UUID_PATTERN.test(input.changedByUserId)
+    || !Number.isInteger(input.expectedVersion)
+    || input.expectedVersion < 1
+    || !input.previousValue
+    || typeof input.previousValue !== "object"
+    || Array.isArray(input.previousValue)
+    || !input.value
+    || typeof input.value !== "object"
+    || Array.isArray(input.value)
+    || new TextEncoder().encode(JSON.stringify(input.value)).byteLength > 100_000
+    || input.changedByLabel.trim().length < 1
+    || input.changedByLabel.trim().length > 120
+    || input.actorEmail.trim().length < 3
+    || input.actorEmail.trim().length > 254) {
+    throw new AppError(400, "The website settings update is invalid.", "INVALID_SETTINGS");
+  }
+
+  const { data, error } = await client.rpc("gl_website_settings_update", {
+    p_section: input.section,
+    p_expected_version: input.expectedVersion,
+    p_previous_value: input.previousValue,
+    p_value: input.value,
+    p_changed_by_user_id: input.changedByUserId,
+    p_changed_by_label: input.changedByLabel.trim(),
+    p_actor_email: normalizeEmail(input.actorEmail),
+    p_change_note: input.changeNote.trim().slice(0, 200),
+  });
+
+  if (error?.code === "40001") {
+    throw new AppError(
+      409,
+      "Website settings changed on another server. Reload the settings before saving.",
+      "SETTINGS_VERSION_CONFLICT",
+    );
+  }
+  if (error) throwDatabaseError(error, "Website settings could not be saved.");
+  if (!data || typeof data !== "object" || Array.isArray(data)) {
+    throw new AppError(503, "The website settings update was not confirmed.", "SETTINGS_WRITE_UNCONFIRMED");
+  }
+
+  const row = data as {
+    section?: WebsiteSettingsSection;
+    version?: number;
+    value?: Record<string, unknown>;
+    updated_at?: string;
+  };
+  if (
+    row.section !== input.section ||
+    !Number.isInteger(row.version) ||
+    !row.value ||
+    typeof row.value !== "object" ||
+    Array.isArray(row.value) ||
+    typeof row.updated_at !== "string"
+  ) {
+    throw new AppError(503, "The website settings response was invalid.", "SETTINGS_WRITE_UNCONFIRMED");
+  }
+
+  return {
+    section: row.section,
+    version: row.version as number,
+    value: row.value,
+    updatedAt: row.updated_at,
+  };
 }
 
 export async function assertAccountNotBanned(email: string): Promise<void> {
