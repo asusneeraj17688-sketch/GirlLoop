@@ -4,6 +4,7 @@ import type {
   AgeGroup,
   AppNotification,
   AppNotificationType,
+  CallReport,
   CallReportStatus,
   CommunityGroup,
   GroupMemberSummary,
@@ -1508,6 +1509,119 @@ type DbPersistentGroupMessage = {
   deleted_at: string | null;
   created_at: string;
 };
+
+type DbPersistentUserReport = {
+  id: string;
+  reporter_user_id: string | null;
+  reporter_username: string;
+  reported_user_id: string | null;
+  reported_username: string;
+  source: CallReport["source"];
+  call_id: string | null;
+  call_type: CallReport["callType"];
+  reason: string;
+  details: string;
+  status: CallReportStatus;
+  admin_notes: string;
+  reviewed_by_user_id: string | null;
+  created_at: string;
+  reviewed_at: string | null;
+};
+
+function mapPersistentUserReport(row: DbPersistentUserReport): CallReport {
+  return {
+    id: row.id,
+    source: row.source,
+    reporterId: row.reporter_user_id ?? "",
+    reporterUsername: row.reporter_username,
+    reportedUserId: row.reported_user_id ?? "",
+    reportedUsername: row.reported_username,
+    callId: row.call_id,
+    callType: row.call_type,
+    reason: row.reason,
+    details: row.details,
+    status: row.status,
+    adminNotes: row.admin_notes,
+    createdAt: row.created_at,
+    reviewedAt: row.reviewed_at,
+  };
+}
+
+export async function createPersistentUserReport(
+  reporter: UserProfile,
+  input: {
+    source: CallReport["source"];
+    reportedUserId: string;
+    callId?: string | null;
+    callType?: CallReport["callType"];
+    reason: string;
+    details?: string;
+  },
+): Promise<CallReport> {
+  assertValidAppUserId(reporter.id, "reporter");
+  assertValidAppUserId(input.reportedUserId, "reported");
+  const reason = input.reason.trim();
+  if (!reason || reason.length > 120) {
+    throw new AppError(400, "Please provide a short report reason.", "INVALID_REASON");
+  }
+  const details = (input.details ?? "").trim();
+  if (details.length > 1000) {
+    throw new AppError(400, "Report details must be 1000 characters or fewer.", "INVALID_DETAILS");
+  }
+
+  const client = getSupabaseAdminClient();
+  const { data, error } = await client.rpc("gl_user_report_create", {
+    p_reporter_user_id: reporter.id,
+    p_reported_user_id: input.reportedUserId,
+    p_source: input.source,
+    p_call_id: input.callId ?? null,
+    p_call_type: input.callType ?? null,
+    p_reason: reason,
+    p_details: details,
+  });
+  if (error) throwDatabaseError(error, "The safety report could not be submitted.");
+  return mapPersistentUserReport(data as DbPersistentUserReport);
+}
+
+export async function listPersistentUserReports(): Promise<CallReport[]> {
+  const client = getSupabaseAdminClient();
+  const { data, error } = await client
+    .from("girlloop_user_reports")
+    .select("*")
+    .order("created_at", { ascending: false })
+    .limit(500);
+  if (error) throwDatabaseError(error, "Safety reports could not be loaded.");
+  return ((data ?? []) as DbPersistentUserReport[]).map(mapPersistentUserReport);
+}
+
+export async function reviewPersistentUserReport(input: {
+  admin: UserProfile;
+  reportId: string;
+  status: CallReportStatus;
+  adminNotes?: string;
+  restrictCalls?: boolean;
+  restrictRandomVideo?: boolean;
+  banUser?: boolean;
+}): Promise<CallReport> {
+  if (!["admin", "super_admin", "moderator"].includes(input.admin.role)) {
+    throw new AppError(403, "Moderator access is required.", "FORBIDDEN");
+  }
+  if (!UUID_PATTERN.test(input.reportId)) {
+    throw new AppError(400, "Invalid report identifier.", "INVALID_ID");
+  }
+  const client = getSupabaseAdminClient();
+  const { data, error } = await client.rpc("gl_user_report_review", {
+    p_report_id: input.reportId,
+    p_actor_user_id: input.admin.id,
+    p_status: input.status,
+    p_admin_notes: (input.adminNotes ?? "").slice(0, 500),
+    p_restrict_calls: Boolean(input.restrictCalls),
+    p_restrict_random_video: Boolean(input.restrictRandomVideo),
+    p_ban_user: Boolean(input.banUser),
+  });
+  if (error) throwDatabaseError(error, "The safety report review could not be saved.");
+  return mapPersistentUserReport(data as DbPersistentUserReport);
+}
 
 type DbPersistentGroupReport = {
   id: string;
