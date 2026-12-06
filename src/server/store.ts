@@ -6231,6 +6231,201 @@ class GirlLoopStore {
     return { ...this.notificationConfigSettings };
   }
 
+  getWebsiteSettingsPersistenceSnapshot(section: WebsiteSettingsSection): {
+    section: WebsiteSettingsSection;
+    version: number;
+    value: Record<string, unknown>;
+    history: WebsiteSettingsHistoryEntry[];
+  } {
+    return {
+      section,
+      version: this.settingsVersions[section],
+      value: JSON.parse(JSON.stringify(this.getSectionSnapshot(section))) as Record<string, unknown>,
+      history: this.settingsHistory
+        .filter((entry) => entry.section === section)
+        .map((entry) => ({
+          ...entry,
+          value: JSON.parse(JSON.stringify(entry.value)) as Record<string, unknown>,
+        }))
+        .sort((a, b) => b.version - a.version),
+    };
+  }
+
+  getWebsiteSettingsHistoryEntry(historyId: string): WebsiteSettingsHistoryEntry | null {
+    const entry = this.settingsHistory.find((item) => item.id === historyId);
+    return entry
+      ? {
+          ...entry,
+          value: JSON.parse(JSON.stringify(entry.value)) as Record<string, unknown>,
+        }
+      : null;
+  }
+
+  private applyWebsiteSettingsSectionSnapshot(
+    section: WebsiteSettingsSection,
+    rawValue: Record<string, unknown>,
+  ) {
+    const value = JSON.parse(JSON.stringify(rawValue)) as Record<string, unknown>;
+    if (section === "branding") {
+      this.brandingSettings = { ...this.brandingSettings, ...value } as BrandingSettings;
+    } else if (section === "chat_experience") {
+      this.chatExperienceSettings = {
+        ...this.chatExperienceSettings,
+        ...value,
+        skipMessages: Array.isArray(value["skipMessages"])
+          ? (value["skipMessages"] as string[])
+          : [...this.chatExperienceSettings.skipMessages],
+      } as ChatExperienceSettings;
+    } else if (section === "payments_bank") {
+      this.paymentBankSettings = {
+        ...this.paymentBankSettings,
+        ...value,
+        quickTopupAmounts: Array.isArray(value["quickTopupAmounts"])
+          ? (value["quickTopupAmounts"] as number[])
+          : [...this.paymentBankSettings.quickTopupAmounts],
+      } as PaymentBankSettings;
+      this.premiumSettings.upiId = this.paymentBankSettings.upiId;
+      this.premiumSettings.payeeName = this.paymentBankSettings.payeeName;
+      this.premiumSettings.qrImageUrl = this.paymentBankSettings.qrImageUrl;
+    } else if (section === "referral_config") {
+      this.referralConfigSettings = {
+        ...this.referralConfigSettings,
+        ...value,
+        rules: Array.isArray(value["rules"])
+          ? (value["rules"] as string[])
+          : [...this.referralConfigSettings.rules],
+      } as ReferralConfigSettings;
+    } else if (section === "group_config") {
+      this.groupConfigSettings = { ...this.groupConfigSettings, ...value } as GroupConfigSettings;
+    } else if (section === "download_maintenance") {
+      this.downloadMaintenanceSettings = {
+        ...this.downloadMaintenanceSettings,
+        ...value,
+      } as DownloadMaintenanceSettings;
+    } else if (section === "content_pages") {
+      this.contentPagesSettings = { ...this.contentPagesSettings, ...value } as ContentPagesSettings;
+    } else {
+      this.notificationConfigSettings = {
+        ...this.notificationConfigSettings,
+        ...value,
+      } as NotificationConfigSettings;
+    }
+  }
+
+  getWebsiteSettingsPersistenceState(): {
+    sections: Partial<
+      Record<WebsiteSettingsSection, { version: number; value: Record<string, unknown> }>
+    >;
+    history: WebsiteSettingsHistoryEntry[];
+  } {
+    const sections: Partial<
+      Record<WebsiteSettingsSection, { version: number; value: Record<string, unknown> }>
+    > = {};
+    const names: WebsiteSettingsSection[] = [
+      "branding",
+      "chat_experience",
+      "payments_bank",
+      "referral_config",
+      "group_config",
+      "download_maintenance",
+      "content_pages",
+      "notification_config",
+    ];
+    for (const section of names) {
+      sections[section] = this.getWebsiteSettingsPersistenceSnapshot(section);
+      sections[section] = {
+        version: this.settingsVersions[section],
+        value: JSON.parse(JSON.stringify(this.getSectionSnapshot(section))) as Record<
+          string,
+          unknown
+        >,
+      };
+    }
+    return {
+      sections,
+      history: this.settingsHistory
+        .map((entry) => ({
+          ...entry,
+          value: JSON.parse(JSON.stringify(entry.value)) as Record<string, unknown>,
+        }))
+        .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
+        .slice(0, 250),
+    };
+  }
+
+  hydratePersistentWebsiteSettingsState(state: {
+    sections: Partial<
+      Record<WebsiteSettingsSection, { version: number; value: Record<string, unknown> }>
+    >;
+    history: WebsiteSettingsHistoryEntry[];
+  }) {
+    const names: WebsiteSettingsSection[] = [
+      "branding",
+      "chat_experience",
+      "payments_bank",
+      "referral_config",
+      "group_config",
+      "download_maintenance",
+      "content_pages",
+      "notification_config",
+    ];
+    for (const section of names) {
+      const saved = state.sections[section];
+      if (
+        saved &&
+        Number.isInteger(saved.version) &&
+        saved.version >= 1 &&
+        saved.value &&
+        typeof saved.value === "object" &&
+        !Array.isArray(saved.value)
+      ) {
+        this.applyWebsiteSettingsSectionSnapshot(section, saved.value);
+        this.settingsVersions[section] = saved.version;
+      }
+    }
+    this.settingsHistory = (Array.isArray(state.history) ? state.history : [])
+      .filter(
+        (entry) =>
+          typeof entry.id === "string" &&
+          names.includes(entry.section) &&
+          Number.isInteger(entry.version) &&
+          entry.version >= 1 &&
+          entry.value &&
+          typeof entry.value === "object" &&
+          !Array.isArray(entry.value),
+      )
+      .map((entry) => ({
+        ...entry,
+        value: JSON.parse(JSON.stringify(entry.value)) as Record<string, unknown>,
+      }))
+      .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
+      .slice(0, 250);
+    this.broadcastWebsiteConfig();
+  }
+
+  restoreWebsiteSettingsPersistenceSnapshot(snapshot: {
+    section: WebsiteSettingsSection;
+    version: number;
+    value: Record<string, unknown>;
+    history: WebsiteSettingsHistoryEntry[];
+  }) {
+    this.applyWebsiteSettingsSectionSnapshot(snapshot.section, snapshot.value);
+    this.settingsVersions[snapshot.section] = snapshot.version;
+    this.settingsHistory = [
+      ...this.settingsHistory.filter((entry) => entry.section !== snapshot.section),
+      ...snapshot.history.map((entry) => ({
+        ...entry,
+        value: JSON.parse(JSON.stringify(entry.value)) as Record<string, unknown>,
+      })),
+    ]
+      .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
+      .slice(0, 250);
+  }
+
+  publishWebsiteSettingsConfig() {
+    this.broadcastWebsiteConfig();
+  }
+
   private pushSettingsSnapshot(
     admin: StoredUser,
     section: WebsiteSettingsSection,
@@ -6259,6 +6454,7 @@ class GirlLoopStore {
     patch: Record<string, unknown>,
     note = "",
     confirmSecret?: string,
+    options: { deferAudit?: boolean; deferBroadcast?: boolean } = {},
   ): AdminWebsiteConfig {
     this.requireAdmin(admin);
     if (section === "payments_bank") {
@@ -6624,11 +6820,13 @@ class GirlLoopStore {
       section,
       note || `Updated ${section.replace("_", " ")} (v${this.settingsVersions[section]})`,
     );
-    this.recordAuditLog(admin, `update_website_settings_${section}`, "website_settings", section, {
-      version: this.settingsVersions[section],
-      note,
-    });
-    this.broadcastWebsiteConfig();
+    if (!options.deferAudit) {
+      this.recordAuditLog(admin, `update_website_settings_${section}`, "website_settings", section, {
+        version: this.settingsVersions[section],
+        note,
+      });
+    }
+    if (!options.deferBroadcast) this.broadcastWebsiteConfig();
     return this.getAdminWebsiteConfig(admin);
   }
 
@@ -6636,6 +6834,7 @@ class GirlLoopStore {
     admin: StoredUser,
     historyId: string,
     confirmSecret?: string,
+    options: { deferAudit?: boolean; deferBroadcast?: boolean } = {},
   ): AdminWebsiteConfig {
     this.requireAdmin(admin);
     const entry = this.settingsHistory.find((h) => h.id === historyId);
@@ -6699,11 +6898,13 @@ class GirlLoopStore {
 
     this.settingsVersions[entry.section] += 1;
     this.pushSettingsSnapshot(admin, entry.section, `Restored from v${entry.version}`);
-    this.recordAuditLog(admin, "restore_website_settings", "website_settings", entry.section, {
-      restoredFromVersion: entry.version,
-      newVersion: this.settingsVersions[entry.section],
-    });
-    this.broadcastWebsiteConfig();
+    if (!options.deferAudit) {
+      this.recordAuditLog(admin, "restore_website_settings", "website_settings", entry.section, {
+        restoredFromVersion: entry.version,
+        newVersion: this.settingsVersions[entry.section],
+      });
+    }
+    if (!options.deferBroadcast) this.broadcastWebsiteConfig();
     return this.getAdminWebsiteConfig(admin);
   }
 

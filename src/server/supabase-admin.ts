@@ -15,6 +15,8 @@ import type {
   UserProfile,
   WalletCreditRequest,
   WalletTransaction,
+  WebsiteSettingsHistoryEntry,
+  WebsiteSettingsSection,
 } from "../lib/types";
 import { AppError } from "./store";
 
@@ -624,6 +626,158 @@ export async function broadcastPersistentAnnouncement(
     deliveryEnabled,
     auditSaved,
   };
+}
+
+type DbWebsiteSetting = {
+  section: string;
+  version: number | string;
+  value: Record<string, unknown>;
+};
+
+type DbWebsiteSettingsHistory = {
+  id: string;
+  section: string;
+  version: number | string;
+  value: Record<string, unknown>;
+  changed_by_user_id: string;
+  changed_by_label: string;
+  change_note: string;
+  created_at: string;
+};
+
+const PERSISTENT_WEBSITE_SETTINGS_SECTIONS = new Set<WebsiteSettingsSection>([
+  "branding",
+  "chat_experience",
+  "payments_bank",
+  "referral_config",
+  "group_config",
+  "download_maintenance",
+  "content_pages",
+  "notification_config",
+]);
+
+export type PersistentWebsiteSettingsState = {
+  sections: Partial<
+    Record<WebsiteSettingsSection, { version: number; value: Record<string, unknown> }>
+  >;
+  history: WebsiteSettingsHistoryEntry[];
+};
+
+function isJsonObject(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+export async function getPersistentWebsiteSettingsState(
+  client: SupabaseClient = getSupabaseAdminClient(),
+): Promise<PersistentWebsiteSettingsState> {
+  const [settingsResult, historyResult] = await Promise.all([
+    client
+      .from("girlloop_website_settings")
+      .select("section,version,value")
+      .order("section", { ascending: true }),
+    client
+      .from("girlloop_website_settings_history")
+      .select(
+        "id,section,version,value,changed_by_user_id,changed_by_label,change_note,created_at",
+      )
+      .order("created_at", { ascending: false })
+      .order("version", { ascending: false })
+      .limit(250),
+  ]);
+
+  if (settingsResult.error) {
+    throwDatabaseError(settingsResult.error, "Website settings could not be loaded.");
+  }
+  if (historyResult.error) {
+    throwDatabaseError(historyResult.error, "Website settings history could not be loaded.");
+  }
+
+  const sections: PersistentWebsiteSettingsState["sections"] = {};
+  for (const row of (settingsResult.data ?? []) as DbWebsiteSetting[]) {
+    const version = Number(row.version);
+    if (
+      PERSISTENT_WEBSITE_SETTINGS_SECTIONS.has(row.section as WebsiteSettingsSection) &&
+      Number.isInteger(version) &&
+      version >= 1 &&
+      isJsonObject(row.value)
+    ) {
+      sections[row.section as WebsiteSettingsSection] = { version, value: row.value };
+    }
+  }
+
+  const history = ((historyResult.data ?? []) as DbWebsiteSettingsHistory[])
+    .filter((row) => {
+      const version = Number(row.version);
+      return (
+        PERSISTENT_WEBSITE_SETTINGS_SECTIONS.has(row.section as WebsiteSettingsSection) &&
+        Number.isInteger(version) &&
+        version >= 1 &&
+        isJsonObject(row.value)
+      );
+    })
+    .map(
+      (row): WebsiteSettingsHistoryEntry => ({
+        id: row.id,
+        section: row.section as WebsiteSettingsSection,
+        version: Number(row.version),
+        value: row.value,
+        changedByUserId: row.changed_by_user_id,
+        changedByLabel: row.changed_by_label,
+        changeNote: row.change_note,
+        createdAt: row.created_at,
+      }),
+    );
+
+  return { sections, history };
+}
+
+export async function updatePersistentWebsiteSettingsSection(
+  input: {
+    section: WebsiteSettingsSection;
+    expectedVersion: number;
+    previousValue: Record<string, unknown>;
+    value: Record<string, unknown>;
+    changedByUserId: string;
+    changedByLabel: string;
+    actorEmail: string;
+    changeNote: string;
+  },
+  client: SupabaseClient = getSupabaseAdminClient(),
+): Promise<{ section: WebsiteSettingsSection; version: number }> {
+  const { data, error } = await client.rpc("gl_website_settings_update", {
+    p_section: input.section,
+    p_expected_version: input.expectedVersion,
+    p_previous_value: input.previousValue,
+    p_value: input.value,
+    p_changed_by_user_id: input.changedByUserId,
+    p_changed_by_label: input.changedByLabel,
+    p_actor_email: input.actorEmail,
+    p_change_note: input.changeNote.slice(0, 200),
+  });
+
+  if (error?.code === "40001") {
+    throw new AppError(
+      409,
+      "Website settings changed on another server. Reload the settings before saving.",
+      "SETTINGS_VERSION_CONFLICT",
+    );
+  }
+  if (error) {
+    throwDatabaseError(error, "Website settings could not be saved.");
+  }
+  if (
+    !isJsonObject(data) ||
+    data["section"] !== input.section ||
+    !Number.isInteger(data["version"]) ||
+    Number(data["version"]) !== input.expectedVersion + 1
+  ) {
+    throw new AppError(
+      503,
+      "The saved website settings response was invalid.",
+      "INVALID_PERSISTENT_SETTINGS_RESPONSE",
+    );
+  }
+  return { section: input.section, version: Number(data["version"]) };
 }
 
 export async function createPersistentNotification(

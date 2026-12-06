@@ -61,6 +61,8 @@ import {
   sendPersistentDirectMessage,
   createPersistentNotification,
   broadcastPersistentAnnouncement,
+  getPersistentWebsiteSettingsState,
+  updatePersistentWebsiteSettingsSection,
   listPersistentNotifications,
   listPersistentNotificationsPage,
   markPersistentNotificationsRead,
@@ -294,6 +296,36 @@ async function restorePersistentSession(token: string | null): Promise<void> {
   serverStore.restorePersistentSession(token, saved.app_user_id, Date.parse(saved.expires_at));
 }
 
+let persistentWebsiteSettingsLoadPromise: Promise<void> | null = null;
+
+async function refreshPersistentWebsiteSettingsState(): Promise<void> {
+  const state = await getPersistentWebsiteSettingsState();
+  serverStore.hydratePersistentWebsiteSettingsState(state);
+  persistentWebsiteSettingsLoadPromise = Promise.resolve();
+}
+
+async function ensurePersistentWebsiteSettingsLoaded(): Promise<void> {
+  if (!isPersistentAuthConfigured()) return;
+  if (!persistentWebsiteSettingsLoadPromise) {
+    persistentWebsiteSettingsLoadPromise = getPersistentWebsiteSettingsState()
+      .then((state) => {
+        serverStore.hydratePersistentWebsiteSettingsState(state);
+      })
+      .catch((error) => {
+        persistentWebsiteSettingsLoadPromise = null;
+        console.error("[GirlLoop website settings persistence]", {
+          code: error instanceof AppError ? error.code : "UNKNOWN",
+        });
+        throw new AppError(
+          503,
+          "Website settings storage is unavailable. Please try again later.",
+          "WEBSITE_SETTINGS_NOT_READY",
+        );
+      });
+  }
+  await persistentWebsiteSettingsLoadPromise;
+}
+
 async function persistUserAndSession(userId: string, token: string): Promise<void> {
   if (!isPersistentAuthConfigured()) return;
   const snapshot = serverStore.getPersistentAccountSnapshot(userId);
@@ -455,6 +487,9 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       requirePersistentAuthConfiguration();
     }
     await restorePersistentSession(token);
+    if (!(method === "GET" && (path === "/api/health" || path === "/api/ready"))) {
+      await ensurePersistentWebsiteSettingsLoaded();
+    }
     verifyMutationCsrf(request, viaCookie);
 
     if (method === "GET" && path === "/api/health") {
@@ -2287,12 +2322,56 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       const body = await readJson<{ confirmSecret?: string }>(request).catch(() => ({
         confirmSecret: undefined,
       }));
+      const persistent = isPersistentAuthConfigured();
+      const historyEntry = serverStore.getWebsiteSettingsHistoryEntry(historyId);
+      const previousSnapshot = persistent && historyEntry
+        ? serverStore.getWebsiteSettingsPersistenceSnapshot(historyEntry.section)
+        : null;
+      const websiteConfig = serverStore.adminRestoreWebsiteSettingsVersion(
+        currentUser,
+        historyId,
+        body.confirmSecret,
+        persistent ? { deferAudit: true, deferBroadcast: true } : undefined,
+      );
+      if (persistent && previousSnapshot && historyEntry) {
+        const updatedSnapshot = serverStore.getWebsiteSettingsPersistenceSnapshot(
+          historyEntry.section,
+        );
+        try {
+          await updatePersistentWebsiteSettingsSection({
+            section: historyEntry.section,
+            expectedVersion: previousSnapshot.version,
+            previousValue: previousSnapshot.value,
+            value: updatedSnapshot.value,
+            changedByUserId: currentUser.id,
+            changedByLabel: currentUser.username || currentUser.email,
+            actorEmail: currentUser.email,
+            changeNote: `Restored from v${historyEntry.version}`,
+          });
+          try {
+            await refreshPersistentWebsiteSettingsState();
+          } catch (refreshError) {
+            persistentWebsiteSettingsLoadPromise = null;
+            console.warn("[GirlLoop website settings refresh]", {
+              code: refreshError instanceof AppError ? refreshError.code : "UNKNOWN",
+            });
+          }
+        } catch (error) {
+          serverStore.restoreWebsiteSettingsPersistenceSnapshot(previousSnapshot);
+          if (error instanceof AppError && error.code === "SETTINGS_VERSION_CONFLICT") {
+            try {
+              await refreshPersistentWebsiteSettingsState();
+            } catch {
+              persistentWebsiteSettingsLoadPromise = null;
+            }
+          }
+          throw error;
+        }
+      }
       return jsonResponse({
-        websiteConfig: serverStore.adminRestoreWebsiteSettingsVersion(
-          currentUser,
-          historyId,
-          body.confirmSecret,
-        ),
+        websiteConfig: persistent
+          ? serverStore.getAdminWebsiteConfig(currentUser)
+          : websiteConfig,
       });
     }
 
@@ -2321,14 +2400,58 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       const { patch: explicitPatch, note, confirmSecret, ...rest } = body;
       const payloadPatch =
         explicitPatch && typeof explicitPatch === "object" ? explicitPatch : rest;
+      const persistent = isPersistentAuthConfigured();
+      const previousSnapshot = persistent
+        ? serverStore.getWebsiteSettingsPersistenceSnapshot(section)
+        : null;
+      const websiteConfig = serverStore.adminUpdateWebsiteSettingsSection(
+        currentUser,
+        section,
+        payloadPatch,
+        typeof note === "string" ? note : "",
+        typeof confirmSecret === "string" ? confirmSecret : undefined,
+        persistent ? { deferAudit: true, deferBroadcast: true } : undefined,
+      );
+      if (persistent && previousSnapshot) {
+        const updatedSnapshot = serverStore.getWebsiteSettingsPersistenceSnapshot(section);
+        const newHistoryEntry = updatedSnapshot.history.find(
+          (entry) => entry.version === updatedSnapshot.version,
+        );
+        try {
+          await updatePersistentWebsiteSettingsSection({
+            section,
+            expectedVersion: previousSnapshot.version,
+            previousValue: previousSnapshot.value,
+            value: updatedSnapshot.value,
+            changedByUserId: currentUser.id,
+            changedByLabel: currentUser.username || currentUser.email,
+            actorEmail: currentUser.email,
+            changeNote: newHistoryEntry?.changeNote ?? (typeof note === "string" ? note : ""),
+          });
+          try {
+            await refreshPersistentWebsiteSettingsState();
+          } catch (refreshError) {
+            persistentWebsiteSettingsLoadPromise = null;
+            console.warn("[GirlLoop website settings refresh]", {
+              code: refreshError instanceof AppError ? refreshError.code : "UNKNOWN",
+            });
+          }
+        } catch (error) {
+          serverStore.restoreWebsiteSettingsPersistenceSnapshot(previousSnapshot);
+          if (error instanceof AppError && error.code === "SETTINGS_VERSION_CONFLICT") {
+            try {
+              await refreshPersistentWebsiteSettingsState();
+            } catch {
+              persistentWebsiteSettingsLoadPromise = null;
+            }
+          }
+          throw error;
+        }
+      }
       return jsonResponse({
-        websiteConfig: serverStore.adminUpdateWebsiteSettingsSection(
-          currentUser,
-          section,
-          payloadPatch,
-          typeof note === "string" ? note : "",
-          typeof confirmSecret === "string" ? confirmSecret : undefined,
-        ),
+        websiteConfig: persistent
+          ? serverStore.getAdminWebsiteConfig(currentUser)
+          : websiteConfig,
       });
     }
 
