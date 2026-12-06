@@ -80,6 +80,10 @@ import {
   requestWalletCredit,
   reviewWalletCreditRequest,
   setPersistentAccountBan,
+  createPersistentReferralClaim,
+  getPersistentReferralRecordsForUser,
+  listPersistentReferralRecordsForAdmin,
+  reversePersistentReferralReward,
 } from "./supabase-admin";
 
 const SESSION_COOKIE_NAME = "gl_session";
@@ -793,8 +797,29 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         ...(body.referralCode !== undefined ? { referralCode: body.referralCode } : {}),
       });
       await persistUserAndSession(result.user.id, result.token);
+      let referralApplied = false;
+      if (isPersistentAuthConfigured() && body.referralCode?.trim()) {
+        try {
+          const referral = await createPersistentReferralClaim({
+            referredUserId: result.user.id,
+            referralCode: body.referralCode,
+          });
+          if (referral) {
+            referralApplied = true;
+            const storedAccount = serverStore.users.get(result.user.id);
+            if (storedAccount) {
+              storedAccount.referredByUserId = referral.referrerUserId;
+              await persistUserAndSession(result.user.id, result.token);
+            }
+          }
+        } catch (error) {
+          console.warn("[GirlLoop referral claim]", {
+            code: error instanceof AppError ? error.code : "UNKNOWN",
+          });
+        }
+      }
       persistenceUserIds.add(result.user.id);
-      return jsonResponse({ user: result.user, token: result.token }, 201, {
+      return jsonResponse({ user: result.user, token: result.token, referralApplied }, 201, {
         "set-cookie": buildSessionCookie(request, result.token, 7 * 24 * 3600),
       });
     }
@@ -1835,6 +1860,21 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
 
     // ==================== REFERRALS ====================
     if (method === "GET" && path === "/api/referrals") {
+      if (isPersistentAuthConfigured()) {
+        const referrals = await getPersistentReferralRecordsForUser(currentUser.id);
+        const rewarded = referrals.filter((referral) => referral.status === "rewarded");
+        return jsonResponse({
+          referralCode: currentUser.referralCode,
+          rewardPerConversionInr: serverStore.referralConfigSettings.rewardAmountInr,
+          referralsEnabled: serverStore.referralConfigSettings.enabled,
+          totalReferrals: referrals.length,
+          pendingReferrals: referrals.filter((referral) => referral.status === "pending").length,
+          rewardedReferrals: rewarded.length,
+          totalEarnedInr: rewarded.reduce((total, referral) => total + referral.rewardAmountInr, 0),
+          referrals,
+          rules: [...serverStore.referralConfigSettings.rules],
+        });
+      }
       return jsonResponse(serverStore.getReferralOverview(currentUser));
     }
 
@@ -1891,14 +1931,20 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
             groupReports: canReviewGroups ? await listPersistentGroupReports() : [],
           }
         : {};
-      const walletData =
-        currentUser.role === "super_admin" || currentUser.role === "admin"
-          ? await listAdminWalletData()
-          : { wallets: [], walletTransactions: [], walletCreditRequests: [] };
+      const canSeeFinance =
+        currentUser.role === "super_admin" || currentUser.role === "admin";
+      const walletData = canSeeFinance
+        ? await listAdminWalletData()
+        : { wallets: [], walletTransactions: [], walletCreditRequests: [] };
+      const referralData =
+        canSeeFinance && isPersistentAuthConfigured()
+          ? { referrals: await listPersistentReferralRecordsForAdmin() }
+          : {};
       return jsonResponse({
         ...overview,
         ...groupData,
         ...walletData,
+        ...referralData,
         envStatus: getSafeCallingEnvStatus(),
       });
     }
@@ -2244,13 +2290,16 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       const body = await readJson<{ reason?: string }>(request).catch(() => ({
         reason: "Reversed by administrator",
       }));
-      return jsonResponse({
-        referral: serverStore.adminReverseReferralReward(
-          currentUser,
-          referralId,
-          body.reason ?? "Reversed by administrator",
-        ),
-      });
+      serverStore.requireAdmin(currentUser);
+      const reason = body.reason ?? "Reversed by administrator";
+      const referral = isPersistentAuthConfigured()
+        ? await reversePersistentReferralReward({
+            referralId,
+            reason,
+            adminEmail: currentUser.email,
+          })
+        : serverStore.adminReverseReferralReward(currentUser, referralId, reason);
+      return jsonResponse({ referral });
     }
 
     if (method === "PATCH" && path === "/api/admin/ads/settings") {

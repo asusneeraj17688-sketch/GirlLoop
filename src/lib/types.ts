@@ -550,6 +550,7 @@ export type ReferralRecord = {
   createdAt: string;
   rewardedAt: string | null;
   reversedAt: string | null;
+  amountClawedBackInr?: number;
 };
 
 export type ReferralOverview = {
