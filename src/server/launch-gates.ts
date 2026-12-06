@@ -48,7 +48,7 @@ export function isSafeDuringProductionLaunchHold(method: string, path: string): 
   // friendship and deny blocked or banned accounts.
   if (
     (normalizedMethod === "GET" || normalizedMethod === "POST") &&
-    /^\\/api\\/messages\\/[^/]+$/.test(path)
+    /^\/api\/messages\/[^/]+$/.test(path)
   ) {
     return true;
   }
