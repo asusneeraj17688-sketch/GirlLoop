@@ -28,11 +28,6 @@ jobs:
       - name: Install locked dependencies
         run: bun install --frozen-lockfile
 
-      - name: Diagnose Supabase admin formatter
-        run: |
-          bunx prettier --write src/server/supabase-admin.ts
-          git diff -- src/server/supabase-admin.ts
-
       - name: Check formatting
         run: >
           bunx prettier --check
