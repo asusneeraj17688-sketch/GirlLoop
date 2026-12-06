@@ -8,6 +8,8 @@ vi.mock("@/server/api-rate-limit", () => ({
 
 vi.mock("@/server/supabase-admin", () => ({
   assertAccountNotBanned: vi.fn(async () => undefined),
+  createPersistentReferralClaim: vi.fn(async () => null),
+  getPersistentReferralRecordsForUser: vi.fn(async () => []),
   isPersistentAuthConfigured: vi.fn(() => false),
   checkPersistentAuthStorage: vi.fn(async () => undefined),
   requirePersistentAuthConfiguration: vi.fn(),
