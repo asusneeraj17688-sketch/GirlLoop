@@ -47,6 +47,36 @@ describe("API rate-limit enforcement", () => {
     );
   });
 
+  it("blocks login attempts against one normalized email across different IPs", async () => {
+    vi.mocked(consumeApiRateLimit)
+      .mockResolvedValueOnce({ allowed: true, retryAfterSeconds: 60 })
+      .mockResolvedValueOnce({ allowed: false, retryAfterSeconds: 211 });
+
+    const response = await handleApiRequest(
+      new Request("https://girlloop.example/api/auth/login", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-forwarded-for": "198.51.100.44",
+        },
+        body: JSON.stringify({ email: "  Person@Example.com  ", password: "wrong" }),
+      }),
+    );
+
+    expect(response?.status).toBe(429);
+    expect(response?.headers.get("retry-after")).toBe("211");
+    await expect(response?.json()).resolves.toMatchObject({ code: "RATE_LIMITED" });
+    expect(consumeApiRateLimit).toHaveBeenNthCalledWith(
+      2,
+      {
+        scope: "auth-login-email",
+        identifier: "person@example.com",
+        limit: 10,
+        windowSeconds: 900,
+      },
+    );
+  });
+
   it("does not apply auth IP limits to ordinary health checks", async () => {
     const response = await handleApiRequest(new Request("https://girlloop.example/api/health"));
     expect(response?.status).toBe(200);
