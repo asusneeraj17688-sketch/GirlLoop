@@ -740,6 +740,7 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
           throw new AppError(409, "An account with this email already exists.", "EMAIL_TAKEN");
         }
       }
+      const persistentAuth = isPersistentAuthConfigured();
       const result = serverStore.signup({
         email: body.email ?? "",
         password: body.password ?? "",
@@ -751,11 +752,29 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         ...(parsedAge !== undefined ? { age: parsedAge } : {}),
         ...(body.dob !== undefined ? { dob: body.dob } : {}),
         ...(body.interests !== undefined ? { interests: body.interests } : {}),
-        ...(body.referralCode !== undefined ? { referralCode: body.referralCode } : {}),
+        ...(!persistentAuth && body.referralCode !== undefined
+          ? { referralCode: body.referralCode }
+          : {}),
       });
       await persistUserAndSession(result.user.id, result.token);
       persistenceUserIds.add(result.user.id);
-      return jsonResponse({ user: result.user, token: result.token }, 201, {
+
+      let referralApplied = !persistentAuth && Boolean(result.user.referredByUserId);
+      if (persistentAuth && body.referralCode?.trim()) {
+        try {
+          const referral = await createPersistentReferralClaim({
+            referredUserId: result.user.id,
+            referralCode: body.referralCode,
+          });
+          referralApplied = Boolean(referral);
+        } catch (error) {
+          console.warn("[GirlLoop referral claim]", {
+            code: error instanceof AppError ? error.code : "UNKNOWN",
+          });
+        }
+      }
+
+      return jsonResponse({ user: result.user, token: result.token, referralApplied }, 201, {
         "set-cookie": buildSessionCookie(request, result.token, 7 * 24 * 3600),
       });
     }
@@ -1796,7 +1815,19 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
 
     // ==================== REFERRALS ====================
     if (method === "GET" && path === "/api/referrals") {
-      return jsonResponse(serverStore.getReferralOverview(currentUser));
+      const overview = serverStore.getReferralOverview(currentUser);
+      if (!isPersistentAuthConfigured()) return jsonResponse(overview);
+
+      const referrals = await getPersistentReferralRecordsForUser(currentUser.id);
+      const rewarded = referrals.filter((referral) => referral.status === "rewarded");
+      return jsonResponse({
+        ...overview,
+        totalReferrals: referrals.length,
+        pendingReferrals: referrals.filter((referral) => referral.status === "pending").length,
+        rewardedReferrals: rewarded.length,
+        totalEarnedInr: rewarded.reduce((total, referral) => total + referral.rewardAmountInr, 0),
+        referrals,
+      });
     }
 
     // ==================== ABUSE REPORTS ====================
