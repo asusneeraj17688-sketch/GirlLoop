@@ -28,11 +28,6 @@ jobs:
       - name: Install locked dependencies
         run: bun install --frozen-lockfile
 
-      - name: Diagnose backend formatter
-        run: |
-          bunx prettier --write src/server/store.ts
-          git diff -- src/server/store.ts
-
       - name: Check formatting
         run: >
           bunx prettier --check
