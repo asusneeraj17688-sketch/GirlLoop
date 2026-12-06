@@ -1108,6 +1108,9 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     if (method === "POST" && path === "/api/privacy/requests") {
       const body = await readJson<{ requestType?: unknown }>(request);
       if (
+        !body ||
+        typeof body !== "object" ||
+        Array.isArray(body) ||
         Object.keys(body).some((key) => key !== "requestType") ||
         (body.requestType !== "access_export" && body.requestType !== "deletion")
       ) {
