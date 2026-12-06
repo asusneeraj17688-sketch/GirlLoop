@@ -29,6 +29,14 @@ vi.mock("@/server/supabase-admin", () => ({
   removePersistentUserBlock: vi.fn(async () => undefined),
   listPersistentDirectMessages: vi.fn(async () => []),
   listPersistentNotifications: vi.fn(async () => []),
+  broadcastPersistentAnnouncement: vi.fn(async () => ({
+    broadcastId: "test-announcement",
+    sentCount: 0,
+    failedCount: 0,
+    complete: true,
+    deliveryEnabled: true,
+    auditSaved: true,
+  })),
   createPersistentNotification: vi.fn(
     async (input: {
       recipientUserId: string;

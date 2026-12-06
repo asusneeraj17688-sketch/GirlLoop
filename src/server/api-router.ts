@@ -60,6 +60,7 @@ import {
   listPersistentDirectMessages,
   sendPersistentDirectMessage,
   createPersistentNotification,
+  broadcastPersistentAnnouncement,
   listPersistentNotifications,
   listPersistentNotificationsPage,
   markPersistentNotificationsRead,
@@ -2338,6 +2339,23 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         targetUrl?: string;
         audience?: "all" | "adult" | "teen" | "premium";
       }>(request);
+      if (isPersistentAuthConfigured()) {
+        const result = await broadcastPersistentAnnouncement({
+          adminUserId: currentUser.id,
+          adminEmail: currentUser.email,
+          title: body.title ?? "",
+          body: body.body ?? "",
+          ...(body.targetUrl !== undefined ? { targetUrl: body.targetUrl } : {}),
+          ...(body.audience !== undefined ? { audience: body.audience } : {}),
+          ...(request.headers.get("idempotency-key")
+            ? { idempotencyKey: request.headers.get("idempotency-key")! }
+            : {}),
+          notificationsEnabled: serverStore.notificationConfigSettings.notificationsEnabled,
+          announcementsEnabled: serverStore.notificationConfigSettings.announcementsEnabled,
+          premiumEnabled: serverStore.premiumSettings.premiumEnabled,
+        });
+        return jsonResponse(result, result.complete ? 201 : 207);
+      }
       return jsonResponse(
         serverStore.adminBroadcastAnnouncement(currentUser, {
           title: body.title ?? "",

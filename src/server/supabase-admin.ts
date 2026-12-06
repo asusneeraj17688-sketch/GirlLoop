@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type {
   AgeGroup,
@@ -467,16 +467,174 @@ export async function markPersistentNotificationsRead(
   if (error) throwDatabaseError(error, "Notification read status could not be saved.");
 }
 
-export async function createPersistentNotification(input: {
-  recipientUserId: string;
-  type: AppNotificationType;
-  title: string;
-  body: string;
-  targetUrl?: string | null;
-  metadata?: Record<string, unknown>;
-  dedupeKey: string;
-}): Promise<AppNotification> {
-  const client = getSupabaseAdminClient();
+export type PersistentAnnouncementAudience = "all" | "adult" | "teen" | "premium";
+
+export type PersistentAnnouncementResult = {
+  broadcastId: string;
+  sentCount: number;
+  failedCount: number;
+  complete: boolean;
+  deliveryEnabled: boolean;
+  auditSaved: boolean;
+};
+
+type PersistentAnnouncementAccount = {
+  app_user_id: string;
+  profile_data: Record<string, unknown> | null;
+};
+
+const ANNOUNCEMENT_ACCOUNT_PAGE_SIZE = 500;
+const ANNOUNCEMENT_DELIVERY_CONCURRENCY = 10;
+
+export async function broadcastPersistentAnnouncement(
+  input: {
+    adminUserId: string;
+    adminEmail: string;
+    title: string;
+    body: string;
+    targetUrl?: string;
+    audience?: PersistentAnnouncementAudience;
+    idempotencyKey?: string;
+    notificationsEnabled: boolean;
+    announcementsEnabled: boolean;
+    premiumEnabled: boolean;
+  },
+  client: SupabaseClient = getSupabaseAdminClient(),
+): Promise<PersistentAnnouncementResult> {
+  const title = input.title.trim().slice(0, 100);
+  const body = input.body.trim().slice(0, 500);
+  if (title.length < 2 || body.length < 3) {
+    throw new AppError(400, "Announcement title and message are required.", "INVALID_ANNOUNCEMENT");
+  }
+
+  const audience = input.audience ?? "all";
+  if (!["all", "adult", "teen", "premium"].includes(audience)) {
+    throw new AppError(400, "Choose a valid announcement audience.", "INVALID_ANNOUNCEMENT_AUDIENCE");
+  }
+
+  const suppliedKey = input.idempotencyKey?.trim();
+  if (suppliedKey && !/^[A-Za-z0-9_-]{1,80}$/.test(suppliedKey)) {
+    throw new AppError(400, "Announcement request key is invalid.", "INVALID_IDEMPOTENCY_KEY");
+  }
+  const broadcastId = suppliedKey || randomUUID();
+  const requestedTarget = input.targetUrl?.trim() ?? "";
+  const targetUrl =
+    requestedTarget.startsWith("/") &&
+    !requestedTarget.startsWith("//") &&
+    requestedTarget.length <= 2048
+      ? requestedTarget
+      : "/notifications";
+  const deliveryEnabled = input.notificationsEnabled && input.announcementsEnabled;
+
+  let sentCount = 0;
+  let failedCount = 0;
+  let offset = 0;
+
+  if (deliveryEnabled) {
+    while (true) {
+      const { data, error } = await client
+        .from("girlloop_app_accounts")
+        .select("app_user_id,profile_data")
+        .order("app_user_id", { ascending: true })
+        .range(offset, offset + ANNOUNCEMENT_ACCOUNT_PAGE_SIZE - 1);
+
+      if (error) {
+        console.error("[GirlLoop announcement] recipient scan failed", {
+          code: typeof error.code === "string" ? error.code : "UNKNOWN",
+        });
+        failedCount++;
+        break;
+      }
+
+      const accounts = (data ?? []) as PersistentAnnouncementAccount[];
+      const recipients = accounts.filter((account) =>
+        isPersistentAnnouncementRecipient(account.profile_data, audience, {
+          premiumEnabled: input.premiumEnabled,
+        }),
+      );
+
+      for (
+        let batchStart = 0;
+        batchStart < recipients.length;
+        batchStart += ANNOUNCEMENT_DELIVERY_CONCURRENCY
+      ) {
+        const batch = recipients.slice(
+          batchStart,
+          batchStart + ANNOUNCEMENT_DELIVERY_CONCURRENCY,
+        );
+        const outcomes = await Promise.allSettled(
+          batch.map((account) =>
+            createPersistentNotification(
+              {
+                recipientUserId: account.app_user_id,
+                type: "announcement",
+                title: `[Announcement] ${title}`,
+                body,
+                targetUrl,
+                metadata: {
+                  fromAdminId: input.adminUserId,
+                  isAnnouncement: true,
+                  broadcastId,
+                },
+                dedupeKey: `admin-announcement:${broadcastId}:${account.app_user_id}`,
+              },
+              client,
+            ),
+          ),
+        );
+        for (const outcome of outcomes) {
+          if (outcome.status === "fulfilled") sentCount++;
+          else failedCount++;
+        }
+      }
+
+      if (accounts.length < ANNOUNCEMENT_ACCOUNT_PAGE_SIZE) break;
+      offset += accounts.length;
+    }
+  }
+
+  const { error: auditError } = await client.from("girlloop_admin_audit").insert({
+    actor_email: input.adminEmail.trim().toLowerCase(),
+    action: "broadcast_announcement",
+    target_email: "*",
+    details: {
+      broadcastId,
+      title,
+      audience,
+      sentCount,
+      failedCount,
+      deliveryEnabled,
+    },
+  });
+  const auditSaved = !auditError;
+  if (auditError) {
+    console.error("[GirlLoop announcement] audit persistence failed", {
+      code: typeof auditError.code === "string" ? auditError.code : "UNKNOWN",
+    });
+  }
+
+  return {
+    broadcastId,
+    sentCount,
+    failedCount,
+    complete: deliveryEnabled && failedCount === 0 && auditSaved,
+    deliveryEnabled,
+    auditSaved,
+  };
+}
+
+export async function createPersistentNotification(
+  input: {
+    recipientUserId: string;
+    type: AppNotificationType;
+    title: string;
+    body: string;
+    targetUrl?: string | null;
+    metadata?: Record<string, unknown>;
+    dedupeKey: string;
+  },
+  client: SupabaseClient = getSupabaseAdminClient(),
+): Promise<AppNotification> {
   const { data, error } = await client.rpc("gl_notification_create", {
     p_recipient_user_id: input.recipientUserId,
     p_notification_type: input.type,

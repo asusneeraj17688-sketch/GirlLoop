@@ -508,6 +508,7 @@ function Admin() {
   const [annTitle, setAnnTitle] = useState("");
   const [annBody, setAnnBody] = useState("");
   const [annTargetUrl, setAnnTargetUrl] = useState("/notifications");
+  const [announcementRequestKey, setAnnouncementRequestKey] = useState(() => crypto.randomUUID());
   const [annAudience, setAnnAudience] = useState<"all" | "adult" | "teen" | "premium">("all");
   const [sendingAnn, setSendingAnn] = useState(false);
 
@@ -1244,8 +1245,15 @@ function Admin() {
     e.preventDefault();
     setSendingAnn(true);
     try {
-      const res = await apiRequest<{ sentCount: number }>("/api/admin/announcements", {
+      const res = await apiRequest<{
+        sentCount: number;
+        failedCount?: number;
+        complete?: boolean;
+        deliveryEnabled?: boolean;
+        auditSaved?: boolean;
+      }>("/api/admin/announcements", {
         method: "POST",
+        headers: { "Idempotency-Key": announcementRequestKey },
         body: JSON.stringify({
           title: annTitle.trim(),
           body: annBody.trim(),
@@ -1253,9 +1261,18 @@ function Admin() {
           audience: annAudience,
         }),
       });
-      toast.success(`Announcement delivered to ${res.sentCount} user(s).`);
-      setAnnTitle("");
-      setAnnBody("");
+      if (res.deliveryEnabled === false) {
+        toast.error("Announcement delivery is disabled in global notification settings.");
+      } else if (res.complete === false || res.auditSaved === false) {
+        toast.error(
+          `Partial broadcast: ${res.sentCount} delivered; ${res.failedCount ?? 0} failed. Retry uses the same request key, so completed deliveries will not be duplicated.`,
+        );
+      } else {
+        toast.success(`Announcement delivered to ${res.sentCount} user(s).`);
+        setAnnTitle("");
+        setAnnBody("");
+        setAnnouncementRequestKey(crypto.randomUUID());
+      }
       await loadOverview();
     } catch (err) {
       toast.error(err instanceof ApiRequestError ? err.message : "Broadcast failed.");

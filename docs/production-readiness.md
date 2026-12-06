@@ -250,6 +250,14 @@ The random-video engine now requires `ageVerified === true` and an adult age gro
 
 **Migration note:** no application accounts exist in the inspected staging account table, and the live older project does not yet contain the new custom account table. Before any future cutover that includes existing custom account rows, a tracked migration must clear any legacy `profile_data.ageVerified=true` values that came from self-declaration. The connected desktop required to generate the repository migration with the Supabase CLI was offline during this work, so no untracked remote database change was made.
 
+## Stage 23 — durable administrator announcements (6 December 2026)
+
+The production-configured admin announcement endpoint now reads recipients from the durable `girlloop_app_accounts` table and writes each in-app notification through the existing `gl_notification_create` RPC, which atomically inserts the notification and its outbox event. It pages account records, uses bounded delivery concurrency, applies per-account announcement preferences, excludes banned/inactive/operations accounts, writes a durable admin audit entry, and reports partial delivery failures. The UI supplies an idempotency key so a retry does not duplicate already-created notifications.
+
+Age-specific announcement audiences now require provider-verified age group, not a self-declared age. Until the age-assurance provider exists, self-declared accounts receive only general announcements. This change uses the existing database schema and RPC; no new migration or public database grants were added.
+
+The site-settings, moderation, calling, referral, and download configuration objects are still held in process memory and remain a separate persistence task. This stage does not change the public launch hold, enable public signup, or activate stranger chat/video.
+
 ## Current engineering checkpoint — 5 December 2026 (Stages 13–16)
 
 This checkpoint supersedes the older PR/deployment snapshots above wherever they conflict.
