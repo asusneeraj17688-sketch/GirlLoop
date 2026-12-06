@@ -217,8 +217,8 @@ export function AgeGateScreen({ onVerified }: { onVerified?: () => void }) {
                 className="mt-0.5 h-4 w-4 accent-[#1d4ed8]"
               />
               <span>
-                I confirm the age I entered is accurate. This sets my declared age space only;
-                it does not verify my age.
+                I confirm the age I entered is accurate. This sets my declared age space only; it does not
+                verify my age.
               </span>
             </label>
 
