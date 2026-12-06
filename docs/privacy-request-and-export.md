@@ -35,8 +35,13 @@ The export:
   operational logs, or admin data.
 - States clearly that the displayed age group is self-declared and is not provider-verified.
 
-A broader access request is recorded for separate manual review. The immediate export is not a full
+A broader access request is recorded for subsequent handling. The immediate export is not a full
 database export or legal completeness certification.
+
+This stage adds intake and account-visible history only. It does not provide a staff review queue,
+case assignment, response/notification delivery, identity re-verification, appeal handling, or service
+time targets. Requests remain pending until an adult accountable operator has a staffed and approved
+review process in place; a saved request must not be treated as a completed response.
 
 ## Deletion handling
 
