@@ -1,5 +1,9 @@
 import { vi } from "vitest";
-import type { AppNotification, AppNotificationType } from "@/lib/types";
+import type {
+  AppNotification,
+  AppNotificationType,
+  WebsiteSettingsSection,
+} from "@/lib/types";
 import "@testing-library/jest-dom/vitest";
 
 vi.mock("@/server/api-rate-limit", () => ({
@@ -9,6 +13,13 @@ vi.mock("@/server/api-rate-limit", () => ({
 vi.mock("@/server/supabase-admin", () => ({
   assertAccountNotBanned: vi.fn(async () => undefined),
   isPersistentAuthConfigured: vi.fn(() => false),
+  getPersistentWebsiteSettingsState: vi.fn(async () => ({ sections: {}, history: [] })),
+  updatePersistentWebsiteSettingsSection: vi.fn(
+    async (input: { section: WebsiteSettingsSection; expectedVersion: number }) => ({
+      section: input.section,
+      version: input.expectedVersion + 1,
+    }),
+  ),
   checkPersistentAuthStorage: vi.fn(async () => undefined),
   requirePersistentAuthConfiguration: vi.fn(),
   findPersistentAppAccountByEmail: vi.fn(async () => null),

@@ -6332,7 +6332,6 @@ class GirlLoopStore {
       "notification_config",
     ];
     for (const section of names) {
-      sections[section] = this.getWebsiteSettingsPersistenceSnapshot(section);
       sections[section] = {
         version: this.settingsVersions[section],
         value: JSON.parse(JSON.stringify(this.getSectionSnapshot(section))) as Record<
