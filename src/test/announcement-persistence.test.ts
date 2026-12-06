@@ -152,16 +152,13 @@ describe("durable administrator announcements", () => {
     );
 
     expect(result.sentCount).toBe(1);
-    expect(fake.rpcCalls.map((call) => call["p_recipient_user_id"])).toEqual([
-      "verified-adult",
-    ]);
+    expect(fake.rpcCalls.map((call) => call["p_recipient_user_id"])).toEqual(["verified-adult"]);
   });
 
   it("returns partial delivery accurately and retains the same idempotency key", async () => {
-    const fake = createFakeSupabase(
-      [account("account-1"), account("account-2")],
-      { failRecipientIds: ["account-2"] },
-    );
+    const fake = createFakeSupabase([account("account-1"), account("account-2")], {
+      failRecipientIds: ["account-2"],
+    });
 
     const result = await broadcastPersistentAnnouncement(broadcastInput, fake.client);
 
@@ -202,10 +199,7 @@ describe("durable administrator announcements", () => {
     const scanFailure = createFakeSupabase([account("account-1")], {
       accountReadError: { code: "PGRST000" },
     });
-    const scanResult = await broadcastPersistentAnnouncement(
-      broadcastInput,
-      scanFailure.client,
-    );
+    const scanResult = await broadcastPersistentAnnouncement(broadcastInput, scanFailure.client);
 
     expect(scanResult.complete).toBe(false);
     expect(scanResult.failedCount).toBeGreaterThan(0);
@@ -214,10 +208,7 @@ describe("durable administrator announcements", () => {
     const auditFailure = createFakeSupabase([account("account-1")], {
       auditError: { code: "PGRST000" },
     });
-    const auditResult = await broadcastPersistentAnnouncement(
-      broadcastInput,
-      auditFailure.client,
-    );
+    const auditResult = await broadcastPersistentAnnouncement(broadcastInput, auditFailure.client);
 
     expect(auditResult.complete).toBe(false);
     expect(auditResult.auditSaved).toBe(false);
