@@ -28,6 +28,11 @@ jobs:
       - name: Install locked dependencies
         run: bun install --frozen-lockfile
 
+      - name: Diagnose admin formatter
+        run: |
+          bunx prettier --write src/routes/admin.tsx
+          git diff -- src/routes/admin.tsx
+
       - name: Check formatting
         run: >
           bunx prettier --check
