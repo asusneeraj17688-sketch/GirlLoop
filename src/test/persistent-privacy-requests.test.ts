@@ -15,6 +15,15 @@ function createAccount(label: string) {
   });
 }
 
+function createStaffAccount(label: string, role: "admin" | "super_admin" | "moderator" | "support_agent") {
+  const account = createAccount(label);
+  const stored = serverStore.users.get(account.user.id);
+  if (!stored) throw new Error("Test staff account missing");
+  stored.role = role;
+  enableStoredSession(account);
+  return account;
+}
+
 function enableStoredSession(account: ReturnType<typeof createAccount>, guest = false) {
   const expiresAt = serverStore.getSessionExpiry(account.token);
   if (!expiresAt) throw new Error("Session expiry missing");
@@ -211,6 +220,134 @@ describe("persistent privacy requests and basic account export", () => {
     expect(response.data.scope).toContain("self-declared");
     expect(response.headers.get("cache-control")).toContain("no-store");
     expect(response.headers.get("content-disposition")).toContain("attachment");
+  });
+
+  it("allows only administrators to read the privacy request audit history", async () => {
+    const admin = createStaffAccount("PrivacyAdmin", "admin");
+    const requestId = crypto.randomUUID();
+    const events = [
+      {
+        id: crypto.randomUUID(),
+        privacyRequestId: requestId,
+        action: "claim" as const,
+        fromStatus: "pending_review" as const,
+        toStatus: "in_review" as const,
+        actorUserId: admin.user.id,
+        reasonCode: null,
+        createdAt: new Date().toISOString(),
+      },
+    ];
+    vi.mocked(secureAdmin.listPersistentPrivacyRequestEvents).mockResolvedValue(events);
+
+    const response = await apiJson<{ events: typeof events }>(
+      `/api/admin/privacy-requests/${requestId}/events`,
+      { token: admin.token },
+    );
+
+    expect(response.status).toBe(200);
+    expect(response.data.events).toEqual(events);
+    expect(secureAdmin.listPersistentPrivacyRequestEvents).toHaveBeenCalledWith(requestId);
+    expect(response.headers.get("cache-control")).toContain("no-store");
+
+    const moderator = createStaffAccount("PrivacyMod", "moderator");
+    const denied = await apiJson<{ code: string }>(
+      `/api/admin/privacy-requests/${requestId}/events`,
+      { token: moderator.token },
+    );
+    expect(denied.status).toBe(403);
+    expect(denied.data.code).toBe("FORBIDDEN");
+  });
+
+  it("lets an administrator claim a privacy request through the controlled review endpoint", async () => {
+    const admin = createStaffAccount("PrivacyClaim", "admin");
+    const requestId = crypto.randomUUID();
+    const updated = {
+      id: requestId,
+      requestType: "deletion" as const,
+      status: "in_review" as const,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      requesterUserId: crypto.randomUUID(),
+      assignedToUserId: admin.user.id,
+      reviewedByUserId: admin.user.id,
+      reviewReasonCode: null,
+      reviewedAt: new Date().toISOString(),
+    };
+    vi.mocked(secureAdmin.reviewPersistentPrivacyRequest).mockResolvedValue(updated);
+
+    const response = await apiJson<{ request: typeof updated }>(
+      `/api/admin/privacy-requests/${requestId}`,
+      {
+        method: "PATCH",
+        token: admin.token,
+        body: { action: "claim" },
+      },
+    );
+
+    expect(response.status).toBe(200);
+    expect(response.data.request).toEqual(updated);
+    expect(secureAdmin.reviewPersistentPrivacyRequest).toHaveBeenCalledWith({
+      admin: expect.objectContaining({ id: admin.user.id, role: "admin" }),
+      requestId,
+      action: "claim",
+    });
+  });
+
+  it("rejects non-admin triage actions and unsupported completion actions", async () => {
+    const moderator = createStaffAccount("PrivacyModerator", "moderator");
+    const requestId = crypto.randomUUID();
+
+    const denied = await apiJson<{ code: string }>(
+      `/api/admin/privacy-requests/${requestId}`,
+      {
+        method: "PATCH",
+        token: moderator.token,
+        body: { action: "claim" },
+      },
+    );
+    expect(denied.status).toBe(403);
+    expect(denied.data.code).toBe("FORBIDDEN");
+
+    const admin = createStaffAccount("PrivacyAdmin2", "admin");
+    const completion = await apiJson<{ code: string }>(
+      `/api/admin/privacy-requests/${requestId}`,
+      {
+        method: "PATCH",
+        token: admin.token,
+        body: { action: "complete" },
+      },
+    );
+    expect(completion.status).toBe(400);
+    expect(completion.data.code).toBe("INVALID_PRIVACY_ACTION");
+    expect(secureAdmin.reviewPersistentPrivacyRequest).not.toHaveBeenCalled();
+  });
+
+  it("requires a fixed reason code when a reviewer pauses for external action", async () => {
+    const admin = createStaffAccount("PrivacyEscalate", "super_admin");
+    const requestId = crypto.randomUUID();
+
+    const missingReason = await apiJson<{ code: string }>(
+      `/api/admin/privacy-requests/${requestId}`,
+      {
+        method: "PATCH",
+        token: admin.token,
+        body: { action: "await_external_action" },
+      },
+    );
+    expect(missingReason.status).toBe(400);
+    expect(missingReason.data.code).toBe("INVALID_PRIVACY_REASON");
+
+    const invalidReason = await apiJson<{ code: string }>(
+      `/api/admin/privacy-requests/${requestId}`,
+      {
+        method: "PATCH",
+        token: admin.token,
+        body: { action: "await_external_action", reasonCode: "free_text_note" },
+      },
+    );
+    expect(invalidReason.status).toBe(400);
+    expect(invalidReason.data.code).toBe("INVALID_PRIVACY_REASON");
+    expect(secureAdmin.reviewPersistentPrivacyRequest).not.toHaveBeenCalled();
   });
 
   it("requires a registered authenticated account for privacy endpoints", async () => {
