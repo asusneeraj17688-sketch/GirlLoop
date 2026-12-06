@@ -12,7 +12,7 @@ projects:
             region: singapore
             plan: free
             repo: https://github.com/asusneeraj17688-sketch/GirlLoop
-            branch: stage-24-truthful-presence-count
+            branch: stage-25-durable-announcement-campaigns
             buildCommand: bun install --frozen-lockfile && bun run build
             startCommand: bun run start
             healthCheckPath: /api/ready
