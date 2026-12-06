@@ -166,6 +166,18 @@ async function requestTargetsAllowlistedAdmin(request: Request): Promise<boolean
   }
 }
 
+async function requestTargetsAllowlistedStagingLogin(request: Request): Promise<boolean> {
+  try {
+    const body = await readJson<{ email?: unknown }>(request.clone());
+    return emailMatchesAllowlist(
+      normalizedEmail(body.email),
+      process.env["STAGING_LOGIN_EMAILS"],
+    );
+  } catch {
+    return false;
+  }
+}
+
 function constantTimeStringEquals(candidate: string, expected: string): boolean {
   const candidateBytes = Buffer.from(candidate, "utf8");
   const expectedBytes = Buffer.from(expected, "utf8");
@@ -424,11 +436,18 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     method === "POST" &&
     path === "/api/auth/login" &&
     (await requestTargetsAllowlistedAdmin(request));
+  const allowlistedStagingLoginDuringHold =
+    isProductionLaunchHeld() &&
+    process.env["STAGING_LOGIN_ENABLED"] === "true" &&
+    method === "POST" &&
+    path === "/api/auth/login" &&
+    (await requestTargetsAllowlistedStagingLogin(request));
 
   if (
     isProductionLaunchHeld() &&
     !isSafeDuringProductionLaunchHold(method, path) &&
-    !allowlistedAdminLoginDuringHold
+    !allowlistedAdminLoginDuringHold &&
+    !allowlistedStagingLoginDuringHold
   ) {
     return jsonResponse(
       {
