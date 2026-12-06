@@ -158,19 +158,19 @@ describe("production safety gates", () => {
   ])(
     "passes %s %s through the launch hold but still requires authentication",
     async (method, path) => {
-    vi.stubEnv("NODE_ENV", "production");
-    try {
-      const response = await handleApiRequest(
-        new Request(`https://girlloop.example${path}`, { method }),
-      );
+      vi.stubEnv("NODE_ENV", "production");
+      try {
+        const response = await handleApiRequest(
+          new Request(`https://girlloop.example${path}`, { method }),
+        );
 
-      expect(response?.status).toBe(401);
-      await expect(response?.json()).resolves.toMatchObject({
-        code: "UNAUTHORIZED",
-      });
-    } finally {
-      vi.unstubAllEnvs();
-    }
+        expect(response?.status).toBe(401);
+        await expect(response?.json()).resolves.toMatchObject({
+          code: "UNAUTHORIZED",
+        });
+      } finally {
+        vi.unstubAllEnvs();
+      }
     },
   );
 
