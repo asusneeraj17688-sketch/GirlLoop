@@ -2263,7 +2263,7 @@ export async function submitPersistentPremiumPaymentRequest(input: {
   const client = getSupabaseAdminClient();
   const { data, error } = await client.rpc("gl_premium_submit_utr", {
     p_user_id: input.userId,
-    p_utr: input.utrNumber.trim().toUpperCase().replace(/\\s+/g, ""),
+    p_utr: input.utrNumber.trim().toUpperCase().replace(/\s+/g, ""),
     p_amount_inr: input.amountInr,
     p_kind: input.kind,
     p_payment_app: input.paymentApp ?? "UPI",
