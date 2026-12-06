@@ -63,12 +63,30 @@ describe("Age verification, non-unique Name + Age, guest access, live presence, 
       }),
     ).toThrowError(/select your category/i);
 
+    expect(() =>
+      serverStore.signup({
+        email: "age_group_without_age@example.com",
+        password: "password123",
+        username: "MissingAge",
+        gender: "female",
+        ageGroup: "adult",
+      }),
+    ).toThrowError(/Enter your age or date of birth/i);
+
     // 15-year-old creates self-declared teen guest with Name + Age + Category
     const teenGuest = serverStore.verifyAge({ age: 15, name: "Maya", gender: "female" });
     expect(teenGuest.calculatedAge).toBe(15);
     expect(teenGuest.user.ageGroup).toBe("teen");
     expect(teenGuest.user.gender).toBe("female");
     expect(teenGuest.user.ageVerified).toBe(false);
+    expect(() =>
+      serverStore.verifyAge({
+        age: 16,
+        name: "Maya",
+        gender: "female",
+        existingToken: teenGuest.token,
+      }),
+    ).toThrowError(/declared age is locked/i);
     expect(teenGuest.user.isGuest).toBe(true);
     expect(teenGuest.user.username).toBe("Maya");
 
