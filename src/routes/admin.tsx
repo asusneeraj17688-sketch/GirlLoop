@@ -4333,9 +4333,9 @@ function Admin() {
                       <input
                         value={annTargetUrl}
                         onChange={(e) => {
-                            setAnnTargetUrl(e.target.value);
-                            setAnnouncementRequestKey(crypto.randomUUID());
-                          }}
+                          setAnnTargetUrl(e.target.value);
+                          setAnnouncementRequestKey(crypto.randomUUID());
+                        }}
                         placeholder="/notifications"
                         className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2 font-mono text-xs"
                       />
