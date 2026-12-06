@@ -13,35 +13,27 @@ const base = {
 describe("persistent announcement recipient targeting", () => {
   it("sends general announcements to active accounts regardless of unverified age", () => {
     expect(
-      isPersistentAnnouncementRecipient(
-        { ...base, ageVerified: false, ageGroup: "teen" },
-        "all",
-        { premiumEnabled: false },
-      ),
+      isPersistentAnnouncementRecipient({ ...base, ageVerified: false, ageGroup: "teen" }, "all", {
+        premiumEnabled: false,
+      }),
     ).toBe(true);
   });
 
   it("requires provider verification for adult and teen audience segments", () => {
     expect(
-      isPersistentAnnouncementRecipient(
-        { ...base, ageVerified: false },
-        "adult",
-        { premiumEnabled: false },
-      ),
+      isPersistentAnnouncementRecipient({ ...base, ageVerified: false }, "adult", {
+        premiumEnabled: false,
+      }),
     ).toBe(false);
     expect(
-      isPersistentAnnouncementRecipient(
-        { ...base, ageGroup: "teen", ageVerified: true },
-        "teen",
-        { premiumEnabled: false },
-      ),
+      isPersistentAnnouncementRecipient({ ...base, ageGroup: "teen", ageVerified: true }, "teen", {
+        premiumEnabled: false,
+      }),
     ).toBe(true);
     expect(
-      isPersistentAnnouncementRecipient(
-        { ...base, ageGroup: "teen", ageVerified: false },
-        "teen",
-        { premiumEnabled: false },
-      ),
+      isPersistentAnnouncementRecipient({ ...base, ageGroup: "teen", ageVerified: false }, "teen", {
+        premiumEnabled: false,
+      }),
     ).toBe(false);
   });
 
