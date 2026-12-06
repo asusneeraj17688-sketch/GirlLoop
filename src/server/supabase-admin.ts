@@ -11,6 +11,7 @@ import type {
   GroupReport,
   GroupStatus,
   GroupVisibility,
+  ReferralRecord,
   UserProfile,
   WalletCreditRequest,
   WalletTransaction,
@@ -53,6 +54,27 @@ type DbWalletLedger = {
   reason: string;
   actor_email: string;
   created_at: string;
+};
+
+type DbReferral = {
+  id: string;
+  referrer_user_id: string;
+  referrer_email: string;
+  referrer_username: string;
+  referred_user_id: string;
+  referred_email: string;
+  referred_username: string;
+  referral_code: string;
+  status: ReferralRecord["status"];
+  reward_amount_inr: number | string;
+  qualifying_payment_ref: string | null;
+  reward_ledger_id: string | null;
+  reversal_ledger_id: string | null;
+  amount_clawed_back_inr: number | string;
+  reversed_reason: string | null;
+  created_at: string;
+  rewarded_at: string | null;
+  reversed_at: string | null;
 };
 
 export type WalletOverviewData = {
@@ -621,6 +643,60 @@ function mapLedger(row: DbWalletLedger): WalletTransaction {
     createdAt: row.created_at,
     reviewedAt: null,
   };
+}
+
+function mapPersistentReferral(row: DbReferral): ReferralRecord {
+  return {
+    id: row.id,
+    referrerUserId: row.referrer_user_id,
+    referrerUsername: row.referrer_username,
+    referredUserId: row.referred_user_id,
+    referredUsername: row.referred_username,
+    referralCode: row.referral_code,
+    status: row.status,
+    rewardAmountInr: Number(row.reward_amount_inr),
+    qualifyingPaymentRef: row.qualifying_payment_ref,
+    reversedReason: row.reversed_reason,
+    createdAt: row.created_at,
+    rewardedAt: row.rewarded_at,
+    reversedAt: row.reversed_at,
+  };
+}
+
+export async function createPersistentReferralClaim(
+  input: { referredUserId: string; referralCode: string },
+  client: SupabaseClient = getSupabaseAdminClient(),
+): Promise<ReferralRecord | null> {
+  const code = input.referralCode.trim().toUpperCase();
+  if (!input.referredUserId || !code) return null;
+  if (!UUID_PATTERN.test(input.referredUserId) || code.length > 64) {
+    throw new AppError(400, "The referral details are invalid.", "INVALID_REFERRAL");
+  }
+
+  const { data, error } = await client.rpc("gl_referral_create_claim", {
+    p_referred_user_id: input.referredUserId,
+    p_referral_code: code,
+  });
+  if (error) throwDatabaseError(error, "The referral claim could not be saved.");
+  if (!data || typeof data !== "object" || Array.isArray(data)) return null;
+  return mapPersistentReferral(data as DbReferral);
+}
+
+export async function getPersistentReferralRecordsForUser(
+  referrerUserId: string,
+  client: SupabaseClient = getSupabaseAdminClient(),
+): Promise<ReferralRecord[]> {
+  if (!UUID_PATTERN.test(referrerUserId)) {
+    throw new AppError(400, "The referral account is invalid.", "INVALID_ID");
+  }
+  const { data, error } = await client
+    .from("girlloop_referrals")
+    .select("*")
+    .eq("referrer_user_id", referrerUserId)
+    .order("created_at", { ascending: false })
+    .limit(500);
+  if (error) throwDatabaseError(error, "Referral history could not be loaded.");
+  return ((data ?? []) as DbReferral[]).map(mapPersistentReferral);
 }
 
 export async function assertAccountNotBanned(email: string): Promise<void> {
