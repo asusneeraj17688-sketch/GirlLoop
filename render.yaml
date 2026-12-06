@@ -12,7 +12,7 @@ projects:
             region: singapore
             plan: free
             repo: https://github.com/asusneeraj17688-sketch/GirlLoop
-            branch: stage-27-persistent-user-safety-reports
+            branch: stage-29-account-scoped-login-rate-limits
             buildCommand: bun install --frozen-lockfile && bun run build
             startCommand: bun run start
             healthCheckPath: /api/ready
