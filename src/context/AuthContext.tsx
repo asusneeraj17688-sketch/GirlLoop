@@ -671,12 +671,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       interests?: string[];
       referralCode?: string;
     }) => {
-      if (isSupabaseConfigured) {
-        const sb = getSupabaseClient();
-        if (sb) {
-          await sb.auth.signUp({ email: input.email, password: input.password }).catch(() => null);
-        }
-      }
+      // The app's canonical credentials are verified by the server-side account store.
+      // Do not create a second Supabase Auth identity here: no password-recovery bridge
+      // currently synchronizes Supabase Auth credentials with girlloop_app_accounts.
       const capturedRef = input.referralCode || getStoredReferralToken() || undefined;
       const payload = {
         ...input,
@@ -695,14 +692,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const login = useCallback(async (input: { email: string; password: string }) => {
-    if (isSupabaseConfigured) {
-      const sb = getSupabaseClient();
-      if (sb) {
-        await sb.auth
-          .signInWithPassword({ email: input.email, password: input.password })
-          .catch(() => null);
-      }
-    }
+    // Authenticate only through the server-side app account store. A parallel
+    // Supabase Auth login would create a second, unsynchronized credential session.
     const data = await apiRequest<{ user: UserProfile; token: string }>("/api/auth/login", {
       method: "POST",
       body: JSON.stringify(input),
