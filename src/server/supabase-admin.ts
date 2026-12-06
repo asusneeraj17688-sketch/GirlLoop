@@ -748,15 +748,11 @@ export async function getPersistentWebsiteSettings(
   const [settingsResult, historyResult] = await Promise.all([
     client
       .from("girlloop_website_settings")
-      .select(
-        "section,version,value,updated_by_user_id,updated_by_label,change_note,updated_at",
-      )
+      .select("section,version,value,updated_by_user_id,updated_by_label,change_note,updated_at")
       .order("section", { ascending: true }),
     client
       .from("girlloop_website_settings_history")
-      .select(
-        "id,section,version,value,changed_by_user_id,changed_by_label,change_note,created_at",
-      )
+      .select("id,section,version,value,changed_by_user_id,changed_by_label,change_note,created_at")
       .order("created_at", { ascending: false })
       .limit(2000),
   ]);
