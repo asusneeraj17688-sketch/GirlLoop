@@ -146,6 +146,38 @@ describe("production safety gates", () => {
     }
   });
 
+  it.each([
+    "/api/age/verify",
+    "/api/friends/request",
+    "/api/messages",
+    "/api/groups",
+    "/api/groups/group_1/join",
+    "/api/notifications/read",
+  ])("keeps public social mutation closed during the production launch hold: %s", async (path) => {
+    vi.stubEnv("NODE_ENV", "production");
+    try {
+      const response = await handleApiRequest(
+        new Request(`https://girlloop.example${path}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({}),
+        }),
+      );
+
+      expect(response?.status).toBe(503);
+      await expect(response?.json()).resolves.toMatchObject({
+        code: "PUBLIC_LAUNCH_HOLD",
+        blockers: [
+          "AGE_ASSURANCE_PROVIDER_NOT_INTEGRATED",
+          "TEEN_SAFETY_REVIEW_NOT_SIGNED_OFF",
+          "PRIVACY_AND_JURISDICTION_REVIEW_NOT_SIGNED_OFF",
+        ],
+      });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("allows account session revocation while the public production launch is held", async () => {
     vi.stubEnv("NODE_ENV", "production");
     try {
