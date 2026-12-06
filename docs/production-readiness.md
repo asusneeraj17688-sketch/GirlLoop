@@ -343,3 +343,26 @@ Branch: `stage-27-persistent-user-safety-reports`
 ## Release decision
 
 No production database or production deployment was changed. Age groups remain self-declared, not verified. Provider-backed age assurance, independent adult-led teen-safety approval, privacy/jurisdiction review and staffed moderation operations remain outstanding. Public signup, random stranger chat/video and online payments remain disabled.
+
+
+# Stage 29 — account-scoped login rate limits
+
+Date: 6 December 2026  
+Branch: `stage-29-account-scoped-login-rate-limits`
+
+## Change
+
+- Login attempts now consume both the existing per-IP rate-limit bucket and a second bucket keyed by the normalized email address.
+- Email identifiers are trimmed and lowercased before bucket selection, so casing and surrounding whitespace do not create separate buckets.
+- The shared rate-limit helper HMACs the identifier using the configured server-side service-role secret before persistence. The raw email is not written to the rate-limit table.
+- The response remains generic and uses the same `429 RATE_LIMITED` response and `Retry-After` header, avoiding account-existence disclosure.
+
+## Verification
+
+- Added a regression test where the IP bucket allows the request but the normalized email bucket denies it, proving a distributed attempt can be stopped by the account-scoped limit.
+- Existing per-IP rate-limit and health-check bypass tests remain in place.
+- This stage has no schema migration or environment-variable changes.
+
+## Limits and release decision
+
+Rate limiting is defense-in-depth, not account takeover prevention or production launch approval. The production launch hold, stranger chat/video disablement, and payment gateway removal must remain active. Provider-backed age assurance, independent teen-safety approval, and privacy/jurisdiction review remain outstanding. Staging and CI validation do not authorize public release.
