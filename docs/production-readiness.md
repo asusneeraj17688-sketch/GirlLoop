@@ -256,7 +256,17 @@ The production-configured admin announcement endpoint now reads recipients from 
 
 Age-specific announcement audiences now require provider-verified age group, not a self-declared age. Until the age-assurance provider exists, self-declared accounts receive only general announcements. This change uses the existing database schema and RPC; no new migration or public database grants were added.
 
-The site-settings, moderation, calling, referral, and download configuration objects are still held in process memory and remain a separate persistence task. This stage does not change the public launch hold, enable public signup, or activate stranger chat/video.
+The eight global website settings sections are now covered by Stage 24. Moderation, calling, referral/reward, app download configuration and call state remain separate persistence tasks. This stage does not change the public launch hold, enable public signup, or activate stranger chat/video.
+
+## Stage 24 — durable global website settings (6 December 2026)
+
+The eight website configuration sections now persist in `girlloop_website_settings`, with versioned rollback snapshots in `girlloop_website_settings_history`. The server hydrates them before serving public/admin configuration. Admin changes are validated by the existing store, saved through the atomic `gl_website_settings_update` RPC, and published only after the database write succeeds. Optimistic version checks reject stale multi-instance updates with `409 SETTINGS_VERSION_CONFLICT`; failed writes restore the prior in-memory section.
+
+The migration is committed as `supabase/migrations/20261206133409_website_settings_persistence.sql` and was applied to the **GirlLoop-Staging** project only. The two tables have RLS enabled with no browser policies or grants; the update RPC is `SECURITY INVOKER`, uses an empty search path, and is executable only by `service_role`. No settings rows were seeded; defaults remain in code until an administrator makes the first persisted change. `/api/ready` now probes both settings tables.
+
+Supabase advisors now report two additional informational `rls_enabled_no_policy` entries for these server-only tables. Those are expected because access is exclusively through the trusted server. The existing leaked-password-protection warning remains unresolved and must be handled by the adult project owner.
+
+This stage does not include referral/reward persistence, call/session signalling persistence, account recovery, backups/restore rehearsals, monitoring/incident response, independent reviews, or a production deploy. The PR remains draft/unmerged and Render remains on its older Stage 12 branch. Public signup and stranger chat/video remain disabled.
 
 ## Current engineering checkpoint — 5 December 2026 (Stages 13–16)
 
