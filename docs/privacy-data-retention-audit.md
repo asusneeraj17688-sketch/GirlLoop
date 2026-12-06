@@ -10,20 +10,18 @@ The current API router has no self-service account-deletion route. A generic del
 
 ### Observed foreign-key behavior
 
-| Related data | Observed delete behavior when an app account is deleted | Risk / decision required |
-|---|---|---|
-| Sessions | `girlloop_app_sessions.app_user_id` cascades | Appropriate to revoke; ensure session hashes are removed in the same transaction |
-| Friendships and blocks | Both endpoint references cascade | Relationship data is removed automatically |
-| Direct messages | Sender and recipient references both cascade | Deleting one account can erase both sides' persisted conversation history; decide whether to erase, retain, or anonymize per reviewed policy |
-| Group memberships | User reference cascades | Membership history is removed |
-| Group messages | Sender reference cascades; `deleted_by_user_id` is set null | Deleting a sender can erase group content and affect reports referencing that content |
-| Group reports | Reporter reference cascades; reviewer reference is set null; message reference is set null | A reporter account deletion can erase a safety report; preserve only under an approved moderation-evidence policy |
-| Groups | Owner reference is set null | Group remains without its former owner identity |
-| Notifications and notification outbox | Recipient references cascade | Pending and delivered notification records are removed |
-| User safety reports | Reporter, reported-user and reviewer references are set null | Username snapshots remain; define retention, access, and anonymization rules for report text |
-| Referrals | Referrer and referred account references are restricted | Account deletion can fail until referral records are explicitly handled |
-| Website settings and history | Updated-by and changed-by account references are restricted | Admin/operations identities cannot be deleted without a separate ownership-transfer or history-retention decision |
-| Wallet records | Credit requests and ledger rows restrict deletion of their wallet account; wallet records key to email | Preserve financial audit evidence only under a documented legal/accounting schedule; do not drop balances or ledger references as a shortcut |
+- **Sessions:** `girlloop_app_sessions.app_user_id` cascades. Ensure session hashes are revoked in the same transaction.
+- **Friendships and blocks:** both endpoint references cascade, removing the relationship rows.
+- **Direct messages:** sender and recipient references both cascade. Deleting one account can erase both sides of persisted conversation history; decide whether to erase, retain, or anonymize it under an approved policy.
+- **Group memberships:** the user reference cascades, removing membership history.
+- **Group messages:** the sender reference cascades; `deleted_by_user_id` is set null. Deleting a sender can erase group content and affect reports referencing that content.
+- **Group reports:** the reporter reference cascades; reviewer and message references are set null. Deleting a reporter can erase a safety report; preserve evidence only under an approved moderation policy.
+- **Groups:** the owner reference is set null, so a group can remain without its former owner identity.
+- **Notifications and notification outbox:** recipient references cascade, removing pending and delivered notification records.
+- **User safety reports:** reporter, reported-user, and reviewer references are set null. Username snapshots remain, so retention, access, and anonymization rules for report text are still required.
+- **Referrals:** referrer and referred-account references are restricted. Account deletion can fail until referral records are explicitly handled.
+- **Website settings and history:** updated-by and changed-by account references are restricted. Admin/operations identities need an ownership-transfer or history-retention decision before deletion.
+- **Wallet records:** credit requests and ledger rows restrict deletion of their wallet account, and wallet records are keyed to email. Preserve financial audit evidence only under a documented legal/accounting schedule; do not drop balances or ledger references as a shortcut.
 
 ### Identifier copies outside account foreign keys
 
