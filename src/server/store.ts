@@ -992,14 +992,21 @@ class GirlLoopStore {
         if (input.anonClientId) {
           this.presenceEntries.delete(`anon:${input.anonClientId}`);
         }
+        if (existingUser.ageVerified && existingUser.ageYears !== age) {
+          throw new AppError(
+            403,
+            "Your entered age does not match the verified record. Contact support to review it.",
+            "VERIFIED_AGE_MISMATCH",
+          );
+        }
+        if (existingUser.ageLocked && typeof existingUser.ageYears === "number" && existingUser.ageYears !== age) {
+          throw new AppError(
+            403,
+            "Your declared age is locked. Submit an age-support request to review a correction.",
+            "AGE_CHANGE_REQUIRES_REVIEW",
+          );
+        }
         if (existingUser.ageVerified) {
-          if (existingUser.ageYears !== age) {
-            throw new AppError(
-              403,
-              "Your entered age does not match the verified record. Contact support to review it.",
-              "VERIFIED_AGE_MISMATCH",
-            );
-          }
           return {
             user: this.sanitizeUser(existingUser),
             token: input.existingToken,
@@ -1243,11 +1250,7 @@ class GirlLoopStore {
         : undefined;
     const suppliedAge = input.age !== undefined || input.dob !== undefined;
 
-    if (
-      !input.operationsOnly &&
-      !suppliedAge &&
-      typeof existingGuest?.ageYears !== "number"
-    ) {
+    if (!input.operationsOnly && !suppliedAge && typeof existingGuest?.ageYears !== "number") {
       throw new AppError(
         400,
         "Enter your age or date of birth before creating an account.",
@@ -1279,10 +1282,21 @@ class GirlLoopStore {
           "VERIFIED_AGE_MISMATCH",
         );
       }
+      if (
+        existingGuest?.ageLocked &&
+        typeof existingGuest.ageYears === "number" &&
+        existingGuest.ageYears !== age
+      ) {
+        throw new AppError(
+          403,
+          "Your declared age is locked. Submit an age-support request to review a correction.",
+          "AGE_CHANGE_REQUIRES_REVIEW",
+        );
+      }
       const matchesExistingVerifiedAge = Boolean(existingGuest?.ageVerified);
       resolvedAgeVerified = matchesExistingVerifiedAge;
       resolvedAgeVerifiedAt = matchesExistingVerifiedAge
-        ? (existingGuest?.ageVerifiedAt ?? null)
+        ? existingGuest?.ageVerifiedAt ?? null
         : null;
     }
 
