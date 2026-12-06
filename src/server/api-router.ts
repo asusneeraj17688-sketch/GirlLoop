@@ -2221,7 +2221,7 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     }
 
     const adminPrivacyEventsMatch = path.match(
-      /^\\/api\\/admin\\/privacy-requests\\/([^/]+)\\/events$/,
+      /^\/api\/admin\/privacy-requests\/([^/]+)\/events$/,
     );
     if (method === "GET" && adminPrivacyEventsMatch && adminPrivacyEventsMatch[1]) {
       if (currentUser.role !== "admin" && currentUser.role !== "super_admin") {
@@ -2242,7 +2242,7 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       });
     }
 
-    const adminPrivacyRequestMatch = path.match(/^\\/api\\/admin\\/privacy-requests\\/([^/]+)$/);
+    const adminPrivacyRequestMatch = path.match(/^\/api\/admin\/privacy-requests\/([^/]+)$/);
     if (
       method === "PATCH" &&
       adminPrivacyRequestMatch &&
