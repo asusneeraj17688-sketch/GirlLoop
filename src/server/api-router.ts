@@ -169,10 +169,7 @@ async function requestTargetsAllowlistedAdmin(request: Request): Promise<boolean
 async function requestTargetsAllowlistedStagingLogin(request: Request): Promise<boolean> {
   try {
     const body = await readJson<{ email?: unknown }>(request.clone());
-    return emailMatchesAllowlist(
-      normalizedEmail(body.email),
-      process.env["STAGING_LOGIN_EMAILS"],
-    );
+    return emailMatchesAllowlist(normalizedEmail(body.email), process.env["STAGING_LOGIN_EMAILS"]);
   } catch {
     return false;
   }
@@ -2053,14 +2050,10 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       );
       const premiumStats = {
         ...overview.premiumStats,
-        pendingPaymentRequests: durablePremiumRequests.filter(
-          (item) => item.status === "pending",
-        ).length,
+        pendingPaymentRequests: durablePremiumRequests.filter((item) => item.status === "pending")
+          .length,
         approvedPaymentRequests: approvedPremiumRequests.length,
-        totalRevenueInr: approvedPremiumRequests.reduce(
-          (sum, item) => sum + item.amountInr,
-          0,
-        ),
+        totalRevenueInr: approvedPremiumRequests.reduce((sum, item) => sum + item.amountInr, 0),
       };
       return jsonResponse({
         ...overview,
