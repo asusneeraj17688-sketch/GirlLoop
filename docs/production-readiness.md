@@ -366,3 +366,27 @@ Branch: `stage-29-account-scoped-login-rate-limits`
 ## Limits and release decision
 
 Rate limiting is defense-in-depth, not account takeover prevention or production launch approval. The production launch hold, stranger chat/video disablement, and payment gateway removal must remain active. Provider-backed age assurance, independent teen-safety approval, and privacy/jurisdiction review remain outstanding. Staging and CI validation do not authorize public release.
+
+
+# Stage 30 — privacy data inventory and account-deletion risk audit
+
+Date: 6 December 2026  
+Branch: `stage-30-privacy-retention-deletion-audit`
+
+## Change
+
+- Added a staging-schema inventory of account-linked data and foreign-key delete behavior.
+- Documented destructive cascades, restrictive references, identifier snapshots, and moderation-evidence retention risks.
+- Defined a safe implementation sequence: reviewed privacy-request intake first, scoped data export second, and approved transactional deletion/anonymization only after a retention policy exists.
+- No application route, migration, database object, secret, or user record was changed.
+
+## Verification
+
+- Read-only foreign-key inventory was queried against the separate staging Supabase project.
+- No production project was queried or modified.
+- The inventory did not inspect user message contents or other row-level personal data.
+- CI workflow is updated to validate this stage branch and format-check the new audit document.
+
+## Release decision
+
+This is an engineering inventory, not a privacy legal sign-off. Public signup, stranger chat/video, and online payments remain disabled. Do not add an irreversible account-delete route until the adult accountable operator and qualified privacy counsel approve a jurisdiction-specific retention and deletion policy.
