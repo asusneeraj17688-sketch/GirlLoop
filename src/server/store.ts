@@ -6238,9 +6238,9 @@ class GirlLoopStore {
       // Payment/bank settings history can contain account and payment details.
       // Restore uses the private in-memory/database snapshot by ID, so never
       // serialize those raw values into the admin settings response.
-      history: [...this.settingsHistory].slice(0, 120).map((entry) =>
-        entry.section === "payments_bank" ? { ...entry, value: {} } : entry,
-      ),
+      history: [...this.settingsHistory]
+        .slice(0, 120)
+        .map((entry) => (entry.section === "payments_bank" ? { ...entry, value: {} } : entry)),
     };
   }
 
