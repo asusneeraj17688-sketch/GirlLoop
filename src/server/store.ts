@@ -6093,6 +6093,90 @@ class GirlLoopStore {
     };
   }
 
+  hydratePersistentWebsiteSettings(input: {
+    settings: Array<{
+      section: WebsiteSettingsSection;
+      version: number;
+      value: Record<string, unknown>;
+    }>;
+    history: WebsiteSettingsHistoryEntry[];
+  }): void {
+    const settings = new Map(input.settings.map((row) => [row.section, row]));
+    const apply = (section: WebsiteSettingsSection) => {
+      const row = settings.get(section);
+      if (!row || !Number.isInteger(row.version) || row.version < 1) return;
+      const value = row.value;
+
+      if (section === "branding") {
+        this.brandingSettings = { ...createDefaultBrandingSettings(), ...value } as BrandingSettings;
+      } else if (section === "chat_experience") {
+        this.chatExperienceSettings = {
+          ...createDefaultChatExperienceSettings(),
+          ...value,
+          skipMessages: Array.isArray(value["skipMessages"])
+            ? value["skipMessages"].filter((item): item is string => typeof item === "string")
+            : createDefaultChatExperienceSettings().skipMessages,
+        } as ChatExperienceSettings;
+      } else if (section === "payments_bank") {
+        this.paymentBankSettings = { ...createDefaultPaymentBankSettings(), ...value } as PaymentBankSettings;
+        this.paymentBankSettings.quickTopupAmounts = Array.isArray(value["quickTopupAmounts"])
+          ? value["quickTopupAmounts"].filter(
+              (item): item is number => typeof item === "number" && Number.isFinite(item),
+            )
+          : createDefaultPaymentBankSettings().quickTopupAmounts;
+      } else if (section === "referral_config") {
+        this.referralConfigSettings = { ...createDefaultReferralConfigSettings(), ...value } as ReferralConfigSettings;
+        this.referralConfigSettings.rules = Array.isArray(value["rules"])
+          ? value["rules"].filter((item): item is string => typeof item === "string")
+          : createDefaultReferralConfigSettings().rules;
+      } else if (section === "group_config") {
+        this.groupConfigSettings = { ...createDefaultGroupConfigSettings(), ...value } as GroupConfigSettings;
+      } else if (section === "download_maintenance") {
+        this.downloadMaintenanceSettings = {
+          ...createDefaultDownloadMaintenanceSettings(),
+          ...value,
+        } as DownloadMaintenanceSettings;
+      } else if (section === "content_pages") {
+        this.contentPagesSettings = { ...createDefaultContentPagesSettings(), ...value } as ContentPagesSettings;
+      } else {
+        this.notificationConfigSettings = {
+          ...createDefaultNotificationConfigSettings(),
+          ...value,
+        } as NotificationConfigSettings;
+      }
+
+      this.settingsVersions[section] = row.version;
+    };
+
+    for (const section of [
+      "branding",
+      "chat_experience",
+      "payments_bank",
+      "referral_config",
+      "group_config",
+      "download_maintenance",
+      "content_pages",
+      "notification_config",
+    ] satisfies WebsiteSettingsSection[]) {
+      apply(section);
+    }
+
+    this.settingsHistory = input.history
+      .filter(
+        (entry) =>
+          typeof entry.id === "string" &&
+          Number.isInteger(entry.version) &&
+          typeof entry.value === "object" &&
+          entry.value !== null &&
+          !Array.isArray(entry.value),
+      )
+      .slice(0, 250);
+  }
+
+  getWebsiteSettingsSectionSnapshot(section: WebsiteSettingsSection): Record<string, unknown> {
+    return this.getSectionSnapshot(section);
+  }
+
   getAdminWebsiteConfig(admin: StoredUser): AdminWebsiteConfig {
     this.requireAdmin(admin);
     return {
