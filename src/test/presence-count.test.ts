@@ -8,7 +8,10 @@ describe("live presence count", () => {
 
   it("counts unique identity keys rather than individual tab entries", () => {
     const snapshot = {
-      "user:one": [{ online_at: "2026-12-06T10:00:00.000Z" }, { online_at: "2026-12-06T10:01:00.000Z" }],
+      "user:one": [
+        { online_at: "2026-12-06T10:00:00.000Z" },
+        { online_at: "2026-12-06T10:01:00.000Z" },
+      ],
       "anon:two": [{ online_at: "2026-12-06T10:02:00.000Z" }],
     };
 
