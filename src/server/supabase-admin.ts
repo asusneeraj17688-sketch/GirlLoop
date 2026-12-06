@@ -757,18 +757,16 @@ export async function getPersistentWebsiteSettingsState(
         isJsonObject(row.value)
       );
     })
-    .map(
-      (row): WebsiteSettingsHistoryEntry => ({
-        id: row.id,
-        section: row.section as WebsiteSettingsSection,
-        version: Number(row.version),
-        value: row.value,
-        changedByUserId: row.changed_by_user_id,
-        changedByLabel: row.changed_by_label,
-        changeNote: row.change_note,
-        createdAt: row.created_at,
-      }),
-    );
+    .map((row): WebsiteSettingsHistoryEntry => ({
+      id: row.id,
+      section: row.section as WebsiteSettingsSection,
+      version: Number(row.version),
+      value: row.value,
+      changedByUserId: row.changed_by_user_id,
+      changedByLabel: row.changed_by_label,
+      changeNote: row.change_note,
+      createdAt: row.created_at,
+    }));
 
   return { sections, history };
 }
@@ -918,11 +916,14 @@ export async function qualifyPersistentReferralReward(
   };
 }
 
-export async function reversePersistentReferralReward(input: {
-  referralId: string;
-  reason: string;
-  adminEmail: string;
-}): Promise<{
+export async function reversePersistentReferralReward(
+  input: {
+    referralId: string;
+    reason: string;
+    adminEmail: string;
+  },
+  client: SupabaseClient = getSupabaseAdminClient(),
+): Promise<{
   referral: ReferralRecord;
   balanceInr: number;
   amountClawedBackInr: number;
@@ -932,7 +933,6 @@ export async function reversePersistentReferralReward(input: {
   if (reason.length < 3) {
     throw new AppError(400, "A reason of at least 3 characters is required.", "INVALID_REASON");
   }
-  const client = getSupabaseAdminClient();
   const { data, error } = await client.rpc("gl_referral_reverse", {
     p_referral_id: input.referralId,
     p_reason: reason,
