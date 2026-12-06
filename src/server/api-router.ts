@@ -2333,6 +2333,7 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     }
 
     if (method === "POST" && path === "/api/admin/announcements") {
+      serverStore.requireAdmin(currentUser);
       const body = await readJson<{
         title?: string;
         body?: string;

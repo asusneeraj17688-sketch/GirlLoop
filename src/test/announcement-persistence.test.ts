@@ -1,6 +1,21 @@
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { broadcastPersistentAnnouncement } from "@/server/supabase-admin";
+import {
+  broadcastPersistentAnnouncement as mockedBroadcastPersistentAnnouncement,
+  findPersistentAppSession,
+  isPersistentAuthConfigured,
+} from "@/server/supabase-admin";
+import { handleApiRequest } from "@/server/api-router";
+import { serverStore } from "@/server/store";
+
+let broadcastPersistentAnnouncement: typeof import("@/server/supabase-admin")["broadcastPersistentAnnouncement"];
+
+beforeAll(async () => {
+  const actual = await vi.importActual<typeof import("@/server/supabase-admin")>(
+    "@/server/supabase-admin",
+  );
+  broadcastPersistentAnnouncement = actual.broadcastPersistentAnnouncement;
+});
 
 type AccountRow = {
   app_user_id: string;
@@ -193,6 +208,59 @@ describe("durable administrator announcements", () => {
     expect(fake.rpcCalls).toHaveLength(0);
     expect(fake.rangeCalls).toHaveLength(0);
     expect(fake.auditRows).toHaveLength(1);
+  });
+
+
+  it("requires an administrator before entering the persistent broadcast path", async () => {
+    const signup = serverStore.signup({
+      email: "announcement_nonadmin_api@example.com",
+      password: "TestPassword123!",
+      username: "AnnouncementNonAdmin",
+      gender: "female",
+      age: 24,
+    });
+    const snapshot = serverStore.getPersistentAccountSnapshot(signup.user.id);
+    if (!snapshot) throw new Error("Test account snapshot was not created");
+    const now = new Date().toISOString();
+
+    vi.mocked(isPersistentAuthConfigured).mockReturnValue(true);
+    vi.mocked(findPersistentAppSession).mockResolvedValue({
+      app_user_id: signup.user.id,
+      expires_at: new Date(Date.now() + 60_000).toISOString(),
+      account: {
+        app_user_id: signup.user.id,
+        email: signup.user.email,
+        username: signup.user.username,
+        password_hash: snapshot.passwordHash,
+        is_guest: false,
+        profile_data: snapshot.profileData,
+        created_at: now,
+        updated_at: now,
+      },
+    });
+
+    try {
+      const response = await handleApiRequest(
+        new Request("https://girlloop.example/api/admin/announcements", {
+          method: "POST",
+          headers: {
+            authorization: `Bearer ${signup.token}`,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({
+            title: "Test notice",
+            body: "This request must be rejected.",
+          }),
+        }),
+      );
+
+      expect(response?.status).toBe(403);
+      await expect(response?.json()).resolves.toMatchObject({ code: "ADMIN_ONLY" });
+      expect(mockedBroadcastPersistentAnnouncement).not.toHaveBeenCalled();
+    } finally {
+      vi.mocked(isPersistentAuthConfigured).mockReturnValue(false);
+      vi.mocked(findPersistentAppSession).mockResolvedValue(null);
+    }
   });
 
   it("reports account-scan and audit failures without claiming completion", async () => {
