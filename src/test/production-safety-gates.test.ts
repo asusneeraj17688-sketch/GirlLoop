@@ -155,7 +155,9 @@ describe("production safety gates", () => {
     ["GET", "/api/realtime/stream"],
     ["GET", "/api/messages/00000000-0000-4000-8000-000000000001"],
     ["POST", "/api/messages/00000000-0000-4000-8000-000000000001"],
-  ])("passes %s %s through the launch hold but still requires authentication", async (method, path) => {
+  ])(
+    "passes %s %s through the launch hold but still requires authentication",
+    async (method, path) => {
     vi.stubEnv("NODE_ENV", "production");
     try {
       const response = await handleApiRequest(
@@ -169,7 +171,8 @@ describe("production safety gates", () => {
     } finally {
       vi.unstubAllEnvs();
     }
-  });
+    },
+  );
 
   it.each([
     "/api/age/verify",
