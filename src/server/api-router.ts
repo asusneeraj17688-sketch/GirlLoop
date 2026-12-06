@@ -2220,9 +2220,7 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       return jsonResponse({ user });
     }
 
-    const adminPrivacyEventsMatch = path.match(
-      /^\/api\/admin\/privacy-requests\/([^/]+)\/events$/,
-    );
+    const adminPrivacyEventsMatch = path.match(/^\/api\/admin\/privacy-requests\/([^/]+)\/events$/);
     if (method === "GET" && adminPrivacyEventsMatch && adminPrivacyEventsMatch[1]) {
       if (currentUser.role !== "admin" && currentUser.role !== "super_admin") {
         throw new AppError(403, "Privacy operations require administrator access.", "FORBIDDEN");
@@ -2243,11 +2241,7 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     }
 
     const adminPrivacyRequestMatch = path.match(/^\/api\/admin\/privacy-requests\/([^/]+)$/);
-    if (
-      method === "PATCH" &&
-      adminPrivacyRequestMatch &&
-      adminPrivacyRequestMatch[1]
-    ) {
+    if (method === "PATCH" && adminPrivacyRequestMatch && adminPrivacyRequestMatch[1]) {
       if (currentUser.role !== "admin" && currentUser.role !== "super_admin") {
         throw new AppError(403, "Privacy operations require administrator access.", "FORBIDDEN");
       }
@@ -2264,17 +2258,11 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         typeof body !== "object" ||
         Array.isArray(body) ||
         Object.keys(body).some((key) => key !== "action" && key !== "reasonCode") ||
-        !["claim", "release", "resume", "await_external_action"].includes(
-          String(body.action),
-        )
+        !["claim", "release", "resume", "await_external_action"].includes(String(body.action))
       ) {
         throw new AppError(400, "Invalid privacy review action.", "INVALID_PRIVACY_ACTION");
       }
-      const action = body.action as
-        | "claim"
-        | "release"
-        | "resume"
-        | "await_external_action";
+      const action = body.action as "claim" | "release" | "resume" | "await_external_action";
       const reasonCodes = [
         "identity_verification_required",
         "retention_policy_review_required",
