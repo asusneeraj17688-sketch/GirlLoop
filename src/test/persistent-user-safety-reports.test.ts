@@ -20,11 +20,6 @@ function savedAccount(userId: string) {
   const snapshot = serverStore.getPersistentAccountSnapshot(userId);
   if (!snapshot) throw new Error("Account snapshot missing");
   const profile = snapshot.profileData;
-  const expiresAt = serverStore.getSessionExpiry(
-    Array.from(serverStore.sessions.keys()).find(
-      (token) => serverStore.sessions.get(token)?.userId === userId,
-    ) ?? "",
-  );
   return {
     app_user_id: userId,
     email: typeof profile["email"] === "string" ? profile["email"] : null,
@@ -34,7 +29,6 @@ function savedAccount(userId: string) {
     profile_data: profile,
     created_at: String(profile["createdAt"]),
     updated_at: new Date().toISOString(),
-    expires_at: expiresAt ? new Date(expiresAt).toISOString() : new Date(Date.now() + 60_000).toISOString(),
   };
 }
 
