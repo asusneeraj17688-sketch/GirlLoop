@@ -206,7 +206,7 @@ function hashSessionToken(token: string): string {
 export async function createPersistentPrivacyRequest(input: {
   userId: string;
   requestType: PrivacyRequestType;
-}): Promise<{ request: PersistentPrivacyRequest; created: boolean }> {
+}): Promise<{ request: PrivacyRequest; created: boolean }> {
   if (!UUID_PATTERN.test(input.userId)) {
     throw new AppError(400, "A valid registered account is required.", "INVALID_ACCOUNT");
   }
