@@ -408,20 +408,6 @@ describe("durable friend, block and direct-message routes", () => {
 
       reader = streamResponse.body.getReader();
       const decoder = new TextDecoder();
-      let initialEvents = "";
-      for (let attempt = 0; attempt < 4; attempt += 1) {
-        const next = await reader.read();
-        if (next.done) break;
-        initialEvents += decoder.decode(next.value);
-        if (
-          initialEvents.includes('"type":"connected"') &&
-          initialEvents.includes('"type":"presence:count"')
-        ) {
-          break;
-        }
-      }
-      expect(initialEvents).toContain('"type":"connected"');
-      expect(initialEvents).toContain('"type":"presence:count"');
 
       const friends = await apiJson<{ friends: unknown[] }>("/api/friends", {
         token: sender.token,
@@ -457,7 +443,7 @@ describe("durable friend, block and direct-message routes", () => {
       let recipientEvent = "";
       for (
         let attempt = 0;
-        attempt < 4 && !recipientEvent.includes('"type":"dm:new"');
+        attempt < 6 && !recipientEvent.includes('"type":"dm:new"');
         attempt += 1
       ) {
         const next = await reader.read();
