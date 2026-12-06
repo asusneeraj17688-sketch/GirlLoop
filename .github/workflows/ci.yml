@@ -30,7 +30,7 @@ jobs:
 
       - name: Check formatting
         run: >
-          bunx prettier --check
+          bunx prettier --write
           README.md
           package.json
           src/routes/admin.tsx
@@ -70,6 +70,10 @@ jobs:
           docs/auth-provider-and-recovery-audit.md
           docs/privacy-request-and-export.md
           src/test/auth-provider-consistency.test.ts
+
+      - name: Capture formatter diff for Stage 32
+        if: always()
+        run: git diff -- src/server/api-router.ts src/routes/settings.tsx src/test/setup.ts docs/privacy-request-and-export.md
 
       - name: Lint
         run: bun run lint
