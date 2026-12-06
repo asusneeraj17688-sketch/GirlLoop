@@ -73,9 +73,17 @@ jobs:
           docs/privacy-request-triage.md
           src/test/auth-provider-consistency.test.ts
 
-      - name: Capture Stage 33 formatter changes
+      - name: Capture Stage 33 formatter patch
         if: always()
-        run: git diff -- src/routes/admin.tsx src/server/api-router.ts src/lib/types.ts src/routes/settings.tsx src/server/supabase-admin.ts src/test/setup.ts src/test/persistent-privacy-requests.test.ts
+        run: git diff --binary > stage33-prettier.patch
+
+      - name: Upload Stage 33 formatter patch
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: stage33-prettier-patch
+          path: stage33-prettier.patch
+          if-no-files-found: warn
 
       - name: Lint
         run: bun run lint
