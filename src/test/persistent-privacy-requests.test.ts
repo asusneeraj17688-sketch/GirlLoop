@@ -9,27 +9,30 @@ function createAccount(label: string) {
   return serverStore.signup({
     email: `${label}_${suffix}@example.com`,
     password: "LongTestPassword123!",
-    username: `${label}${suffix}`,
+    username: `P${suffix}`,
     gender: "female",
     age: 24,
   });
 }
 
-function enableStoredSession(account: ReturnType<typeof createAccount>) {
+function enableStoredSession(account: ReturnType<typeof createAccount>, guest = false) {
   const expiresAt = serverStore.getSessionExpiry(account.token);
   if (!expiresAt) throw new Error("Session expiry missing");
   const snapshot = serverStore.getPersistentAccountSnapshot(account.user.id);
   if (!snapshot?.passwordHash) throw new Error("Account snapshot missing");
+  const profileData = guest
+    ? { ...snapshot.profileData, isGuest: true, email: "" }
+    : snapshot.profileData;
   vi.mocked(secureAdmin.findPersistentAppSession).mockResolvedValue({
     app_user_id: account.user.id,
     expires_at: new Date(expiresAt).toISOString(),
     account: {
       app_user_id: account.user.id,
-      email: account.user.email,
+      email: guest ? null : account.user.email,
       username: account.user.username,
-      password_hash: snapshot.passwordHash,
-      is_guest: false,
-      profile_data: snapshot.profileData,
+      password_hash: guest ? null : snapshot.passwordHash,
+      is_guest: guest,
+      profile_data: profileData,
       created_at: account.user.createdAt,
       updated_at: new Date().toISOString(),
     },
@@ -216,10 +219,7 @@ describe("persistent privacy requests and basic account export", () => {
     expect(request.data.code).toBe("UNAUTHORIZED");
 
     const member = createAccount("PrivacyGuest");
-    const stored = serverStore.users.get(member.user.id);
-    if (!stored) throw new Error("Test account missing");
-    stored.isGuest = true;
-    stored.email = "";
+    enableStoredSession(member, true);
 
     const guest = await apiJson<{ code: string }>("/api/privacy/export", {
       token: member.token,
