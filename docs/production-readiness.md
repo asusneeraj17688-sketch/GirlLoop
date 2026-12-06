@@ -440,3 +440,31 @@ Branch: `stage-32-privacy-requests-and-account-export`
 ## Release decision
 
 This implementation does not satisfy the outstanding privacy/jurisdiction sign-off. Public signup remains held; stranger chat/video and payments remain disabled. Provider-backed age assurance, independent teen-safety review, privacy/jurisdiction approval, staffed moderation, secure account recovery, and approved deletion handling remain mandatory release gates.
+
+
+# Stage 33 — supervised privacy-request triage
+
+Date: 6 December 2026  
+Branch: `stage-33-privacy-request-triage-workflow`
+
+## Change
+
+- Added an administrator-only privacy queue with controlled claim, release, resume, and external-review pause actions.
+- Queue access is limited to active `admin` and `super_admin` accounts; moderators and support agents are denied.
+- The database independently verifies the current actor role, account status, request state, and reviewer assignment under row locks.
+- Each triage state transition writes an audit event in the same transaction using fixed reason codes only.
+- Added member-visible status support for `awaiting_external_action`.
+- No completion, rejection, export expansion, user response, deletion approval, erasure, or anonymization capability was introduced.
+
+## Verification and limitations
+
+- Migrations `20261206180512_privacy_request_staff_review_workflow` and `20261206180536_privacy_request_review_fk_indexes` were applied to staging Supabase only.
+- A rollback-only SQL rehearsal confirmed claim, assignment enforcement, escalation, resume, release, and four audit events. The transaction rolled back; both privacy tables remained empty.
+- Browser roles cannot select event rows or execute the review RPC. Server-side `service_role` access remains private.
+- The admin UI and authenticated endpoints are covered by Stage 33 unit tests and production launch-hold smoke tests in CI.
+- Requests remain pending/in review/awaiting external action until a separately approved and staffed response process exists.
+- No Render deploy, production database change, or environment-variable change was made.
+
+## Release decision
+
+This stage does not deliver a staffed privacy response service and does not satisfy the outstanding privacy/jurisdiction sign-off. Public signup remains held; stranger chat/video and payments remain disabled. Provider-backed age assurance, independent teen-safety review, privacy/jurisdiction approval, adult accountable moderation and privacy operations, secure account recovery, approved deletion handling, monitoring/restore, and final release verification remain required.

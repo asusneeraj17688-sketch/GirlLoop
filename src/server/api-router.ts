@@ -86,6 +86,9 @@ import {
   updatePersistentWebsiteSettings,
   createPersistentPrivacyRequest,
   listPersistentPrivacyRequests,
+  listPersistentPrivacyRequestsForReview,
+  listPersistentPrivacyRequestEvents,
+  reviewPersistentPrivacyRequest,
 } from "./supabase-admin";
 
 const SESSION_COOKIE_NAME = "gl_session";
@@ -1043,7 +1046,9 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
               ? { scope: "wallet-request-user", limit: 3, windowSeconds: 60 * 60 }
               : path === "/api/privacy/requests"
                 ? { scope: "privacy-request-user", limit: 3, windowSeconds: 24 * 60 * 60 }
-                : { scope: "mutation-write-user", limit: 60, windowSeconds: 60 };
+                : /^\/api\/admin\/privacy-requests\/[^/]+$/.test(path)
+                  ? { scope: "privacy-review-user", limit: 20, windowSeconds: 60 }
+                  : { scope: "mutation-write-user", limit: 60, windowSeconds: 60 };
       const limit = await consumeApiRateLimit({
         ...policy,
         identifier: currentUser.id,
@@ -2086,6 +2091,12 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
             reports: canReviewGroups ? await listPersistentUserReports() : [],
           }
         : {};
+      const isPrivacyOperationsAdmin =
+        currentUser.role === "super_admin" || currentUser.role === "admin";
+      const privacyRequests =
+        isPrivacyOperationsAdmin && isPersistentAuthConfigured()
+          ? await listPersistentPrivacyRequestsForReview()
+          : [];
       const walletData =
         currentUser.role === "super_admin" || currentUser.role === "admin"
           ? await listAdminWalletData()
@@ -2094,6 +2105,7 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         ...overview,
         ...groupData,
         ...walletData,
+        privacyRequests,
         envStatus: getSafeCallingEnvStatus(),
       });
     }
@@ -2206,6 +2218,75 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         }
       }
       return jsonResponse({ user });
+    }
+
+    const adminPrivacyEventsMatch = path.match(/^\/api\/admin\/privacy-requests\/([^/]+)\/events$/);
+    if (method === "GET" && adminPrivacyEventsMatch && adminPrivacyEventsMatch[1]) {
+      if (currentUser.role !== "admin" && currentUser.role !== "super_admin") {
+        throw new AppError(403, "Privacy operations require administrator access.", "FORBIDDEN");
+      }
+      if (!isPersistentAuthConfigured()) {
+        throw new AppError(
+          503,
+          "Privacy review storage is temporarily unavailable.",
+          "PRIVACY_STORAGE_UNAVAILABLE",
+        );
+      }
+      const requestId = decodeURIComponent(adminPrivacyEventsMatch[1]);
+      const events = await listPersistentPrivacyRequestEvents(requestId);
+      return jsonResponse({ events }, 200, {
+        "cache-control": "private, no-store, max-age=0",
+        pragma: "no-cache",
+      });
+    }
+
+    const adminPrivacyRequestMatch = path.match(/^\/api\/admin\/privacy-requests\/([^/]+)$/);
+    if (method === "PATCH" && adminPrivacyRequestMatch && adminPrivacyRequestMatch[1]) {
+      if (currentUser.role !== "admin" && currentUser.role !== "super_admin") {
+        throw new AppError(403, "Privacy operations require administrator access.", "FORBIDDEN");
+      }
+      if (!isPersistentAuthConfigured()) {
+        throw new AppError(
+          503,
+          "Privacy review storage is temporarily unavailable.",
+          "PRIVACY_STORAGE_UNAVAILABLE",
+        );
+      }
+      const body = await readJson<{ action?: unknown; reasonCode?: unknown }>(request);
+      if (
+        !body ||
+        typeof body !== "object" ||
+        Array.isArray(body) ||
+        Object.keys(body).some((key) => key !== "action" && key !== "reasonCode") ||
+        !["claim", "release", "resume", "await_external_action"].includes(String(body.action))
+      ) {
+        throw new AppError(400, "Invalid privacy review action.", "INVALID_PRIVACY_ACTION");
+      }
+      const action = body.action as "claim" | "release" | "resume" | "await_external_action";
+      const reasonCodes = [
+        "identity_verification_required",
+        "retention_policy_review_required",
+        "legal_hold_review_required",
+        "external_fulfillment_required",
+      ] as const;
+      if (
+        (action === "await_external_action" &&
+          !reasonCodes.includes(body.reasonCode as (typeof reasonCodes)[number])) ||
+        (action !== "await_external_action" && body.reasonCode !== undefined)
+      ) {
+        throw new AppError(400, "Invalid privacy review reason.", "INVALID_PRIVACY_REASON");
+      }
+      const requestItem = await reviewPersistentPrivacyRequest({
+        admin: currentUser,
+        requestId: decodeURIComponent(adminPrivacyRequestMatch[1]),
+        action,
+        ...(action === "await_external_action"
+          ? { reasonCode: body.reasonCode as (typeof reasonCodes)[number] }
+          : {}),
+      });
+      return jsonResponse({ request: requestItem }, 200, {
+        "cache-control": "private, no-store, max-age=0",
+      });
     }
 
     const adminReportMatch = path.match(/^\/api\/admin\/reports\/([^/]+)$/);

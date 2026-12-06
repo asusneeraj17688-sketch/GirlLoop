@@ -16,6 +16,46 @@ export type UserRole = "super_admin" | "admin" | "moderator" | "support_agent" |
 
 export type AccountStatus = "active" | "suspended" | "temp_blocked" | "banned";
 
+export type PrivacyRequestType = "access_export" | "deletion";
+
+export type PrivacyRequestStatus =
+  "pending_review" | "in_review" | "awaiting_external_action" | "completed" | "rejected";
+
+export type PrivacyRequestAction = "claim" | "release" | "resume" | "await_external_action";
+
+export type PrivacyRequestReasonCode =
+  | "identity_verification_required"
+  | "retention_policy_review_required"
+  | "legal_hold_review_required"
+  | "external_fulfillment_required";
+
+export type PrivacyRequest = {
+  id: string;
+  requestType: PrivacyRequestType;
+  status: PrivacyRequestStatus;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type AdminPrivacyRequest = PrivacyRequest & {
+  requesterUserId: string | null;
+  assignedToUserId: string | null;
+  reviewedByUserId: string | null;
+  reviewReasonCode: PrivacyRequestReasonCode | null;
+  reviewedAt: string | null;
+};
+
+export type PrivacyRequestEvent = {
+  id: string;
+  privacyRequestId: string;
+  action: PrivacyRequestAction;
+  fromStatus: PrivacyRequestStatus;
+  toStatus: PrivacyRequestStatus;
+  actorUserId: string;
+  reasonCode: PrivacyRequestReasonCode | null;
+  createdAt: string;
+};
+
 export type PrivacySettings = {
   dms: boolean;
   online: boolean;
