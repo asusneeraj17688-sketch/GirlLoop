@@ -20,6 +20,7 @@ import {
   createDefaultReferralConfigSettings,
 } from "@/lib/demo-data";
 import { getSupabaseClient, isSupabaseConfigured } from "@/lib/supabase";
+import { countUniquePresenceKeys } from "@/lib/presence";
 import type {
   AgeGroup,
   AppNotification,
@@ -474,7 +475,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           // Presence sync is a complete snapshot, not a lower-bound update.
           // Replacing the value lets the counter decrease when visitors leave
           // and correctly displays zero when the channel has no tracked users.
-          const uniqueKeys = Object.keys(state).length;
+          const uniqueKeys = countUniquePresenceKeys(state);
           setActiveUsersCount(uniqueKeys);
           setPresenceStatus("live");
         })
