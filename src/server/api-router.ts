@@ -968,7 +968,11 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     const currentUser = serverStore.requireUser(token);
     persistenceUserIds.add(currentUser.id);
     await assertAccountNotBanned(currentUser.email);
-    if (path.startsWith("/api/admin/")) {
+    const isWebsiteSettingsAdminRoute =
+      (method === "GET" && path === "/api/admin/website-settings") ||
+      (method === "POST" && /^\/api\/admin\/website-settings\/restore\/[^/]+$/.test(path)) ||
+      (method === "PATCH" && /^\/api\/admin\/website-settings\/[^/]+$/.test(path));
+    if (isWebsiteSettingsAdminRoute) {
       serverStore.requireAdmin(currentUser);
       await refreshWebsiteSettingsFromPersistence();
     }
