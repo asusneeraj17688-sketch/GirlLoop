@@ -233,7 +233,9 @@ function Settings() {
             : "Full data access request submitted for review.",
       );
     } catch (err) {
-      toast.error(err instanceof ApiRequestError ? err.message : "Could not submit privacy request.");
+      toast.error(
+        err instanceof ApiRequestError ? err.message : "Could not submit privacy request.",
+      );
     } finally {
       setPrivacyRequestBusy(null);
     }
@@ -589,7 +591,9 @@ function Settings() {
                 className="inline-flex items-center gap-2 rounded-lg border border-border px-4 py-2 text-xs font-semibold hover:bg-accent disabled:opacity-50"
               >
                 <FileText className="h-3.5 w-3.5" />
-                {privacyRequestBusy === "access_export" ? "Submitting…" : "Request full data access"}
+                {privacyRequestBusy === "access_export"
+                  ? "Submitting…"
+                  : "Request full data access"}
               </button>
               <button
                 type="button"
@@ -607,9 +611,9 @@ function Settings() {
               </p>
               <p className="mt-1">
                 The immediate download contains only your own profile and preference fields. It
-                excludes messages, group content, safety reports, moderation data, financial records,
-                operational logs, and other members&apos; information. The broader access request is
-                reviewed separately.
+                excludes messages, group content, safety reports, moderation data, financial
+                records, operational logs, and other members&apos; information. The broader access
+                request is reviewed separately.
               </p>
               <p className="mt-2">
                 A deletion request is not an instant delete. It is recorded for human review; no
@@ -628,7 +632,9 @@ function Settings() {
                       className="flex flex-wrap items-center justify-between gap-2 py-2 text-xs"
                     >
                       <span>
-                        {item.requestType === "deletion" ? "Account deletion review" : "Full data access"}
+                        {item.requestType === "deletion"
+                          ? "Account deletion review"
+                          : "Full data access"}
                         <span className="ml-2 text-muted-foreground">
                           {new Date(item.createdAt).toLocaleDateString()}
                         </span>
