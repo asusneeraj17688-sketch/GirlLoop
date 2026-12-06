@@ -186,6 +186,7 @@ as $function$
 declare
   v_referral public.girlloop_referrals;
   v_referrer public.girlloop_app_accounts;
+  v_referred public.girlloop_app_accounts;
   v_payment public.girlloop_wallet_ledger;
   v_wallet public.girlloop_wallet_accounts;
   v_reward_ledger public.girlloop_wallet_ledger;
