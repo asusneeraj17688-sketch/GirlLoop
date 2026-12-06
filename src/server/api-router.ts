@@ -2331,12 +2331,20 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         persistent && historyEntry
           ? serverStore.getWebsiteSettingsPersistenceSnapshot(historyEntry.section)
           : null;
-      const websiteConfig = serverStore.adminRestoreWebsiteSettingsVersion(
-        currentUser,
-        historyId,
-        body.confirmSecret,
-        persistent ? { deferAudit: true, deferBroadcast: true } : undefined,
-      );
+      let websiteConfig: ReturnType<typeof serverStore.getAdminWebsiteConfig>;
+      try {
+        websiteConfig = serverStore.adminRestoreWebsiteSettingsVersion(
+          currentUser,
+          historyId,
+          body.confirmSecret,
+          persistent ? { deferAudit: true, deferBroadcast: true } : undefined,
+        );
+      } catch (error) {
+        if (persistent && previousSnapshot) {
+          serverStore.restoreWebsiteSettingsPersistenceSnapshot(previousSnapshot);
+        }
+        throw error;
+      }
       if (persistent && previousSnapshot && historyEntry) {
         const updatedSnapshot = serverStore.getWebsiteSettingsPersistenceSnapshot(
           historyEntry.section,
@@ -2406,14 +2414,22 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       const previousSnapshot = persistent
         ? serverStore.getWebsiteSettingsPersistenceSnapshot(section)
         : null;
-      const websiteConfig = serverStore.adminUpdateWebsiteSettingsSection(
-        currentUser,
-        section,
-        payloadPatch,
-        typeof note === "string" ? note : "",
-        typeof confirmSecret === "string" ? confirmSecret : undefined,
-        persistent ? { deferAudit: true, deferBroadcast: true } : undefined,
-      );
+      let websiteConfig: ReturnType<typeof serverStore.getAdminWebsiteConfig>;
+      try {
+        websiteConfig = serverStore.adminUpdateWebsiteSettingsSection(
+          currentUser,
+          section,
+          payloadPatch,
+          typeof note === "string" ? note : "",
+          typeof confirmSecret === "string" ? confirmSecret : undefined,
+          persistent ? { deferAudit: true, deferBroadcast: true } : undefined,
+        );
+      } catch (error) {
+        if (persistent && previousSnapshot) {
+          serverStore.restoreWebsiteSettingsPersistenceSnapshot(previousSnapshot);
+        }
+        throw error;
+      }
       if (persistent && previousSnapshot) {
         const updatedSnapshot = serverStore.getWebsiteSettingsPersistenceSnapshot(section);
         const newHistoryEntry = updatedSnapshot.history.find(
