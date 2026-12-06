@@ -19,6 +19,7 @@ import {
   createDefaultPaymentBankSettings,
   createDefaultReferralConfigSettings,
 } from "@/lib/demo-data";
+import { countUniquePresenceSubjects } from "@/lib/presence";
 import { getSupabaseClient, isSupabaseConfigured } from "@/lib/supabase";
 import type {
   AgeGroup,
@@ -457,6 +458,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     let source: EventSource | null = null;
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
     let attempt = 0;
+    let supabasePresenceAvailable = false;
     const clientId = anonClientIdRef.current;
     const connId = `pr_${createClientId()}`;
     const presenceKey = user?.id ? `user:${user.id}` : `anon:${clientId}`;
@@ -471,15 +473,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         .on("presence", { event: "sync" }, () => {
           if (closed) return;
           const state = sbChannel.presenceState();
-          const uniqueKeys = Object.keys(state).length;
-          if (uniqueKeys > 0) {
-            setActiveUsersCount((prev) => Math.max(prev ?? 0, uniqueKeys));
-            setPresenceStatus("live");
-          }
+          setActiveUsersCount(countUniquePresenceSubjects(state));
+          setPresenceStatus("live");
         })
         .subscribe((status) => {
           if (status === "SUBSCRIBED") {
+            supabasePresenceAvailable = true;
             void sbChannel.track({ online_at: new Date().toISOString() });
+          } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
+            supabasePresenceAvailable = false;
           }
         });
     }
@@ -487,7 +489,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const fetchInitialSnapshot = async () => {
       try {
         const snap = await apiRequest<PresenceSnapshot>("/api/presence/count");
-        if (!closed) {
+        if (!closed && !supabasePresenceAvailable) {
           setActiveUsersCount(snap.activeUsers);
           setPresenceStatus("live");
         }
@@ -509,7 +511,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       source.onmessage = (msg) => {
         try {
           const event = JSON.parse(msg.data) as RealtimeEvent;
-          if (event.type === "presence:count") {
+          if (event.type === "presence:count" && !supabasePresenceAvailable) {
             setActiveUsersCount(event.activeUsers);
             setPresenceStatus("live");
           }
@@ -584,10 +586,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       source.onmessage = (msg) => {
         try {
           const event = JSON.parse(msg.data) as RealtimeEvent;
-          if (event.type === "presence:count") {
-            setActiveUsersCount(event.activeUsers);
-            setPresenceStatus("live");
-          }
           if (event.type === "notification:new") {
             setNotifications((prev) =>
               prev.some((n) => n.id === event.notification.id)
