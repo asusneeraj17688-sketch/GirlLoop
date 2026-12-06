@@ -66,15 +66,12 @@ describe("API rate-limit enforcement", () => {
     expect(response?.status).toBe(429);
     expect(response?.headers.get("retry-after")).toBe("211");
     await expect(response?.json()).resolves.toMatchObject({ code: "RATE_LIMITED" });
-    expect(consumeApiRateLimit).toHaveBeenNthCalledWith(
-      2,
-      {
-        scope: "auth-login-email",
-        identifier: "person@example.com",
-        limit: 10,
-        windowSeconds: 900,
-      },
-    );
+    expect(consumeApiRateLimit).toHaveBeenNthCalledWith(2, {
+      scope: "auth-login-email",
+      identifier: "person@example.com",
+      limit: 10,
+      windowSeconds: 900,
+    });
   });
 
   it("does not apply auth IP limits to ordinary health checks", async () => {
