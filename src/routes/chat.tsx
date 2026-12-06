@@ -4,7 +4,10 @@ import { pageHead } from "@/lib/seo";
 
 export const Route = createFileRoute("/chat")({
   head: () =>
-    pageHead("Random chat", "Random chat is a core GirlLoop feature retained for a future safety-reviewed release."),
+    pageHead(
+      "Random chat",
+      "Random chat is a core GirlLoop feature retained for a future safety-reviewed release.",
+    ),
   component: RandomChatInfo,
 });
 
