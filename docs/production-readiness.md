@@ -269,3 +269,26 @@ Five isolated tests cover missing Origin, cross-origin plus the former custom-he
 This is a focused CSRF control, not a complete browser security review. Proxy headers must only be trusted when the hosting platform overwrites them at the edge. Confirm the actual Render proxy behavior and test the deployed staging origin before relying on this check.
 
 No production deployment, secret change, database migration, or public-feature enablement was performed. **NO-GO for public production launch remains in force.** Keep public registration and stranger matching/chat/video disabled pending provider-backed age assurance and independent adult-led teen-safety, privacy, and jurisdiction review.
+
+# Stage 20 implementation addendum — referral input validation
+
+Date: 6 December 2026  
+Branch: `stage-20-referral-input-validation`
+
+## Change
+
+- Signup now validates `referralCode` at runtime as a string before account creation or persistence.
+- Referral codes are trimmed and rejected when longer than 64 characters.
+- The persistent referral helper receives only the validated, normalized code.
+- Regression tests verify object-valued and oversized referral codes receive HTTP 400 `INVALID_REFERRAL` and do not persist a new account or referral claim.
+- Existing referral claim creation and history reading remain unchanged. No reward issuance, wallet credit, payment flow, or schema migration was added.
+
+## Verification
+
+- GitHub Actions CI run #462 (`47663699106`) passed on commit `1015d62fd81f6b0800946f278bb1b3de48ec066a`.
+- Formatting, lint, production build, production-server smoke test and unit tests all succeeded.
+- The Render Blueprint file now targets the Stage 20 branch, but the live staging service has not yet been synced to it. Stage 19 remains the deployed staging version until a reviewed Render sync is approved.
+
+## Release decision
+
+This is input validation hardening only. Public registration remains closed by the production launch hold. Random stranger chat/video and online payment routes remain disabled. Referral claims are not paid rewards. Provider-backed age assurance, independent teen-safety review, and privacy/jurisdiction review remain mandatory launch blockers.
