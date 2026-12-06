@@ -6300,6 +6300,12 @@ class GirlLoopStore {
       } as ReferralConfigSettings;
     } else if (section === "group_config") {
       this.groupConfigSettings = { ...this.groupConfigSettings, ...value } as GroupConfigSettings;
+      this.groupCreationFeeInr = this.groupConfigSettings.userCreationFeeInr;
+      for (const group of this.groups.values()) {
+        if (group.isOfficial) {
+          group.entryFeeInr = this.groupConfigSettings.officialEntryFeeInr;
+        }
+      }
     } else if (section === "download_maintenance") {
       this.downloadMaintenanceSettings = {
         ...this.downloadMaintenanceSettings,
