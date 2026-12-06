@@ -1,5 +1,6 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { isPersistentAnnouncementRecipient } from "../lib/announcement-targeting";
 import type {
   AgeGroup,
   AppNotification,
@@ -11,9 +12,13 @@ import type {
   GroupReport,
   GroupStatus,
   GroupVisibility,
+  ReferralRecord,
+  ReferralStatus,
   UserProfile,
   WalletCreditRequest,
   WalletTransaction,
+  WebsiteSettingsHistoryEntry,
+  WebsiteSettingsSection,
 } from "../lib/types";
 import { AppError } from "./store";
 
@@ -47,12 +52,39 @@ type DbWalletLedger = {
   app_user_id: string;
   username: string;
   kind: "credit" | "debit";
-  source: "admin_approved_request" | "admin_adjustment";
+  source:
+    | "admin_approved_request"
+    | "admin_adjustment"
+    | "premium_purchase"
+    | "referral_reward"
+    | "referral_reversal";
   amount_inr: number | string;
   balance_after_inr: number | string;
   reason: string;
   actor_email: string;
   created_at: string;
+};
+
+type DbReferral = {
+  id: string;
+  referrer_user_id: string;
+  referrer_email: string;
+  referrer_username: string;
+  referred_user_id: string;
+  referred_email: string;
+  referred_username: string;
+  referral_code: string;
+  status: ReferralStatus;
+  reward_amount_inr: number | string;
+  qualifying_payment_ref: string | null;
+  reward_ledger_id: string | null;
+  reversal_ledger_id: string | null;
+  amount_clawed_back_inr: number | string;
+  reversed_reason: string | null;
+  created_at: string;
+  rewarded_at: string | null;
+  reversed_at: string | null;
+  updated_at: string;
 };
 
 export type WalletOverviewData = {
@@ -65,7 +97,12 @@ export type WalletOverviewData = {
 };
 
 export type AdminWalletData = {
-  wallets: Array<{ userId: string; username: string; email: string; balanceInr: number }>;
+  wallets: Array<{
+    userId: string;
+    username: string;
+    email: string;
+    balanceInr: number;
+  }>;
   walletTransactions: WalletTransaction[];
   walletCreditRequests: WalletCreditRequest[];
 };
@@ -367,12 +404,19 @@ const NOTIFICATION_ID_PATTERN =
 
 function encodeNotificationCursor(row: Pick<DbNotification, "created_at" | "id">): string {
   return Buffer.from(
-    JSON.stringify({ v: NOTIFICATION_CURSOR_VERSION, createdAt: row.created_at, id: row.id }),
+    JSON.stringify({
+      v: NOTIFICATION_CURSOR_VERSION,
+      createdAt: row.created_at,
+      id: row.id,
+    }),
     "utf8",
   ).toString("base64url");
 }
 
-function decodeNotificationCursor(cursor: string): { createdAt: string; id: string } {
+function decodeNotificationCursor(cursor: string): {
+  createdAt: string;
+  id: string;
+} {
   if (!cursor || cursor.length > 512 || !/^[A-Za-z0-9_-]+$/.test(cursor)) {
     throw new AppError(400, "Notification cursor is invalid.", "INVALID_NOTIFICATION_CURSOR");
   }
@@ -467,16 +511,463 @@ export async function markPersistentNotificationsRead(
   if (error) throwDatabaseError(error, "Notification read status could not be saved.");
 }
 
-export async function createPersistentNotification(input: {
-  recipientUserId: string;
-  type: AppNotificationType;
-  title: string;
-  body: string;
-  targetUrl?: string | null;
-  metadata?: Record<string, unknown>;
-  dedupeKey: string;
-}): Promise<AppNotification> {
-  const client = getSupabaseAdminClient();
+export type PersistentAnnouncementAudience = "all" | "adult" | "teen" | "premium";
+
+export type PersistentAnnouncementResult = {
+  broadcastId: string;
+  sentCount: number;
+  failedCount: number;
+  complete: boolean;
+  deliveryEnabled: boolean;
+  auditSaved: boolean;
+};
+
+type PersistentAnnouncementAccount = {
+  app_user_id: string;
+  profile_data: Record<string, unknown> | null;
+};
+
+const ANNOUNCEMENT_ACCOUNT_PAGE_SIZE = 500;
+const ANNOUNCEMENT_DELIVERY_CONCURRENCY = 10;
+
+export async function broadcastPersistentAnnouncement(
+  input: {
+    adminUserId: string;
+    adminEmail: string;
+    title: string;
+    body: string;
+    targetUrl?: string;
+    audience?: PersistentAnnouncementAudience;
+    idempotencyKey?: string;
+    notificationsEnabled: boolean;
+    announcementsEnabled: boolean;
+    premiumEnabled: boolean;
+  },
+  client: SupabaseClient = getSupabaseAdminClient(),
+): Promise<PersistentAnnouncementResult> {
+  const title = input.title.trim().slice(0, 100);
+  const body = input.body.trim().slice(0, 500);
+  if (title.length < 2 || body.length < 3) {
+    throw new AppError(400, "Announcement title and message are required.", "INVALID_ANNOUNCEMENT");
+  }
+
+  const audience = input.audience ?? "all";
+  if (!["all", "adult", "teen", "premium"].includes(audience)) {
+    throw new AppError(
+      400,
+      "Choose a valid announcement audience.",
+      "INVALID_ANNOUNCEMENT_AUDIENCE",
+    );
+  }
+
+  const suppliedKey = input.idempotencyKey?.trim();
+  if (suppliedKey && !/^[A-Za-z0-9_-]{1,80}$/.test(suppliedKey)) {
+    throw new AppError(400, "Announcement request key is invalid.", "INVALID_IDEMPOTENCY_KEY");
+  }
+  const broadcastId = suppliedKey || randomUUID();
+  const requestedTarget = input.targetUrl?.trim() ?? "";
+  const targetUrl =
+    requestedTarget.startsWith("/") &&
+    !requestedTarget.startsWith("//") &&
+    requestedTarget.length <= 2048
+      ? requestedTarget
+      : "/notifications";
+  const deliveryEnabled = input.notificationsEnabled && input.announcementsEnabled;
+
+  let sentCount = 0;
+  let failedCount = 0;
+  let offset = 0;
+
+  if (deliveryEnabled) {
+    while (true) {
+      const { data, error } = await client
+        .from("girlloop_app_accounts")
+        .select("app_user_id,profile_data")
+        .order("app_user_id", { ascending: true })
+        .range(offset, offset + ANNOUNCEMENT_ACCOUNT_PAGE_SIZE - 1);
+
+      if (error) {
+        console.error("[GirlLoop announcement] recipient scan failed", {
+          code: typeof error.code === "string" ? error.code : "UNKNOWN",
+        });
+        failedCount++;
+        break;
+      }
+
+      const accounts = (data ?? []) as PersistentAnnouncementAccount[];
+      const recipients = accounts.filter((account) =>
+        isPersistentAnnouncementRecipient(account.profile_data, audience, {
+          premiumEnabled: input.premiumEnabled,
+        }),
+      );
+
+      for (
+        let batchStart = 0;
+        batchStart < recipients.length;
+        batchStart += ANNOUNCEMENT_DELIVERY_CONCURRENCY
+      ) {
+        const batch = recipients.slice(batchStart, batchStart + ANNOUNCEMENT_DELIVERY_CONCURRENCY);
+        const outcomes = await Promise.allSettled(
+          batch.map((account) =>
+            createPersistentNotification(
+              {
+                recipientUserId: account.app_user_id,
+                type: "announcement",
+                title: `[Announcement] ${title}`,
+                body,
+                targetUrl,
+                metadata: {
+                  fromAdminId: input.adminUserId,
+                  isAnnouncement: true,
+                  broadcastId,
+                },
+                dedupeKey: `admin-announcement:${broadcastId}:${account.app_user_id}`,
+              },
+              client,
+            ),
+          ),
+        );
+        for (const outcome of outcomes) {
+          if (outcome.status === "fulfilled") sentCount++;
+          else failedCount++;
+        }
+      }
+
+      if (accounts.length < ANNOUNCEMENT_ACCOUNT_PAGE_SIZE) break;
+      offset += accounts.length;
+    }
+  }
+
+  const { error: auditError } = await client.from("girlloop_admin_audit").insert({
+    actor_email: input.adminEmail.trim().toLowerCase(),
+    action: "broadcast_announcement",
+    target_email: "*",
+    details: {
+      broadcastId,
+      title,
+      audience,
+      sentCount,
+      failedCount,
+      deliveryEnabled,
+    },
+  });
+  const auditSaved = !auditError;
+  if (auditError) {
+    failedCount++;
+    console.error("[GirlLoop announcement] audit persistence failed", {
+      code: typeof auditError.code === "string" ? auditError.code : "UNKNOWN",
+    });
+  }
+
+  return {
+    broadcastId,
+    sentCount,
+    failedCount,
+    complete: deliveryEnabled && failedCount === 0 && auditSaved,
+    deliveryEnabled,
+    auditSaved,
+  };
+}
+
+type DbWebsiteSetting = {
+  section: string;
+  version: number | string;
+  value: Record<string, unknown>;
+};
+
+type DbWebsiteSettingsHistory = {
+  id: string;
+  section: string;
+  version: number | string;
+  value: Record<string, unknown>;
+  changed_by_user_id: string;
+  changed_by_label: string;
+  change_note: string;
+  created_at: string;
+};
+
+const PERSISTENT_WEBSITE_SETTINGS_SECTIONS = new Set<WebsiteSettingsSection>([
+  "branding",
+  "chat_experience",
+  "payments_bank",
+  "referral_config",
+  "group_config",
+  "download_maintenance",
+  "content_pages",
+  "notification_config",
+]);
+
+export type PersistentWebsiteSettingsState = {
+  sections: Partial<
+    Record<WebsiteSettingsSection, { version: number; value: Record<string, unknown> }>
+  >;
+  history: WebsiteSettingsHistoryEntry[];
+};
+
+function isJsonObject(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+export async function getPersistentWebsiteSettingsState(
+  client: SupabaseClient = getSupabaseAdminClient(),
+): Promise<PersistentWebsiteSettingsState> {
+  const [settingsResult, historyResult] = await Promise.all([
+    client
+      .from("girlloop_website_settings")
+      .select("section,version,value")
+      .order("section", { ascending: true }),
+    client
+      .from("girlloop_website_settings_history")
+      .select("id,section,version,value,changed_by_user_id,changed_by_label,change_note,created_at")
+      .order("created_at", { ascending: false })
+      .order("version", { ascending: false })
+      .limit(250),
+  ]);
+
+  if (settingsResult.error) {
+    throwDatabaseError(settingsResult.error, "Website settings could not be loaded.");
+  }
+  if (historyResult.error) {
+    throwDatabaseError(historyResult.error, "Website settings history could not be loaded.");
+  }
+
+  const sections: PersistentWebsiteSettingsState["sections"] = {};
+  for (const row of (settingsResult.data ?? []) as DbWebsiteSetting[]) {
+    const version = Number(row.version);
+    if (
+      PERSISTENT_WEBSITE_SETTINGS_SECTIONS.has(row.section as WebsiteSettingsSection) &&
+      Number.isInteger(version) &&
+      version >= 1 &&
+      isJsonObject(row.value)
+    ) {
+      sections[row.section as WebsiteSettingsSection] = {
+        version,
+        value: row.value,
+      };
+    }
+  }
+
+  const history = ((historyResult.data ?? []) as DbWebsiteSettingsHistory[])
+    .filter((row) => {
+      const version = Number(row.version);
+      return (
+        PERSISTENT_WEBSITE_SETTINGS_SECTIONS.has(row.section as WebsiteSettingsSection) &&
+        Number.isInteger(version) &&
+        version >= 1 &&
+        isJsonObject(row.value)
+      );
+    })
+    .map((row): WebsiteSettingsHistoryEntry => ({
+      id: row.id,
+      section: row.section as WebsiteSettingsSection,
+      version: Number(row.version),
+      value: row.value,
+      changedByUserId: row.changed_by_user_id,
+      changedByLabel: row.changed_by_label,
+      changeNote: row.change_note,
+      createdAt: row.created_at,
+    }));
+
+  return { sections, history };
+}
+
+export async function updatePersistentWebsiteSettingsSection(
+  input: {
+    section: WebsiteSettingsSection;
+    expectedVersion: number;
+    previousValue: Record<string, unknown>;
+    value: Record<string, unknown>;
+    changedByUserId: string;
+    changedByLabel: string;
+    actorEmail: string;
+    changeNote: string;
+  },
+  client: SupabaseClient = getSupabaseAdminClient(),
+): Promise<{ section: WebsiteSettingsSection; version: number }> {
+  const { data, error } = await client.rpc("gl_website_settings_update", {
+    p_section: input.section,
+    p_expected_version: input.expectedVersion,
+    p_previous_value: input.previousValue,
+    p_value: input.value,
+    p_changed_by_user_id: input.changedByUserId,
+    p_changed_by_label: input.changedByLabel,
+    p_actor_email: input.actorEmail,
+    p_change_note: input.changeNote.slice(0, 200),
+  });
+
+  if (error?.code === "40001") {
+    throw new AppError(
+      409,
+      "Website settings changed on another server. Reload the settings before saving.",
+      "SETTINGS_VERSION_CONFLICT",
+    );
+  }
+  if (error) {
+    throwDatabaseError(error, "Website settings could not be saved.");
+  }
+  if (
+    !isJsonObject(data) ||
+    data["section"] !== input.section ||
+    !Number.isInteger(data["version"]) ||
+    Number(data["version"]) !== input.expectedVersion + 1
+  ) {
+    throw new AppError(
+      503,
+      "The saved website settings response was invalid.",
+      "INVALID_PERSISTENT_SETTINGS_RESPONSE",
+    );
+  }
+  return { section: input.section, version: Number(data["version"]) };
+}
+
+function mapPersistentReferral(row: DbReferral): ReferralRecord {
+  return {
+    id: row.id,
+    referrerUserId: row.referrer_user_id,
+    referrerUsername: row.referrer_username,
+    referredUserId: row.referred_user_id,
+    referredUsername: row.referred_username,
+    referralCode: row.referral_code,
+    status: row.status,
+    rewardAmountInr: Number(row.reward_amount_inr),
+    qualifyingPaymentRef: row.qualifying_payment_ref,
+    reversedReason: row.reversed_reason,
+    createdAt: row.created_at,
+    rewardedAt: row.rewarded_at,
+    reversedAt: row.reversed_at,
+    amountClawedBackInr: Number(row.amount_clawed_back_inr),
+  };
+}
+
+export async function createPersistentReferralClaim(
+  input: { referredUserId: string; referralCode: string },
+  client: SupabaseClient = getSupabaseAdminClient(),
+): Promise<ReferralRecord | null> {
+  const code = input.referralCode.trim().toUpperCase();
+  if (!input.referredUserId || !code) return null;
+
+  const { data, error } = await client.rpc("gl_referral_create_claim", {
+    p_referred_user_id: input.referredUserId,
+    p_referral_code: code,
+  });
+  if (error) {
+    throwDatabaseError(error, "The referral claim could not be saved.");
+  }
+  return isJsonObject(data) ? mapPersistentReferral(data as unknown as DbReferral) : null;
+}
+
+export async function getPersistentReferralRecordsForUser(
+  referrerUserId: string,
+  client: SupabaseClient = getSupabaseAdminClient(),
+): Promise<ReferralRecord[]> {
+  const { data, error } = await client
+    .from("girlloop_referrals")
+    .select("*")
+    .eq("referrer_user_id", referrerUserId)
+    .order("created_at", { ascending: false })
+    .limit(500);
+  if (error) {
+    throwDatabaseError(error, "Referral history could not be loaded.");
+  }
+  return ((data ?? []) as DbReferral[]).map(mapPersistentReferral);
+}
+
+export async function listPersistentReferralRecordsForAdmin(
+  client: SupabaseClient = getSupabaseAdminClient(),
+): Promise<ReferralRecord[]> {
+  const { data, error } = await client
+    .from("girlloop_referrals")
+    .select("*")
+    .order("created_at", { ascending: false })
+    .limit(500);
+  if (error) {
+    throwDatabaseError(error, "Referral records could not be loaded.");
+  }
+  return ((data ?? []) as DbReferral[]).map(mapPersistentReferral);
+}
+
+export async function qualifyPersistentReferralReward(
+  input: { referredUserId: string; qualifyingPaymentRef: string },
+  client: SupabaseClient = getSupabaseAdminClient(),
+): Promise<{
+  referral: ReferralRecord;
+  transaction: WalletTransaction | null;
+  balanceInr: number;
+  deduplicated: boolean;
+}> {
+  const { data, error } = await client.rpc("gl_referral_reward", {
+    p_referred_user_id: input.referredUserId,
+    p_qualifying_payment_ref: input.qualifyingPaymentRef,
+  });
+  if (error) {
+    throwDatabaseError(error, "The referral reward could not be issued.");
+  }
+  if (!isJsonObject(data) || !isJsonObject(data["referral"])) {
+    throw new AppError(503, "The referral reward response was invalid.", "INVALID_REFERRAL_REWARD");
+  }
+  const ledger = isJsonObject(data["ledger"])
+    ? (data["ledger"] as unknown as DbWalletLedger)
+    : null;
+  return {
+    referral: mapPersistentReferral(data["referral"] as unknown as DbReferral),
+    transaction: ledger ? mapLedger(ledger) : null,
+    balanceInr: Number(data["balanceInr"] ?? 0),
+    deduplicated: Boolean(data["deduplicated"]),
+  };
+}
+
+export async function reversePersistentReferralReward(
+  input: {
+    referralId: string;
+    reason: string;
+    adminEmail: string;
+  },
+  client: SupabaseClient = getSupabaseAdminClient(),
+): Promise<{
+  referral: ReferralRecord;
+  balanceInr: number;
+  amountClawedBackInr: number;
+  deduplicated: boolean;
+}> {
+  const reason = input.reason.trim().slice(0, 200);
+  if (reason.length < 3) {
+    throw new AppError(400, "A reason of at least 3 characters is required.", "INVALID_REASON");
+  }
+  const { data, error } = await client.rpc("gl_referral_reverse", {
+    p_referral_id: input.referralId,
+    p_reason: reason,
+    p_admin_email: normalizeEmail(input.adminEmail),
+  });
+  if (error) {
+    throwDatabaseError(error, "The referral reward could not be reversed.");
+  }
+  if (!isJsonObject(data) || !isJsonObject(data["referral"])) {
+    throw new AppError(
+      503,
+      "The referral reversal response was invalid.",
+      "INVALID_REFERRAL_REVERSAL",
+    );
+  }
+  return {
+    referral: mapPersistentReferral(data["referral"] as unknown as DbReferral),
+    balanceInr: Number(data["balanceInr"] ?? 0),
+    amountClawedBackInr: Number(data["amountClawedBackInr"] ?? 0),
+    deduplicated: Boolean(data["deduplicated"]),
+  };
+}
+
+export async function createPersistentNotification(
+  input: {
+    recipientUserId: string;
+    type: AppNotificationType;
+    title: string;
+    body: string;
+    targetUrl?: string | null;
+    metadata?: Record<string, unknown>;
+    dedupeKey: string;
+  },
+  client: SupabaseClient = getSupabaseAdminClient(),
+): Promise<AppNotification> {
   const { data, error } = await client.rpc("gl_notification_create", {
     p_recipient_user_id: input.recipientUserId,
     p_notification_type: input.type,
@@ -524,6 +1015,8 @@ export async function checkPersistentAuthStorage(): Promise<void> {
     "girlloop_notifications",
     "girlloop_notification_outbox",
     "girlloop_api_rate_limits",
+    "girlloop_website_settings",
+    "girlloop_website_settings_history",
   ];
   // Bound the readiness probe so an unreachable Supabase endpoint cannot
   // leave the platform health check hanging until the deployment times out.
@@ -609,7 +1102,14 @@ function mapLedger(row: DbWalletLedger): WalletTransaction {
     userId: row.app_user_id,
     username: row.username,
     kind: row.kind,
-    purpose: "admin_adjustment",
+    purpose:
+      row.source === "premium_purchase"
+        ? "premium_purchase"
+        : row.source === "referral_reward"
+          ? "referral_reward"
+          : row.source === "admin_approved_request"
+            ? "topup_upi"
+            : "admin_adjustment",
     amountInr: Number(row.amount_inr),
     status: "succeeded",
     referenceId: row.id,
@@ -840,7 +1340,11 @@ export async function adjustWalletBalance(input: {
   });
 
   if (error) throwDatabaseError(error, "Wallet adjustment could not be saved.");
-  const result = data as { ledger: DbWalletLedger; balanceInr: number; deduplicated: boolean };
+  const result = data as {
+    ledger: DbWalletLedger;
+    balanceInr: number;
+    deduplicated: boolean;
+  };
   return {
     transaction: mapLedger(result.ledger),
     balanceInr: Number(result.balanceInr),
@@ -1577,7 +2081,11 @@ export async function createPersistentGroup(input: {
 export async function joinPersistentGroup(
   user: UserProfile,
   groupId: string,
-): Promise<{ group: CommunityGroup; status: "active" | "pending"; walletBalanceInr: number }> {
+): Promise<{
+  group: CommunityGroup;
+  status: "active" | "pending";
+  walletBalanceInr: number;
+}> {
   assertValidAppUserId(user.id, "member");
   assertValidGroupId(groupId);
   const client = getSupabaseAdminClient();

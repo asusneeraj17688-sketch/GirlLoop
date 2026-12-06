@@ -1,5 +1,5 @@
 import { vi } from "vitest";
-import type { AppNotification, AppNotificationType } from "@/lib/types";
+import type { AppNotification, AppNotificationType, WebsiteSettingsSection } from "@/lib/types";
 import "@testing-library/jest-dom/vitest";
 
 vi.mock("@/server/api-rate-limit", () => ({
@@ -9,6 +9,18 @@ vi.mock("@/server/api-rate-limit", () => ({
 vi.mock("@/server/supabase-admin", () => ({
   assertAccountNotBanned: vi.fn(async () => undefined),
   isPersistentAuthConfigured: vi.fn(() => false),
+  getPersistentWebsiteSettingsState: vi.fn(async () => ({ sections: {}, history: [] })),
+  updatePersistentWebsiteSettingsSection: vi.fn(
+    async (input: { section: WebsiteSettingsSection; expectedVersion: number }) => ({
+      section: input.section,
+      version: input.expectedVersion + 1,
+    }),
+  ),
+  createPersistentReferralClaim: vi.fn(async () => null),
+  getPersistentReferralRecordsForUser: vi.fn(async () => []),
+  listPersistentReferralRecordsForAdmin: vi.fn(async () => []),
+  qualifyPersistentReferralReward: vi.fn(),
+  reversePersistentReferralReward: vi.fn(),
   checkPersistentAuthStorage: vi.fn(async () => undefined),
   requirePersistentAuthConfiguration: vi.fn(),
   findPersistentAppAccountByEmail: vi.fn(async () => null),
@@ -29,6 +41,14 @@ vi.mock("@/server/supabase-admin", () => ({
   removePersistentUserBlock: vi.fn(async () => undefined),
   listPersistentDirectMessages: vi.fn(async () => []),
   listPersistentNotifications: vi.fn(async () => []),
+  broadcastPersistentAnnouncement: vi.fn(async () => ({
+    broadcastId: "test-announcement",
+    sentCount: 0,
+    failedCount: 0,
+    complete: true,
+    deliveryEnabled: true,
+    auditSaved: true,
+  })),
   createPersistentNotification: vi.fn(
     async (input: {
       recipientUserId: string;

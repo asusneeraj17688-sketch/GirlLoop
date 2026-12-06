@@ -60,6 +60,9 @@ import {
   listPersistentDirectMessages,
   sendPersistentDirectMessage,
   createPersistentNotification,
+  broadcastPersistentAnnouncement,
+  getPersistentWebsiteSettingsState,
+  updatePersistentWebsiteSettingsSection,
   listPersistentNotifications,
   listPersistentNotificationsPage,
   markPersistentNotificationsRead,
@@ -77,6 +80,10 @@ import {
   requestWalletCredit,
   reviewWalletCreditRequest,
   setPersistentAccountBan,
+  createPersistentReferralClaim,
+  getPersistentReferralRecordsForUser,
+  listPersistentReferralRecordsForAdmin,
+  reversePersistentReferralReward,
 } from "./supabase-admin";
 
 const SESSION_COOKIE_NAME = "gl_session";
@@ -138,7 +145,10 @@ function parseCookies(cookieHeader: string | null): Record<string, string> {
   return out;
 }
 
-function getAuthToken(request: Request): { token: string | null; viaCookie: boolean } {
+function getAuthToken(request: Request): {
+  token: string | null;
+  viaCookie: boolean;
+} {
   const auth = request.headers.get("authorization");
   if (auth && auth.toLowerCase().startsWith("bearer ")) {
     const token = auth.slice(7).trim();
@@ -175,22 +185,43 @@ function buildSessionCookie(request: Request, token: string, maxAgeSeconds: numb
   return parts.join("; ");
 }
 
-function verifyMutationCsrf(request: Request, viaCookie: boolean) {
+export function verifyMutationCsrf(request: Request, viaCookie: boolean) {
   if (!viaCookie) return;
   const method = request.method.toUpperCase();
   if (method === "GET" || method === "HEAD" || method === "OPTIONS") return;
 
-  const customHeader = request.headers.get("x-requested-with");
-  if (customHeader === "GirlLoop") return;
-
+  // A custom request header is not an origin check: an allowed cross-origin
+  // CORS response could let an attacker send it. Cookie-authenticated writes
+  // must carry an exact same-origin Origin header.
   const origin = request.headers.get("origin");
+  let requestUrl: URL;
+  try {
+    requestUrl = new URL(request.url);
+  } catch {
+    throw new AppError(403, "Cross-site mutation blocked.", "CSRF_FORBIDDEN");
+  }
   const expectedHost =
-    request.headers.get("x-forwarded-host")?.split(",")[0]?.trim() || request.headers.get("host");
-  if (origin && expectedHost) {
+    request.headers.get("x-forwarded-host")?.split(",")[0]?.trim() ||
+    request.headers.get("host") ||
+    requestUrl.host;
+  const forwardedProto = request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim();
+  const expectedProtocol =
+    forwardedProto === "http" || forwardedProto === "https"
+      ? forwardedProto
+      : requestUrl.protocol.replace(":", "");
+
+  if (origin && expectedHost && expectedProtocol) {
     try {
-      if (new URL(origin).host === expectedHost) return;
+      const parsedOrigin = new URL(origin);
+      if (
+        parsedOrigin.origin === `${expectedProtocol}://${expectedHost}` &&
+        parsedOrigin.username === "" &&
+        parsedOrigin.password === ""
+      ) {
+        return;
+      }
     } catch {
-      // fall through
+      // Reject malformed or opaque origins below.
     }
   }
 
@@ -270,6 +301,36 @@ async function restorePersistentSession(token: string | null): Promise<void> {
   }
   serverStore.hydratePersistentAccount(saved.account.profile_data, saved.account.password_hash);
   serverStore.restorePersistentSession(token, saved.app_user_id, Date.parse(saved.expires_at));
+}
+
+let persistentWebsiteSettingsLoadPromise: Promise<void> | null = null;
+
+async function refreshPersistentWebsiteSettingsState(): Promise<void> {
+  const state = await getPersistentWebsiteSettingsState();
+  serverStore.hydratePersistentWebsiteSettingsState(state);
+  persistentWebsiteSettingsLoadPromise = Promise.resolve();
+}
+
+async function ensurePersistentWebsiteSettingsLoaded(): Promise<void> {
+  if (!isPersistentAuthConfigured()) return;
+  if (!persistentWebsiteSettingsLoadPromise) {
+    persistentWebsiteSettingsLoadPromise = getPersistentWebsiteSettingsState()
+      .then((state) => {
+        serverStore.hydratePersistentWebsiteSettingsState(state);
+      })
+      .catch((error) => {
+        persistentWebsiteSettingsLoadPromise = null;
+        console.error("[GirlLoop website settings persistence]", {
+          code: error instanceof AppError ? error.code : "UNKNOWN",
+        });
+        throw new AppError(
+          503,
+          "Website settings storage is unavailable. Please try again later.",
+          "WEBSITE_SETTINGS_NOT_READY",
+        );
+      });
+  }
+  await persistentWebsiteSettingsLoadPromise;
 }
 
 async function persistUserAndSession(userId: string, token: string): Promise<void> {
@@ -395,7 +456,11 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
             : method === "POST" && path === "/api/age/verify"
               ? { scope: "age-verify-ip", limit: 10, windowSeconds: 60 * 60 }
               : method === "POST" && path === "/api/admin/bootstrap"
-                ? { scope: "admin-bootstrap-ip", limit: 3, windowSeconds: 60 * 60 }
+                ? {
+                    scope: "admin-bootstrap-ip",
+                    limit: 3,
+                    windowSeconds: 60 * 60,
+                  }
                 : null;
       if (authPolicy) {
         const forwarded = request.headers.get("x-forwarded-for");
@@ -433,6 +498,12 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       requirePersistentAuthConfiguration();
     }
     await restorePersistentSession(token);
+    if (
+      !(method === "GET" && (path === "/api/health" || path === "/api/ready")) &&
+      !(method === "POST" && (path === "/api/auth/logout" || path === "/api/auth/logout-all"))
+    ) {
+      await ensurePersistentWebsiteSettingsLoaded();
+    }
     verifyMutationCsrf(request, viaCookie);
 
     if (method === "GET" && path === "/api/health") {
@@ -568,7 +639,9 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       return jsonResponse(
         { user: result.user, token: result.token, bootstrapComplete: true },
         201,
-        { "set-cookie": buildSessionCookie(request, result.token, 7 * 24 * 3600) },
+        {
+          "set-cookie": buildSessionCookie(request, result.token, 7 * 24 * 3600),
+        },
       );
     }
 
@@ -592,8 +665,14 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       const cleanClient = (body.clientId ?? "").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 64);
       const connId = (body.connectionId ?? "").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 80);
       if (connId) {
-        if (resolvedUserId) serverStore.unregisterPresence(`user:${resolvedUserId}`, connId);
-        if (cleanClient) serverStore.unregisterPresence(`anon:${cleanClient}`, connId);
+        // An authenticated caller may only remove their own user presence.
+        // Anonymous client IDs are not credentials and must not let a signed-in
+        // caller target another visitor's presence entry.
+        if (resolvedUserId) {
+          serverStore.unregisterPresence(`user:${resolvedUserId}`, connId);
+        } else if (cleanClient) {
+          serverStore.unregisterPresence(`anon:${cleanClient}`, connId);
+        }
       }
       return jsonResponse(serverStore.getPresenceSnapshot());
     }
@@ -688,7 +767,9 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
           calculatedAge: result.calculatedAge,
         },
         200,
-        { "set-cookie": buildSessionCookie(request, result.token, 7 * 24 * 3600) },
+        {
+          "set-cookie": buildSessionCookie(request, result.token, 7 * 24 * 3600),
+        },
       );
     }
 
@@ -727,8 +808,29 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         ...(body.referralCode !== undefined ? { referralCode: body.referralCode } : {}),
       });
       await persistUserAndSession(result.user.id, result.token);
+      let referralApplied = false;
+      if (isPersistentAuthConfigured() && body.referralCode?.trim()) {
+        try {
+          const referral = await createPersistentReferralClaim({
+            referredUserId: result.user.id,
+            referralCode: body.referralCode,
+          });
+          if (referral) {
+            referralApplied = true;
+            const storedAccount = serverStore.users.get(result.user.id);
+            if (storedAccount) {
+              storedAccount.referredByUserId = referral.referrerUserId;
+              await persistUserAndSession(result.user.id, result.token);
+            }
+          }
+        } catch (error) {
+          console.warn("[GirlLoop referral claim]", {
+            code: error instanceof AppError ? error.code : "UNKNOWN",
+          });
+        }
+      }
       persistenceUserIds.add(result.user.id);
-      return jsonResponse({ user: result.user, token: result.token }, 201, {
+      return jsonResponse({ user: result.user, token: result.token, referralApplied }, 201, {
         "set-cookie": buildSessionCookie(request, result.token, 7 * 24 * 3600),
       });
     }
@@ -771,7 +873,9 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         await deletePersistentAppSession(token);
       }
       serverStore.logout(token);
-      return jsonResponse({ ok: true }, 200, { "set-cookie": buildSessionCookie(request, "", 0) });
+      return jsonResponse({ ok: true }, 200, {
+        "set-cookie": buildSessionCookie(request, "", 0),
+      });
     }
 
     if (method === "GET" && path === "/api/auth/me") {
@@ -809,7 +913,9 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     }
 
     if (method === "GET" && path === "/api/premium/settings") {
-      return jsonResponse({ premiumSettings: serverStore.getPremiumSettings() });
+      return jsonResponse({
+        premiumSettings: serverStore.getPremiumSettings(),
+      });
     }
 
     if (method === "GET" && path === "/api/random-video/availability") {
@@ -900,7 +1006,11 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
           : path.startsWith("/api/reports") || path.endsWith("/report")
             ? { scope: "report-write-user", limit: 5, windowSeconds: 60 * 60 }
             : path === "/api/wallet/credit-requests"
-              ? { scope: "wallet-request-user", limit: 3, windowSeconds: 60 * 60 }
+              ? {
+                  scope: "wallet-request-user",
+                  limit: 3,
+                  windowSeconds: 60 * 60,
+                }
               : { scope: "mutation-write-user", limit: 60, windowSeconds: 60 };
       const limit = await consumeApiRateLimit({
         ...policy,
@@ -990,7 +1100,10 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     }
 
     if (method === "POST" && path === "/api/age/support-request") {
-      const body = await readJson<{ requestedAgeGroup?: AgeGroup; reason?: string }>(request);
+      const body = await readJson<{
+        requestedAgeGroup?: AgeGroup;
+        reason?: string;
+      }>(request);
       const reqItem = serverStore.submitAgeSupportRequest(currentUser, {
         requestedAgeGroup: body.requestedAgeGroup === "teen" ? "teen" : "adult",
         reason: body.reason ?? "",
@@ -1151,9 +1264,10 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     }
 
     if (method === "POST" && path === "/api/friends/respond") {
-      const body = await readJson<{ friendshipId?: string; action?: "accept" | "decline" }>(
-        request,
-      );
+      const body = await readJson<{
+        friendshipId?: string;
+        action?: "accept" | "decline";
+      }>(request);
       const action = body.action === "accept" ? "accept" : "decline";
       if (!isPersistentAuthConfigured()) {
         serverStore.respondFriendRequest(currentUser, body.friendshipId ?? "", action);
@@ -1342,7 +1456,9 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
 
     if (method === "GET" && path === "/api/calls/history") {
       const friendId = url.searchParams.get("friendId") ?? undefined;
-      return jsonResponse({ calls: serverStore.getCallHistory(currentUser, friendId) });
+      return jsonResponse({
+        calls: serverStore.getCallHistory(currentUser, friendId),
+      });
     }
 
     if (method === "POST" && path === "/api/calls/start") {
@@ -1363,28 +1479,42 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       const action = callActionMatch[2];
 
       if (action === "ringing") {
-        return jsonResponse({ call: serverStore.markRinging(currentUser, callId) });
+        return jsonResponse({
+          call: serverStore.markRinging(currentUser, callId),
+        });
       }
       if (action === "accept") {
-        return jsonResponse({ call: serverStore.acceptCall(currentUser, callId) });
+        return jsonResponse({
+          call: serverStore.acceptCall(currentUser, callId),
+        });
       }
       if (action === "decline") {
-        return jsonResponse({ call: serverStore.declineCall(currentUser, callId) });
+        return jsonResponse({
+          call: serverStore.declineCall(currentUser, callId),
+        });
       }
       if (action === "end") {
         const body = await readJson<{ reason?: string }>(request).catch(() => ({
           reason: "hangup",
         }));
-        return jsonResponse({ call: serverStore.endCall(currentUser, callId, body.reason) });
+        return jsonResponse({
+          call: serverStore.endCall(currentUser, callId, body.reason),
+        });
       }
       if (action === "heartbeat") {
-        return jsonResponse({ call: serverStore.heartbeatCall(currentUser, callId) });
+        return jsonResponse({
+          call: serverStore.heartbeatCall(currentUser, callId),
+        });
       }
       if (action === "reconnecting") {
-        return jsonResponse({ call: serverStore.markReconnecting(currentUser, callId) });
+        return jsonResponse({
+          call: serverStore.markReconnecting(currentUser, callId),
+        });
       }
       if (action === "connected") {
-        return jsonResponse({ call: serverStore.markConnected(currentUser, callId) });
+        return jsonResponse({
+          call: serverStore.markConnected(currentUser, callId),
+        });
       }
       if (action === "signal") {
         const body = await readJson<{
@@ -1404,7 +1534,10 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       const body = await readJson<{
         preferredGender?: PreferredMatchGender | string;
         preferredAgeRange?: PreferredAdultAgeRange | string;
-      }>(request).catch(() => ({ preferredGender: undefined, preferredAgeRange: undefined }));
+      }>(request).catch(() => ({
+        preferredGender: undefined,
+        preferredAgeRange: undefined,
+      }));
       return jsonResponse(
         serverStore.joinRandomVideoQueue(currentUser, undefined, {
           ...(body.preferredGender !== undefined ? { preferredGender: body.preferredGender } : {}),
@@ -1494,14 +1627,19 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
 
     // ==================== RANDOM TEXT CHAT (AGE-ISOLATED + PREMIUM 18+ PREFS) ====================
     if (method === "GET" && path === "/api/random-chat/active") {
-      return jsonResponse({ session: serverStore.getActiveRandomChat(currentUser) });
+      return jsonResponse({
+        session: serverStore.getActiveRandomChat(currentUser),
+      });
     }
 
     if (method === "POST" && path === "/api/random-chat/join") {
       const body = await readJson<{
         preferredGender?: PreferredMatchGender | string;
         preferredAgeRange?: PreferredAdultAgeRange | string;
-      }>(request).catch(() => ({ preferredGender: undefined, preferredAgeRange: undefined }));
+      }>(request).catch(() => ({
+        preferredGender: undefined,
+        preferredAgeRange: undefined,
+      }));
       return jsonResponse(
         serverStore.joinRandomChatQueue(currentUser, undefined, {
           ...(body.preferredGender !== undefined ? { preferredGender: body.preferredGender } : {}),
@@ -1552,7 +1690,9 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         const message = serverStore.sendRandomChatMessage(currentUser, sessionId, body.body ?? "");
         return jsonResponse({ message }, 201);
       }
-      const body = await readJson<{ reason?: string }>(request).catch(() => ({ reason: "ended" }));
+      const body = await readJson<{ reason?: string }>(request).catch(() => ({
+        reason: "ended",
+      }));
       serverStore.endRandomChatSession(currentUser, sessionId, body.reason);
       return jsonResponse({ ok: true });
     }
@@ -1626,7 +1766,9 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
           groups: groups.filter((group) => group.myMembershipStatus === "active"),
         });
       }
-      return jsonResponse({ groups: serverStore.getUserJoinedGroups(currentUser) });
+      return jsonResponse({
+        groups: serverStore.getUserJoinedGroups(currentUser),
+      });
     }
 
     if (method === "POST" && path === "/api/groups") {
@@ -1769,6 +1911,21 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
 
     // ==================== REFERRALS ====================
     if (method === "GET" && path === "/api/referrals") {
+      if (isPersistentAuthConfigured()) {
+        const referrals = await getPersistentReferralRecordsForUser(currentUser.id);
+        const rewarded = referrals.filter((referral) => referral.status === "rewarded");
+        return jsonResponse({
+          referralCode: currentUser.referralCode,
+          rewardPerConversionInr: serverStore.referralConfigSettings.rewardAmountInr,
+          referralsEnabled: serverStore.referralConfigSettings.enabled,
+          totalReferrals: referrals.length,
+          pendingReferrals: referrals.filter((referral) => referral.status === "pending").length,
+          rewardedReferrals: rewarded.length,
+          totalEarnedInr: rewarded.reduce((total, referral) => total + referral.rewardAmountInr, 0),
+          referrals,
+          rules: [...serverStore.referralConfigSettings.rules],
+        });
+      }
       return jsonResponse(serverStore.getReferralOverview(currentUser));
     }
 
@@ -1825,14 +1982,19 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
             groupReports: canReviewGroups ? await listPersistentGroupReports() : [],
           }
         : {};
-      const walletData =
-        currentUser.role === "super_admin" || currentUser.role === "admin"
-          ? await listAdminWalletData()
-          : { wallets: [], walletTransactions: [], walletCreditRequests: [] };
+      const canSeeFinance = currentUser.role === "super_admin" || currentUser.role === "admin";
+      const walletData = canSeeFinance
+        ? await listAdminWalletData()
+        : { wallets: [], walletTransactions: [], walletCreditRequests: [] };
+      const referralData =
+        canSeeFinance && isPersistentAuthConfigured()
+          ? { referrals: await listPersistentReferralRecordsForAdmin() }
+          : {};
       return jsonResponse({
         ...overview,
         ...groupData,
         ...walletData,
+        ...referralData,
         envStatus: getSafeCallingEnvStatus(),
       });
     }
@@ -1858,7 +2020,10 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     }
 
     if (method === "POST" && path === "/api/admin/sessions/terminate") {
-      const body = await readJson<{ kind?: "call" | "random_video"; sessionId?: string }>(request);
+      const body = await readJson<{
+        kind?: "call" | "random_video";
+        sessionId?: string;
+      }>(request);
       serverStore.adminTerminateSession(
         currentUser,
         body.kind === "random_video" ? "random_video" : "call",
@@ -1987,9 +2152,10 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     const adminAgeReqMatch = path.match(/^\/api\/admin\/age-requests\/([^/]+)$/);
     if (method === "PATCH" && adminAgeReqMatch && adminAgeReqMatch[1]) {
       const reqId = decodeURIComponent(adminAgeReqMatch[1]);
-      const body = await readJson<{ status?: "approved" | "rejected"; adminNotes?: string }>(
-        request,
-      );
+      const body = await readJson<{
+        status?: "approved" | "rejected";
+        adminNotes?: string;
+      }>(request);
       const requestItem = serverStore.reviewAgeSupportRequest(currentUser, reqId, {
         status: body.status === "approved" ? "approved" : "rejected",
         ...(body.adminNotes !== undefined ? { adminNotes: body.adminNotes } : {}),
@@ -2073,9 +2239,10 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     ) {
       const txId = decodeURIComponent(adminWalletTxActionMatch[1]);
       if (adminWalletTxActionMatch[2] === "review") {
-        const body = await readJson<{ status?: "approved" | "rejected"; adminNotes?: string }>(
-          request,
-        );
+        const body = await readJson<{
+          status?: "approved" | "rejected";
+          adminNotes?: string;
+        }>(request);
         return jsonResponse(
           serverStore.adminReviewWalletTopup(currentUser, txId, {
             status: body.status === "approved" ? "approved" : "rejected",
@@ -2127,9 +2294,10 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     );
     if (method === "POST" && creditReviewMatch && creditReviewMatch[1]) {
       serverStore.requireAdmin(currentUser);
-      const body = await readJson<{ status?: "approved" | "rejected"; adminNote?: string }>(
-        request,
-      );
+      const body = await readJson<{
+        status?: "approved" | "rejected";
+        adminNote?: string;
+      }>(request);
       const result = await reviewWalletCreditRequest({
         requestId: decodeURIComponent(creditReviewMatch[1]),
         approve: body.status === "approved",
@@ -2148,7 +2316,11 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         status?: GroupStatus;
       }>(request);
       const group = isPersistentAuthConfigured()
-        ? await adminUpdatePersistentGroup({ admin: currentUser, groupId, ...body })
+        ? await adminUpdatePersistentGroup({
+            admin: currentUser,
+            groupId,
+            ...body,
+          })
         : serverStore.adminUpdateGroup(currentUser, groupId, body);
       return jsonResponse({ group });
     }
@@ -2167,7 +2339,11 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         ...(body.suspendGroup !== undefined ? { suspendGroup: body.suspendGroup } : {}),
       };
       const report = isPersistentAuthConfigured()
-        ? await reviewPersistentGroupReport({ admin: currentUser, reportId, ...reviewInput })
+        ? await reviewPersistentGroupReport({
+            admin: currentUser,
+            reportId,
+            ...reviewInput,
+          })
         : serverStore.adminReviewGroupReport(currentUser, reportId, reviewInput);
       return jsonResponse({ report });
     }
@@ -2178,18 +2354,26 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       const body = await readJson<{ reason?: string }>(request).catch(() => ({
         reason: "Reversed by administrator",
       }));
-      return jsonResponse({
-        referral: serverStore.adminReverseReferralReward(
-          currentUser,
-          referralId,
-          body.reason ?? "Reversed by administrator",
-        ),
-      });
+      serverStore.requireAdmin(currentUser);
+      const reason = body.reason ?? "Reversed by administrator";
+      const referral = isPersistentAuthConfigured()
+        ? await reversePersistentReferralReward({
+            referralId,
+            reason,
+            adminEmail: currentUser.email,
+          })
+        : serverStore.adminReverseReferralReward(currentUser, referralId, reason);
+      return jsonResponse({ referral });
     }
 
     if (method === "PATCH" && path === "/api/admin/ads/settings") {
-      const body = await readJson<{ adsEnabled?: boolean; providerMode?: AdProviderMode }>(request);
-      return jsonResponse({ adConfig: serverStore.adminUpdateAdSettings(currentUser, body) });
+      const body = await readJson<{
+        adsEnabled?: boolean;
+        providerMode?: AdProviderMode;
+      }>(request);
+      return jsonResponse({
+        adConfig: serverStore.adminUpdateAdSettings(currentUser, body),
+      });
     }
 
     if (method === "POST" && path === "/api/admin/ads/placements") {
@@ -2248,7 +2432,9 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     }
 
     if (method === "GET" && path === "/api/admin/website-settings") {
-      return jsonResponse({ websiteConfig: serverStore.getAdminWebsiteConfig(currentUser) });
+      return jsonResponse({
+        websiteConfig: serverStore.getAdminWebsiteConfig(currentUser),
+      });
     }
 
     const adminSettingsRestoreMatch = path.match(
@@ -2259,12 +2445,63 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       const body = await readJson<{ confirmSecret?: string }>(request).catch(() => ({
         confirmSecret: undefined,
       }));
-      return jsonResponse({
-        websiteConfig: serverStore.adminRestoreWebsiteSettingsVersion(
+      const persistent = isPersistentAuthConfigured();
+      const historyEntry = serverStore.getWebsiteSettingsHistoryEntry(historyId);
+      const previousSnapshot =
+        persistent && historyEntry
+          ? serverStore.getWebsiteSettingsPersistenceSnapshot(historyEntry.section)
+          : null;
+      let websiteConfig: ReturnType<typeof serverStore.getAdminWebsiteConfig>;
+      try {
+        websiteConfig = serverStore.adminRestoreWebsiteSettingsVersion(
           currentUser,
           historyId,
           body.confirmSecret,
-        ),
+          persistent ? { deferAudit: true, deferBroadcast: true } : undefined,
+        );
+      } catch (error) {
+        if (persistent && previousSnapshot) {
+          serverStore.restoreWebsiteSettingsPersistenceSnapshot(previousSnapshot);
+        }
+        throw error;
+      }
+      if (persistent && previousSnapshot && historyEntry) {
+        const updatedSnapshot = serverStore.getWebsiteSettingsPersistenceSnapshot(
+          historyEntry.section,
+        );
+        try {
+          await updatePersistentWebsiteSettingsSection({
+            section: historyEntry.section,
+            expectedVersion: previousSnapshot.version,
+            previousValue: previousSnapshot.value,
+            value: updatedSnapshot.value,
+            changedByUserId: currentUser.id,
+            changedByLabel: currentUser.username || currentUser.email,
+            actorEmail: currentUser.email,
+            changeNote: `Restored from v${historyEntry.version}`,
+          });
+          try {
+            await refreshPersistentWebsiteSettingsState();
+          } catch (refreshError) {
+            persistentWebsiteSettingsLoadPromise = null;
+            console.warn("[GirlLoop website settings refresh]", {
+              code: refreshError instanceof AppError ? refreshError.code : "UNKNOWN",
+            });
+          }
+        } catch (error) {
+          serverStore.restoreWebsiteSettingsPersistenceSnapshot(previousSnapshot);
+          if (error instanceof AppError && error.code === "SETTINGS_VERSION_CONFLICT") {
+            try {
+              await refreshPersistentWebsiteSettingsState();
+            } catch {
+              persistentWebsiteSettingsLoadPromise = null;
+            }
+          }
+          throw error;
+        }
+      }
+      return jsonResponse({
+        websiteConfig: persistent ? serverStore.getAdminWebsiteConfig(currentUser) : websiteConfig,
       });
     }
 
@@ -2293,24 +2530,92 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       const { patch: explicitPatch, note, confirmSecret, ...rest } = body;
       const payloadPatch =
         explicitPatch && typeof explicitPatch === "object" ? explicitPatch : rest;
-      return jsonResponse({
-        websiteConfig: serverStore.adminUpdateWebsiteSettingsSection(
+      const persistent = isPersistentAuthConfigured();
+      const previousSnapshot = persistent
+        ? serverStore.getWebsiteSettingsPersistenceSnapshot(section)
+        : null;
+      let websiteConfig: ReturnType<typeof serverStore.getAdminWebsiteConfig>;
+      try {
+        websiteConfig = serverStore.adminUpdateWebsiteSettingsSection(
           currentUser,
           section,
           payloadPatch,
           typeof note === "string" ? note : "",
           typeof confirmSecret === "string" ? confirmSecret : undefined,
-        ),
+          persistent ? { deferAudit: true, deferBroadcast: true } : undefined,
+        );
+      } catch (error) {
+        if (persistent && previousSnapshot) {
+          serverStore.restoreWebsiteSettingsPersistenceSnapshot(previousSnapshot);
+        }
+        throw error;
+      }
+      if (persistent && previousSnapshot) {
+        const updatedSnapshot = serverStore.getWebsiteSettingsPersistenceSnapshot(section);
+        const newHistoryEntry = updatedSnapshot.history.find(
+          (entry) => entry.version === updatedSnapshot.version,
+        );
+        try {
+          await updatePersistentWebsiteSettingsSection({
+            section,
+            expectedVersion: previousSnapshot.version,
+            previousValue: previousSnapshot.value,
+            value: updatedSnapshot.value,
+            changedByUserId: currentUser.id,
+            changedByLabel: currentUser.username || currentUser.email,
+            actorEmail: currentUser.email,
+            changeNote: newHistoryEntry?.changeNote ?? (typeof note === "string" ? note : ""),
+          });
+          try {
+            await refreshPersistentWebsiteSettingsState();
+          } catch (refreshError) {
+            persistentWebsiteSettingsLoadPromise = null;
+            console.warn("[GirlLoop website settings refresh]", {
+              code: refreshError instanceof AppError ? refreshError.code : "UNKNOWN",
+            });
+          }
+        } catch (error) {
+          serverStore.restoreWebsiteSettingsPersistenceSnapshot(previousSnapshot);
+          if (error instanceof AppError && error.code === "SETTINGS_VERSION_CONFLICT") {
+            try {
+              await refreshPersistentWebsiteSettingsState();
+            } catch {
+              persistentWebsiteSettingsLoadPromise = null;
+            }
+          }
+          throw error;
+        }
+      }
+      return jsonResponse({
+        websiteConfig: persistent ? serverStore.getAdminWebsiteConfig(currentUser) : websiteConfig,
       });
     }
 
     if (method === "POST" && path === "/api/admin/announcements") {
+      serverStore.requireAdmin(currentUser);
       const body = await readJson<{
         title?: string;
         body?: string;
         targetUrl?: string;
         audience?: "all" | "adult" | "teen" | "premium";
       }>(request);
+      if (isPersistentAuthConfigured()) {
+        const result = await broadcastPersistentAnnouncement({
+          adminUserId: currentUser.id,
+          adminEmail: currentUser.email,
+          title: body.title ?? "",
+          body: body.body ?? "",
+          ...(body.targetUrl !== undefined ? { targetUrl: body.targetUrl } : {}),
+          ...(body.audience !== undefined ? { audience: body.audience } : {}),
+          ...(request.headers.get("idempotency-key")
+            ? { idempotencyKey: request.headers.get("idempotency-key")! }
+            : {}),
+          notificationsEnabled: serverStore.notificationConfigSettings.notificationsEnabled,
+          announcementsEnabled: serverStore.notificationConfigSettings.announcementsEnabled,
+          premiumEnabled: serverStore.premiumSettings.premiumEnabled,
+        });
+        return jsonResponse(result, result.complete ? 201 : 207);
+      }
       return jsonResponse(
         serverStore.adminBroadcastAnnouncement(currentUser, {
           title: body.title ?? "",

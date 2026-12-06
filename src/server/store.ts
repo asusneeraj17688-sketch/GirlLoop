@@ -992,18 +992,37 @@ class GirlLoopStore {
         if (input.anonClientId) {
           this.presenceEntries.delete(`anon:${input.anonClientId}`);
         }
+        if (existingUser.ageVerified && existingUser.ageYears !== age) {
+          throw new AppError(
+            403,
+            "Your entered age does not match the verified record. Contact support to review it.",
+            "VERIFIED_AGE_MISMATCH",
+          );
+        }
+        if (
+          existingUser.ageLocked &&
+          typeof existingUser.ageYears === "number" &&
+          existingUser.ageYears !== age
+        ) {
+          throw new AppError(
+            403,
+            "Your declared age is locked. Submit an age-support request to review a correction.",
+            "AGE_CHANGE_REQUIRES_REVIEW",
+          );
+        }
         if (existingUser.ageVerified) {
-          if (!existingUser.ageYears) existingUser.ageYears = age;
           return {
             user: this.sanitizeUser(existingUser),
             token: input.existingToken,
             calculatedAge: age,
           };
         }
+        // A typed age is a declaration, not proof of age. Only a trusted
+        // provider integration may set ageVerified=true.
         existingUser.ageGroup = ageGroup;
         existingUser.ageYears = age;
-        existingUser.ageVerified = true;
-        existingUser.ageVerifiedAt = nowIso;
+        existingUser.ageVerified = false;
+        existingUser.ageVerifiedAt = null;
         existingUser.ageLocked = true;
         return {
           user: this.sanitizeUser(existingUser),
@@ -1037,8 +1056,8 @@ class GirlLoopStore {
       profileIdentityCustom: "",
       showIdentityOnProfile: false,
       ageLocked: true,
-      ageVerified: true,
-      ageVerifiedAt: nowIso,
+      ageVerified: false,
+      ageVerifiedAt: null,
       isGuest: true,
       interests: [],
       preferredLanguages: [this.contentPagesSettings.defaultLanguage || "English"],
@@ -1223,12 +1242,33 @@ class GirlLoopStore {
       throw new AppError(409, "An account with this email already exists.", "EMAIL_TAKEN");
     }
 
-    let resolvedAgeGroup: AgeGroup | undefined = input.ageGroup;
-    let resolvedAgeYears: number | null = null;
-    let resolvedAgeVerified = false;
-    let resolvedAgeVerifiedAt: string | null = null;
+    const existingSession = input.existingToken
+      ? this.sessions.get(input.existingToken)
+      : undefined;
+    const existingGuestCandidate = existingSession
+      ? this.users.get(existingSession.userId)
+      : undefined;
+    const existingGuest =
+      existingGuestCandidate?.isGuest && !existingGuestCandidate.isBanned
+        ? existingGuestCandidate
+        : undefined;
+    const suppliedAge = input.age !== undefined || input.dob !== undefined;
 
-    if (input.age !== undefined || input.dob !== undefined) {
+    if (!input.operationsOnly && !suppliedAge && typeof existingGuest?.ageYears !== "number") {
+      throw new AppError(
+        400,
+        "Enter your age or date of birth before creating an account.",
+        "AGE_REQUIRED",
+      );
+    }
+
+    let resolvedAgeGroup: AgeGroup | undefined = existingGuest?.ageGroup ?? input.ageGroup;
+    let resolvedAgeYears: number | null =
+      typeof existingGuest?.ageYears === "number" ? existingGuest.ageYears : null;
+    let resolvedAgeVerified = existingGuest?.ageVerified ?? false;
+    let resolvedAgeVerifiedAt: string | null = existingGuest?.ageVerifiedAt ?? null;
+
+    if (suppliedAge) {
       const age = parseAgeValue(input.age, input.dob);
       if (age < this.moderationSettings.minAge) {
         throw new AppError(
@@ -1239,8 +1279,29 @@ class GirlLoopStore {
       }
       resolvedAgeYears = age;
       resolvedAgeGroup = age >= 18 ? "adult" : "teen";
-      resolvedAgeVerified = true;
-      resolvedAgeVerifiedAt = new Date().toISOString();
+      if (existingGuest?.ageVerified && existingGuest.ageYears !== age) {
+        throw new AppError(
+          403,
+          "Your entered age does not match the verified record. Contact support to review it.",
+          "VERIFIED_AGE_MISMATCH",
+        );
+      }
+      if (
+        existingGuest?.ageLocked &&
+        typeof existingGuest.ageYears === "number" &&
+        existingGuest.ageYears !== age
+      ) {
+        throw new AppError(
+          403,
+          "Your declared age is locked. Submit an age-support request to review a correction.",
+          "AGE_CHANGE_REQUIRES_REVIEW",
+        );
+      }
+      const matchesExistingVerifiedAge = Boolean(existingGuest?.ageVerified);
+      resolvedAgeVerified = matchesExistingVerifiedAge;
+      resolvedAgeVerifiedAt = matchesExistingVerifiedAge
+        ? (existingGuest?.ageVerifiedAt ?? null)
+        : null;
     }
 
     const interests = Array.isArray(input.interests)
@@ -1268,9 +1329,9 @@ class GirlLoopStore {
         if (this.isSuperAdminEmail(email)) guest.role = "super_admin";
         else if (this.isAdminEmail(email)) guest.role = "admin";
         if (interests.length > 0) guest.interests = interests;
-        if (!guest.ageVerified && resolvedAgeGroup) {
-          guest.ageGroup = resolvedAgeGroup;
-          guest.ageYears = resolvedAgeYears;
+        if (!guest.ageVerified || (suppliedAge && !resolvedAgeVerified)) {
+          if (resolvedAgeGroup) guest.ageGroup = resolvedAgeGroup;
+          if (resolvedAgeYears !== null) guest.ageYears = resolvedAgeYears;
           guest.ageVerified = resolvedAgeVerified;
           guest.ageVerifiedAt = resolvedAgeVerifiedAt;
           guest.ageLocked = true;
@@ -1312,8 +1373,8 @@ class GirlLoopStore {
       profileIdentityCustom: "",
       showIdentityOnProfile: false,
       ageLocked: Boolean(resolvedAgeGroup),
-      ageVerified: resolvedAgeVerified || Boolean(resolvedAgeGroup),
-      ageVerifiedAt: resolvedAgeVerifiedAt ?? (resolvedAgeGroup ? nowIso : null),
+      ageVerified: resolvedAgeVerified,
+      ageVerifiedAt: resolvedAgeVerifiedAt,
       isGuest: false,
       interests,
       preferredLanguages: [this.contentPagesSettings.defaultLanguage || "English"],
@@ -1575,8 +1636,8 @@ class GirlLoopStore {
     if (patch.ageGroup !== undefined && !user.ageLocked && !user.ageVerified) {
       user.ageGroup = patch.ageGroup === "teen" ? "teen" : "adult";
       user.ageLocked = true;
-      user.ageVerified = true;
-      user.ageVerifiedAt = new Date().toISOString();
+      user.ageVerified = false;
+      user.ageVerifiedAt = null;
     }
 
     if (patch.interests !== undefined) {
@@ -3698,7 +3759,9 @@ class GirlLoopStore {
       this.requireAdmin(admin);
       target.ageGroup = patch.ageGroup === "teen" ? "teen" : "adult";
       target.ageLocked = true;
-      target.ageVerified = true;
+      // An administrator's category correction is not provider-backed age assurance.
+      target.ageVerified = false;
+      target.ageVerifiedAt = null;
     }
 
     if (target.callRestricted || target.isBanned || target.accountStatus !== "active") {
@@ -3822,7 +3885,10 @@ class GirlLoopStore {
     const target = this.users.get(req.userId);
     if (target && input.status === "approved") {
       target.ageGroup = req.requestedAgeGroup;
-      target.ageVerified = true;
+      // Support can correct the declared space, but cannot certify age without
+      // the provider-backed verification flow.
+      target.ageVerified = false;
+      target.ageVerifiedAt = null;
       target.ageLocked = true;
       if (target.ageGroup !== "adult") {
         this.randomVideoQueue = this.randomVideoQueue.filter((q) => q.userId !== target.id);
@@ -3832,7 +3898,7 @@ class GirlLoopStore {
       this.pushNotification(target.id, {
         type: "system",
         title: "Age category updated",
-        body: `Support updated your verified age space to ${target.ageGroup === "teen" ? "13–17" : "18+"}.`,
+        body: `Support updated your declared age space to ${target.ageGroup === "teen" ? "13–17" : "18+"}. This does not verify your age.`,
         targetUrl: "/profile",
       });
     } else if (target) {
@@ -6165,6 +6231,212 @@ class GirlLoopStore {
     return { ...this.notificationConfigSettings };
   }
 
+  getWebsiteSettingsPersistenceSnapshot(section: WebsiteSettingsSection): {
+    section: WebsiteSettingsSection;
+    version: number;
+    value: Record<string, unknown>;
+    history: WebsiteSettingsHistoryEntry[];
+  } {
+    return {
+      section,
+      version: this.settingsVersions[section],
+      value: JSON.parse(JSON.stringify(this.getSectionSnapshot(section))) as Record<
+        string,
+        unknown
+      >,
+      history: this.settingsHistory
+        .filter((entry) => entry.section === section)
+        .map((entry) => ({
+          ...entry,
+          value: JSON.parse(JSON.stringify(entry.value)) as Record<string, unknown>,
+        }))
+        .sort((a, b) => b.version - a.version),
+    };
+  }
+
+  getWebsiteSettingsHistoryEntry(historyId: string): WebsiteSettingsHistoryEntry | null {
+    const entry = this.settingsHistory.find((item) => item.id === historyId);
+    return entry
+      ? {
+          ...entry,
+          value: JSON.parse(JSON.stringify(entry.value)) as Record<string, unknown>,
+        }
+      : null;
+  }
+
+  private applyWebsiteSettingsSectionSnapshot(
+    section: WebsiteSettingsSection,
+    rawValue: Record<string, unknown>,
+  ) {
+    const value = JSON.parse(JSON.stringify(rawValue)) as Record<string, unknown>;
+    if (section === "branding") {
+      this.brandingSettings = { ...this.brandingSettings, ...value } as BrandingSettings;
+    } else if (section === "chat_experience") {
+      this.chatExperienceSettings = {
+        ...this.chatExperienceSettings,
+        ...value,
+        skipMessages: Array.isArray(value["skipMessages"])
+          ? (value["skipMessages"] as string[])
+          : [...this.chatExperienceSettings.skipMessages],
+      } as ChatExperienceSettings;
+    } else if (section === "payments_bank") {
+      this.paymentBankSettings = {
+        ...this.paymentBankSettings,
+        ...value,
+        quickTopupAmounts: Array.isArray(value["quickTopupAmounts"])
+          ? (value["quickTopupAmounts"] as number[])
+          : [...this.paymentBankSettings.quickTopupAmounts],
+      } as PaymentBankSettings;
+      this.premiumSettings.upiId = this.paymentBankSettings.upiId;
+      this.premiumSettings.payeeName = this.paymentBankSettings.payeeName;
+      this.premiumSettings.qrImageUrl = this.paymentBankSettings.qrImageUrl;
+    } else if (section === "referral_config") {
+      this.referralConfigSettings = {
+        ...this.referralConfigSettings,
+        ...value,
+        rules: Array.isArray(value["rules"])
+          ? (value["rules"] as string[])
+          : [...this.referralConfigSettings.rules],
+      } as ReferralConfigSettings;
+    } else if (section === "group_config") {
+      this.groupConfigSettings = { ...this.groupConfigSettings, ...value } as GroupConfigSettings;
+      this.groupCreationFeeInr = this.groupConfigSettings.userCreationFeeInr;
+      for (const group of this.groups.values()) {
+        if (group.isOfficial) {
+          group.entryFeeInr = this.groupConfigSettings.officialEntryFeeInr;
+        }
+      }
+    } else if (section === "download_maintenance") {
+      this.downloadMaintenanceSettings = {
+        ...this.downloadMaintenanceSettings,
+        ...value,
+      } as DownloadMaintenanceSettings;
+    } else if (section === "content_pages") {
+      this.contentPagesSettings = {
+        ...this.contentPagesSettings,
+        ...value,
+      } as ContentPagesSettings;
+    } else {
+      this.notificationConfigSettings = {
+        ...this.notificationConfigSettings,
+        ...value,
+      } as NotificationConfigSettings;
+    }
+  }
+
+  getWebsiteSettingsPersistenceState(): {
+    sections: Partial<
+      Record<WebsiteSettingsSection, { version: number; value: Record<string, unknown> }>
+    >;
+    history: WebsiteSettingsHistoryEntry[];
+  } {
+    const sections: Partial<
+      Record<WebsiteSettingsSection, { version: number; value: Record<string, unknown> }>
+    > = {};
+    const names: WebsiteSettingsSection[] = [
+      "branding",
+      "chat_experience",
+      "payments_bank",
+      "referral_config",
+      "group_config",
+      "download_maintenance",
+      "content_pages",
+      "notification_config",
+    ];
+    for (const section of names) {
+      sections[section] = {
+        version: this.settingsVersions[section],
+        value: JSON.parse(JSON.stringify(this.getSectionSnapshot(section))) as Record<
+          string,
+          unknown
+        >,
+      };
+    }
+    return {
+      sections,
+      history: this.settingsHistory
+        .map((entry) => ({
+          ...entry,
+          value: JSON.parse(JSON.stringify(entry.value)) as Record<string, unknown>,
+        }))
+        .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
+        .slice(0, 250),
+    };
+  }
+
+  hydratePersistentWebsiteSettingsState(state: {
+    sections: Partial<
+      Record<WebsiteSettingsSection, { version: number; value: Record<string, unknown> }>
+    >;
+    history: WebsiteSettingsHistoryEntry[];
+  }) {
+    const names: WebsiteSettingsSection[] = [
+      "branding",
+      "chat_experience",
+      "payments_bank",
+      "referral_config",
+      "group_config",
+      "download_maintenance",
+      "content_pages",
+      "notification_config",
+    ];
+    for (const section of names) {
+      const saved = state.sections[section];
+      if (
+        saved &&
+        Number.isInteger(saved.version) &&
+        saved.version >= 1 &&
+        saved.value &&
+        typeof saved.value === "object" &&
+        !Array.isArray(saved.value)
+      ) {
+        this.applyWebsiteSettingsSectionSnapshot(section, saved.value);
+        this.settingsVersions[section] = saved.version;
+      }
+    }
+    this.settingsHistory = (Array.isArray(state.history) ? state.history : [])
+      .filter(
+        (entry) =>
+          typeof entry.id === "string" &&
+          names.includes(entry.section) &&
+          Number.isInteger(entry.version) &&
+          entry.version >= 1 &&
+          entry.value &&
+          typeof entry.value === "object" &&
+          !Array.isArray(entry.value),
+      )
+      .map((entry) => ({
+        ...entry,
+        value: JSON.parse(JSON.stringify(entry.value)) as Record<string, unknown>,
+      }))
+      .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
+      .slice(0, 250);
+    this.broadcastWebsiteConfig();
+  }
+
+  restoreWebsiteSettingsPersistenceSnapshot(snapshot: {
+    section: WebsiteSettingsSection;
+    version: number;
+    value: Record<string, unknown>;
+    history: WebsiteSettingsHistoryEntry[];
+  }) {
+    this.applyWebsiteSettingsSectionSnapshot(snapshot.section, snapshot.value);
+    this.settingsVersions[snapshot.section] = snapshot.version;
+    this.settingsHistory = [
+      ...this.settingsHistory.filter((entry) => entry.section !== snapshot.section),
+      ...snapshot.history.map((entry) => ({
+        ...entry,
+        value: JSON.parse(JSON.stringify(entry.value)) as Record<string, unknown>,
+      })),
+    ]
+      .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
+      .slice(0, 250);
+  }
+
+  publishWebsiteSettingsConfig() {
+    this.broadcastWebsiteConfig();
+  }
+
   private pushSettingsSnapshot(
     admin: StoredUser,
     section: WebsiteSettingsSection,
@@ -6193,6 +6465,7 @@ class GirlLoopStore {
     patch: Record<string, unknown>,
     note = "",
     confirmSecret?: string,
+    options: { deferAudit?: boolean; deferBroadcast?: boolean } = {},
   ): AdminWebsiteConfig {
     this.requireAdmin(admin);
     if (section === "payments_bank") {
@@ -6558,11 +6831,19 @@ class GirlLoopStore {
       section,
       note || `Updated ${section.replace("_", " ")} (v${this.settingsVersions[section]})`,
     );
-    this.recordAuditLog(admin, `update_website_settings_${section}`, "website_settings", section, {
-      version: this.settingsVersions[section],
-      note,
-    });
-    this.broadcastWebsiteConfig();
+    if (!options.deferAudit) {
+      this.recordAuditLog(
+        admin,
+        `update_website_settings_${section}`,
+        "website_settings",
+        section,
+        {
+          version: this.settingsVersions[section],
+          note,
+        },
+      );
+    }
+    if (!options.deferBroadcast) this.broadcastWebsiteConfig();
     return this.getAdminWebsiteConfig(admin);
   }
 
@@ -6570,6 +6851,7 @@ class GirlLoopStore {
     admin: StoredUser,
     historyId: string,
     confirmSecret?: string,
+    options: { deferAudit?: boolean; deferBroadcast?: boolean } = {},
   ): AdminWebsiteConfig {
     this.requireAdmin(admin);
     const entry = this.settingsHistory.find((h) => h.id === historyId);
@@ -6633,11 +6915,13 @@ class GirlLoopStore {
 
     this.settingsVersions[entry.section] += 1;
     this.pushSettingsSnapshot(admin, entry.section, `Restored from v${entry.version}`);
-    this.recordAuditLog(admin, "restore_website_settings", "website_settings", entry.section, {
-      restoredFromVersion: entry.version,
-      newVersion: this.settingsVersions[entry.section],
-    });
-    this.broadcastWebsiteConfig();
+    if (!options.deferAudit) {
+      this.recordAuditLog(admin, "restore_website_settings", "website_settings", entry.section, {
+        restoredFromVersion: entry.version,
+        newVersion: this.settingsVersions[entry.section],
+      });
+    }
+    if (!options.deferBroadcast) this.broadcastWebsiteConfig();
     return this.getAdminWebsiteConfig(admin);
   }
 

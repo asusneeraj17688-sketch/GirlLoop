@@ -3,22 +3,28 @@ import { AppShell } from "@/components/gl/AppShell";
 import { pageHead } from "@/lib/seo";
 
 export const Route = createFileRoute("/video-chat")({
-  head: () => pageHead("Private calls", "Learn about safer calling with accepted friends."),
-  component: PrivateCallsInfo,
+  head: () =>
+    pageHead(
+      "Random video",
+      "Random video is a core GirlLoop feature retained for a future safety-reviewed release.",
+    ),
+  component: RandomVideoInfo,
 });
 
-function PrivateCallsInfo() {
+function RandomVideoInfo() {
   return (
-    <AppShell title="Private calls">
+    <AppShell title="Random video">
       <section className="mx-auto max-w-2xl rounded-2xl border border-border bg-card p-6 sm:p-8">
         <p className="text-xs font-semibold uppercase tracking-[0.18em] text-primary">
-          Friends first
+          Core feature · temporarily gated
         </p>
-        <h1 className="mt-2 font-display text-2xl font-bold">No random video connections</h1>
+        <h1 className="mt-2 font-display text-2xl font-bold">Random video is part of GirlLoop</h1>
         <p className="mt-3 text-sm leading-6 text-muted-foreground">
-          Random stranger video is unavailable on GirlLoop. Where calling is enabled, use private
-          calls only with people you have mutually accepted as friends and within the applicable
-          age-separated safety rules.
+          This feature has not been removed. Public stranger video matching remains disabled while
+          provider-backed age assurance, effective moderation, and independent safety and privacy
+          reviews are completed. Any future stranger-video release must be limited to verified
+          adults; teen accounts will not be eligible. Supported private calls may be used only with
+          mutually accepted friends and according to the account's calling settings.
         </p>
         <Link
           to="/friends"

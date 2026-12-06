@@ -4,21 +4,27 @@ import { pageHead } from "@/lib/seo";
 
 export const Route = createFileRoute("/chat")({
   head: () =>
-    pageHead("Community conversations", "Join moderated, age-appropriate community discussions."),
-  component: CommunityConversations,
+    pageHead(
+      "Random chat",
+      "Random chat is a core GirlLoop feature retained for a future safety-reviewed release.",
+    ),
+  component: RandomChatInfo,
 });
 
-function CommunityConversations() {
+function RandomChatInfo() {
   return (
-    <AppShell title="Community conversations">
+    <AppShell title="Random chat">
       <section className="mx-auto max-w-2xl rounded-2xl border border-border bg-card p-6 sm:p-8">
         <p className="text-xs font-semibold uppercase tracking-[0.18em] text-primary">
-          Safer conversations
+          Core feature · temporarily gated
         </p>
-        <h1 className="mt-2 font-display text-2xl font-bold">Chat in communities</h1>
+        <h1 className="mt-2 font-display text-2xl font-bold">Random chat is part of GirlLoop</h1>
         <p className="mt-3 text-sm leading-6 text-muted-foreground">
-          Random stranger chat is currently unavailable. GirlLoop supports moderated, age-separated
-          communities and conversations with people you have chosen to connect with.
+          This feature has not been removed. Public stranger matching is temporarily unavailable
+          while provider-backed age assurance, moderation controls, and independent safety and
+          privacy reviews are completed. Any future stranger-matching release must be limited to
+          verified adults; teen accounts will not be eligible. In the meantime, join moderated,
+          age-separated communities or chat with friends you have accepted.
         </p>
         <Link
           to="/groups"

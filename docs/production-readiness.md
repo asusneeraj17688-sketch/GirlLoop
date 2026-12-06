@@ -10,6 +10,14 @@ GirlLoop is being hardened as a moderated community and accepted-friend app. Ran
 
 Teen and adult groups are separated in the database by a declared age-space value. **The current age gate is self-declared; it is not proof of age.** Do not represent the product as having verified age separation, and do not launch it publicly for teens until an appropriate age-assurance, parental-consent, privacy and child-safety design has been reviewed and implemented.
 
+## Feature preservation and current release gate
+
+Random chat and random video are core GirlLoop product features and are **retained, not deleted**. The repository still contains the random-video queue/matching domain logic and related automated tests. The `/chat` and `/video-chat` pages explain the temporary gate. At the server boundary, `/api/random-chat/*` and `/api/random-video/*` return `410 SAFE_MODE_DISABLED` in the current release; this is an intentional safety gate, not a removal of the product requirement.
+
+The current age input is self-declared and cannot establish that someone is an adult. Do not enable stranger matching for a user based on a typed age or a client-side flag. Any future stranger chat/video rollout requires a real provider-backed age-assurance system, verified-adult-only eligibility, server-enforced access control, operational moderation/report response, and independent safety, privacy, and jurisdiction review. Teen accounts must remain in age-appropriate moderated experiences and must not enter stranger-matching queues.
+
+Live production counters must use measured presence/session data. Do not display invented active-user or active-video counts as real traffic. Synthetic counts may appear only in a non-production demo clearly marked **DEMO DATA**, and must never be mixed into production analytics or admin reports.
+
 ## Work completed and verified
 
 - The initial six stacked draft PRs implement safety hardening, admin-approved wallet credits and persistent bans, persistent app accounts/sessions, durable same-age friendships/blocks/direct messages, durable age-separated groups, and production startup/readiness gates. Later stacked draft PRs add durable notification storage, polling/reconnect recovery and shared rate limits.
@@ -222,3 +230,96 @@ The hard-coded production launch blockers remain:
 - Privacy and jurisdictional review is not signed off.
 
 The app currently uses self-declared age, which is not verified age assurance. A successful staging deployment does not establish that teen/adult spaces are reliably age-separated. Public launch also still requires operational recovery/restore, monitoring and alerting, abuse/moderation operations, remaining persistence and account-recovery work, device QA, and a documented rollback rehearsal. Do not remove the production launch hold until these gates have been independently completed and verified.
+
+
+## Stage 21 — backend persistence and release-gate audit (6 December 2026)
+
+A read-only inspection of the staging schema and current API routes found durable storage for app accounts, sessions, moderation bans, wallet accounts/credit requests/ledger, friendships, blocks, direct messages, age-separated groups/members/messages/reports, notifications/outbox and API rate limits.
+
+The following still rely on process-local state or are not yet backed by a matching durable application table: friend-call state/signalling/history and call reports; referral records/reward state; admin announcements; and admin/site settings such as calling, moderation, download and website configuration. Server-stream presence is transient by design, while the browser also uses Supabase Realtime Presence for connected-user snapshots. Random stranger chat/video remains a retained product requirement in the codebase but is disabled at the API boundary and has no production-approved release path.
+
+The current staging inventory has no copied real user accounts or session data; its application account/session, wallet and social tables are empty. The staging group seed is present. This is expected for a clean staging environment, but it does not demonstrate migration of real user data.
+
+The production launch gate now includes explicit blockers for backend persistence, account recovery, backup/restore/rollback, monitoring/incident response, multi-instance/client QA and production-host configuration. These remain hard-coded release blockers; environment variables cannot bypass them. Do not remove a blocker until its implementation and verification evidence are reviewed.
+
+## Stage 22 — self-declared age is not age assurance (6 December 2026)
+
+The onboarding age and date-of-birth fields now determine only a **declared** age space. They do not set `ageVerified` or `ageVerifiedAt`. New guests and new accounts created from a typed age remain unverified. A support/admin age-category correction also remains unverified. Normal onboarding/signup cannot silently change an already locked declared age; the user must submit a support request. A mismatched value cannot overwrite a provider-verified age record.
+
+The random-video engine now requires `ageVerified === true` and an adult age group; self-declared adults cannot join. The unit test simulates a trusted provider result only in an isolated test fixture to exercise queue matching. There is still no provider integration in production. Teen accounts remain excluded from stranger video. The public random-chat and random-video APIs remain held at `410 SAFE_MODE_DISABLED`, and the global production launch hold remains in place.
+
+**Migration note:** no application accounts exist in the inspected staging account table, and the live older project does not yet contain the new custom account table. Before any future cutover that includes existing custom account rows, a tracked migration must clear any legacy `profile_data.ageVerified=true` values that came from self-declaration. The connected desktop required to generate the repository migration with the Supabase CLI was offline during this work, so no untracked remote database change was made.
+
+## Stage 23 — durable administrator announcements (6 December 2026)
+
+The production-configured admin announcement endpoint now reads recipients from the durable `girlloop_app_accounts` table and writes each in-app notification through the existing `gl_notification_create` RPC, which atomically inserts the notification and its outbox event. It pages account records, uses bounded delivery concurrency, applies per-account announcement preferences, excludes banned/inactive/operations accounts, writes a durable admin audit entry, and reports partial delivery failures. The UI supplies an idempotency key so a retry does not duplicate already-created notifications.
+
+Age-specific announcement audiences now require provider-verified age group, not a self-declared age. Until the age-assurance provider exists, self-declared accounts receive only general announcements. This change uses the existing database schema and RPC; no new migration or public database grants were added.
+
+The eight global website settings sections are now covered by Stage 24. Moderation, calling, referral/reward, app download configuration and call state remain separate persistence tasks. This stage does not change the public launch hold, enable public signup, or activate stranger chat/video.
+
+## Stage 24 — durable global website settings (6 December 2026)
+
+The eight website configuration sections now persist in `girlloop_website_settings`, with versioned rollback snapshots in `girlloop_website_settings_history`. The server hydrates them before serving public/admin configuration. Admin changes are validated by the existing store, saved through the atomic `gl_website_settings_update` RPC, and published only after the database write succeeds. Optimistic version checks reject stale multi-instance updates with `409 SETTINGS_VERSION_CONFLICT`; failed writes restore the prior in-memory section.
+
+The migration is committed as `supabase/migrations/20261206133409_website_settings_persistence.sql` and was applied to the **GirlLoop-Staging** project only. The two tables have RLS enabled with no browser policies or grants; the update RPC is `SECURITY INVOKER`, uses an empty search path, and is executable only by `service_role`. No settings rows were seeded; defaults remain in code until an administrator makes the first persisted change. `/api/ready` now probes both settings tables.
+
+Supabase advisors now report two additional informational `rls_enabled_no_policy` entries for these server-only tables. Those are expected because access is exclusively through the trusted server. The existing leaked-password-protection warning remains unresolved and must be handled by the adult project owner.
+
+This stage does not include referral/reward persistence, call/session signalling persistence, account recovery, backups/restore rehearsals, monitoring/incident response, independent reviews, or a production deploy. The PR remains draft/unmerged and Render remains on its older Stage 12 branch. Public signup and stranger chat/video remain disabled.
+
+## Stage 25 — durable referral claims and reward ledger (6 December 2026)
+
+Registered signup now attempts to create a referral claim through the server-only `gl_referral_create_claim` RPC after the account and session are safely persisted. Referral history and finance-admin overview read from `girlloop_referrals`, not process-local maps. Referral codes are unique across registered accounts, one referred account can have only one claim, and self-referrals, operations accounts, banned/inactive accounts, guests and same-email claims are rejected.
+
+The schema adds a private `girlloop_referrals` table and extends the wallet-ledger source constraint for future `premium_purchase`, `referral_reward` and `referral_reversal` entries. The reward RPC requires both a real persisted Premium debit ledger entry and a currently active Premium account with a future expiry; it locks the referral and wallet, issues at most one reward, and writes the ledger and audit record atomically. The reversal RPC is idempotent, records its reason, and claws back no more than the current available wallet balance.
+
+**Payment/reward activation remains deliberately blocked.** The existing `/api/premium/pay-wallet` endpoint still returns `503 PAYMENTS_NOT_READY`, because a fully durable Premium purchase/settlement path is not yet implemented or reconciled. The reward RPC is not called by any public purchase route in this stage; no referral payout can be triggered merely by signup or a client-supplied payment reference. The admin reversal route also remains behind the same payment-readiness hold. This stage prepares and verifies the server/database path without enabling payments or creating test balances.
+
+The migration is committed as `supabase/migrations/20261206141511_durable_referral_claims_rewards.sql` and was applied to **GirlLoop-Staging only** (recorded version `20261206141511`). All new tables and RPCs are RLS-enabled/server-only, with no browser-role privileges and `SECURITY INVOKER` functions using an empty search path. Read-only checks confirmed anon/authenticated cannot execute the three RPCs and service_role can; all referral/wallet/ledger rows remained empty after migration. Helper-level tests cover claim, list, reward mapping and reversal mapping. A transaction-scoped live wallet credit/reversal smoke test was not performed, so end-to-end database settlement is not claimed. Supabase advisors now show 20 informational server-only RLS-without-policy entries plus the existing leaked-password-protection warning. No production database changes or deployment are included. Public signup and stranger chat/video remain disabled.
+
+## Current engineering checkpoint — 5 December 2026 (Stages 13–16)
+
+This checkpoint supersedes the older PR/deployment snapshots above wherever they conflict.
+
+- Stage 13 private administrator bootstrap is in draft PR #18; Stage 14 operations-account isolation is in draft PR #19; Stage 15 discovery/presence/analytics exclusion is in draft PR #20; Stage 16 presence-leave ownership is in draft PR #21. These changes are **not merged**.
+- Stage 16 head `5793c2cd475b2338836600b9995ad40331e5e3a1` has completed GitHub Actions validation successfully for both pull-request and push events. The validation job completed formatting, lint, production build, production-server smoke test and unit tests successfully. This is code-level CI evidence only.
+- Stage 13's staging migration `20261205162447_secure_initial_admin_bootstrap` was applied to staging only. No production database migration or production deployment was performed for Stages 13–16.
+- Render staging service remains `girlloop-staging-web-sd96` (`srv-dca1vh6k1f9s738gec9g`) and was last confirmed on Stage 12, with auto-deploy disabled. It has not been verified running the Stage 13–16 code. The presence of a configured `SUPABASE_SERVICE_ROLE_KEY` variable name does not prove the value is valid; earlier staging logs showed an invalid-key response. Re-check the value privately in Render and verify a real `GET /api/ready` response after a controlled staging deploy.
+- Stage 13–16 add a private, token-protected and allowlisted one-time admin bootstrap; keep operations accounts out of member-facing discovery and presence; exclude them from member counts/announcements; and restrict presence-leave deletion to the caller's own identity. Do not expose bootstrap tokens or service-role secrets in chat, source control, client-side variables or screenshots.
+- PR #21 remains open, draft and unmerged. Review and merge the stacked PRs only in dependency order after reviewing their complete diffs and required checks. Do not deploy unmerged code.
+
+### Remaining launch gates
+
+1. Adult accountable operator must own admin credentials, moderation decisions, production secrets and incident response; do not grant a minor broad production-admin or wallet-adjustment authority.
+2. Complete provider-backed age assurance and appropriate consent/safeguarding design, then obtain independent teen-safety and privacy/jurisdiction reviews.
+3. Resolve Supabase leaked-password protection; validate the service-role secret privately; verify staging readiness and admin bootstrap using adult-controlled test accounts.
+4. Finish the route-by-route persistence and authorization audit, verified account recovery, abuse/report escalation, moderation staffing, data retention/deletion, and upload/spam protections.
+5. Complete backup/restore and rollback rehearsals, monitoring/alerting and incident-response drills, multi-instance tests, load/capacity tests, and real-device/accessibility QA.
+6. Review and merge the stacked PRs, deploy the reviewed commit to staging, verify `/api/ready` and the launch hold, then obtain independent release approval. Production remains blocked until all gates are documented as passed.
+
+**Release decision:** CI is green for Stage 16, but GirlLoop is not production-approved. Keep public registration and stranger chat/video closed. A healthy build, passing CI, or staging health check is not public-launch authorization.
+
+
+# Stage 20 — Cookie-session CSRF hardening
+
+Date: 2026-12-05
+Branch: `stage-16-presence-leave-ownership`
+
+## Change
+
+- Cookie-authenticated state-changing requests require a valid `Origin` exactly matching the expected scheme and host.
+- The expected external host/protocol use the first forwarded values when supplied by the deployment proxy; otherwise the request Host header and request URL are used.
+- Missing, malformed, opaque, or cross-origin Origin values are rejected with `403 CSRF_FORBIDDEN`.
+- The former `X-Requested-With: GirlLoop` bypass is removed. A caller-controlled custom header is not an origin proof.
+- Bearer-authenticated requests are not subjected to this cookie CSRF check.
+
+## Regression coverage
+
+Five isolated tests cover missing Origin, cross-origin plus the former custom-header bypass, exact same-origin, forwarded proxy host/protocol, and bearer-authenticated requests. The first CI attempt exposed that Fetch Request test objects do not necessarily include an explicit Host header; the guard now falls back to the parsed request URL host. The updated commit requires a fresh CI run before this stage can be marked verified.
+
+## Limits and release decision
+
+This is a focused CSRF control, not a complete browser security review. Proxy headers must only be trusted when the hosting platform overwrites them at the edge. Confirm the actual Render proxy behavior and test the deployed staging origin before relying on this check.
+
+No production deployment, secret change, database migration, or public-feature enablement was performed. **NO-GO for public production launch remains in force.** Keep public registration and stranger matching/chat/video disabled pending provider-backed age assurance and independent adult-led teen-safety, privacy, and jurisdiction review.

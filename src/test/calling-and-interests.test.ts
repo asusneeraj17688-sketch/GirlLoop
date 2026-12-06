@@ -10,6 +10,7 @@ describe("Optional interests & Real-time calling backend", () => {
       username: "opt_user_1",
       gender: "female",
       ageGroup: "adult",
+      age: 24,
       interests: [],
     });
     const u2 = serverStore.signup({
@@ -18,6 +19,7 @@ describe("Optional interests & Real-time calling backend", () => {
       username: "opt_user_2",
       gender: "lesbian",
       ageGroup: "adult",
+      age: 24,
       interests: ["Music", "Art"],
     });
 
@@ -46,6 +48,7 @@ describe("Optional interests & Real-time calling backend", () => {
       username: "alice_call",
       gender: "female",
       ageGroup: "adult",
+      age: 24,
     });
     const bobAuth = serverStore.signup({
       email: "bob_call@example.com",
@@ -53,6 +56,7 @@ describe("Optional interests & Real-time calling backend", () => {
       username: "bob_call",
       gender: "male",
       ageGroup: "adult",
+      age: 25,
     });
     const charlieAuth = serverStore.signup({
       email: "charlie_call@example.com",
@@ -60,6 +64,7 @@ describe("Optional interests & Real-time calling backend", () => {
       username: "charlie_call",
       gender: "gay",
       ageGroup: "adult",
+      age: 26,
     });
     const teenAuth = serverStore.signup({
       email: "teen_call@example.com",
@@ -67,6 +72,7 @@ describe("Optional interests & Real-time calling backend", () => {
       username: "teen_call",
       gender: "both",
       ageGroup: "teen",
+      age: 16,
     });
 
     const alice = serverStore.requireUser(aliceAuth.token);

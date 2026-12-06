@@ -43,12 +43,12 @@ export function AgeGateScreen({ onVerified }: { onVerified?: () => void }) {
     if (parsedAge < 18) {
       return {
         tone: "border-primary/40 bg-primary/15 text-foreground",
-        label: `Age ${parsedAge} — Teen Space (13–17). Moderated communities; adult spaces are separated.`,
+        label: `Age ${parsedAge} — Declared Teen Space (13–17).`,
       };
     }
     return {
       tone: "border-success/40 bg-success/15 text-success",
-      label: `Age ${parsedAge} — Adult Space (18+). Community and friend features are available.`,
+      label: `Age ${parsedAge} — Declared Adult Space (18+). This is self-reported, not verified.`,
     };
   }, [ageInput, minAge, parsedAge]);
 
@@ -70,7 +70,7 @@ export function AgeGateScreen({ onVerified }: { onVerified?: () => void }) {
       setError(
         err instanceof ApiRequestError
           ? err.message
-          : "Could not verify your details. Please check your name, age, and category.",
+          : "Could not save your details. Please check your name, age, and category.",
       );
     } finally {
       setBusy(false);
@@ -112,7 +112,7 @@ export function AgeGateScreen({ onVerified }: { onVerified?: () => void }) {
             Welcome to GirlLoop!
           </h1>
           <p className="mt-2 text-base text-muted-foreground">
-            Let&apos;s get to know you. What&apos;s your name and how old are you?
+            Enter your age to choose your declared age space. It is not independently verified yet.
           </p>
 
           <form onSubmit={(e) => void handleSubmit(e)} className="mt-6 space-y-5">
@@ -217,8 +217,8 @@ export function AgeGateScreen({ onVerified }: { onVerified?: () => void }) {
                 className="mt-0.5 h-4 w-4 accent-[#1d4ed8]"
               />
               <span>
-                I confirm my entered age is accurate. Teens (13–17) and adults (18+) are strictly
-                separated for safety.
+                I confirm the age I entered is accurate. This sets my declared age space only; it
+                does not verify my age.
               </span>
             </label>
 
@@ -239,8 +239,8 @@ export function AgeGateScreen({ onVerified }: { onVerified?: () => void }) {
                 <Lock className="h-3.5 w-3.5 text-[#60a5fa]" /> Privacy first
               </p>
               <p className="mt-1 leading-relaxed">
-                Your exact age is never shown publicly. We only store your verified age space (13–17
-                or 18+).
+                Your exact age is not shown publicly. Your declared age group may be used for
+                community separation, but it is not independent age assurance.
               </p>
             </div>
             <div className="rounded-xl border border-white/8 bg-background/50 p-3">
@@ -248,8 +248,8 @@ export function AgeGateScreen({ onVerified }: { onVerified?: () => void }) {
                 <Video className="h-3.5 w-3.5 text-[#a78bfa]" /> Age eligibility
               </p>
               <p className="mt-1 leading-relaxed">
-                Must be {minAge}+ to enter. Community spaces are separated by age group. Made a
-                mistake? Request review in Settings.
+                Must be {minAge}+ to continue. Some features remain unavailable until
+                provider-backed age assurance is in place.
               </p>
             </div>
           </div>

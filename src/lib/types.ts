@@ -48,12 +48,14 @@ export type UserProfile = {
   bio: string;
   avatarUrl: string | null;
   ageGroup: AgeGroup;
+  /** Self-declared age value; this is not proof of age. */
   ageYears?: number | null;
   gender: GenderCategory;
   profileIdentity: ProfileIdentity | null;
   profileIdentityCustom: string;
   showIdentityOnProfile: boolean;
   ageLocked: boolean;
+  /** True only after trusted provider-backed age assurance. */
   ageVerified: boolean;
   ageVerifiedAt: string | null;
   isGuest: boolean;
@@ -548,6 +550,7 @@ export type ReferralRecord = {
   createdAt: string;
   rewardedAt: string | null;
   reversedAt: string | null;
+  amountClawedBackInr?: number;
 };
 
 export type ReferralOverview = {

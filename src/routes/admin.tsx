@@ -508,6 +508,7 @@ function Admin() {
   const [annTitle, setAnnTitle] = useState("");
   const [annBody, setAnnBody] = useState("");
   const [annTargetUrl, setAnnTargetUrl] = useState("/notifications");
+  const [announcementRequestKey, setAnnouncementRequestKey] = useState(() => crypto.randomUUID());
   const [annAudience, setAnnAudience] = useState<"all" | "adult" | "teen" | "premium">("all");
   const [sendingAnn, setSendingAnn] = useState(false);
 
@@ -1244,8 +1245,15 @@ function Admin() {
     e.preventDefault();
     setSendingAnn(true);
     try {
-      const res = await apiRequest<{ sentCount: number }>("/api/admin/announcements", {
+      const res = await apiRequest<{
+        sentCount: number;
+        failedCount?: number;
+        complete?: boolean;
+        deliveryEnabled?: boolean;
+        auditSaved?: boolean;
+      }>("/api/admin/announcements", {
         method: "POST",
+        headers: { "Idempotency-Key": announcementRequestKey },
         body: JSON.stringify({
           title: annTitle.trim(),
           body: annBody.trim(),
@@ -1253,9 +1261,18 @@ function Admin() {
           audience: annAudience,
         }),
       });
-      toast.success(`Announcement delivered to ${res.sentCount} user(s).`);
-      setAnnTitle("");
-      setAnnBody("");
+      if (res.deliveryEnabled === false) {
+        toast.error("Announcement delivery is disabled in global notification settings.");
+      } else if (res.complete === false || res.auditSaved === false) {
+        toast.error(
+          `Partial broadcast: ${res.sentCount} delivered; ${res.failedCount ?? 0} failed. Retry uses the same request key, so completed deliveries will not be duplicated.`,
+        );
+      } else {
+        toast.success(`Announcement delivered to ${res.sentCount} user(s).`);
+        setAnnTitle("");
+        setAnnBody("");
+        setAnnouncementRequestKey(crypto.randomUUID());
+      }
       await loadOverview();
     } catch (err) {
       toast.error(err instanceof ApiRequestError ? err.message : "Broadcast failed.");
@@ -4270,7 +4287,10 @@ function Admin() {
                           minLength={2}
                           maxLength={100}
                           value={annTitle}
-                          onChange={(e) => setAnnTitle(e.target.value)}
+                          onChange={(e) => {
+                            setAnnTitle(e.target.value);
+                            setAnnouncementRequestKey(crypto.randomUUID());
+                          }}
                           placeholder="e.g. Weekend Coding & Music Hangout"
                           className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2 text-xs"
                         />
@@ -4279,9 +4299,10 @@ function Admin() {
                         Target Audience
                         <select
                           value={annAudience}
-                          onChange={(e) =>
-                            setAnnAudience(e.target.value as "all" | "adult" | "teen" | "premium")
-                          }
+                          onChange={(e) => {
+                            setAnnAudience(e.target.value as "all" | "adult" | "teen" | "premium");
+                            setAnnouncementRequestKey(crypto.randomUUID());
+                          }}
                           className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2 text-xs"
                         >
                           <option value="all">All Active Users</option>
@@ -4299,7 +4320,10 @@ function Admin() {
                         maxLength={500}
                         rows={3}
                         value={annBody}
-                        onChange={(e) => setAnnBody(e.target.value)}
+                        onChange={(e) => {
+                          setAnnBody(e.target.value);
+                          setAnnouncementRequestKey(crypto.randomUUID());
+                        }}
                         placeholder="Write announcement delivered immediately to matching users' notification bell…"
                         className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2 text-xs"
                       />
@@ -4308,7 +4332,10 @@ function Admin() {
                       Target App Route (optional, starts with /)
                       <input
                         value={annTargetUrl}
-                        onChange={(e) => setAnnTargetUrl(e.target.value)}
+                        onChange={(e) => {
+                          setAnnTargetUrl(e.target.value);
+                          setAnnouncementRequestKey(crypto.randomUUID());
+                        }}
                         placeholder="/notifications"
                         className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2 font-mono text-xs"
                       />

@@ -216,6 +216,20 @@ describe("GirlLoop Wallet, Groups (₹15/₹10), Referrals (₹20), Ads, QR Uplo
     );
     expect(teenAds.data.placements.some((p) => p.id === adCreate.data.placement.id)).toBe(false);
 
+    // A self-declared adult is not eligible for adult-targeted advertising.
+    const selfDeclaredAdultAds = await apiJson<{ placements: Array<{ id: string }> }>(
+      "/api/ads?slot=homepage_banner",
+      { token: adultViewer.token },
+    );
+    expect(
+      selfDeclaredAdultAds.data.placements.some((p) => p.id === adCreate.data.placement.id),
+    ).toBe(false);
+
+    // Test-only fixture: simulate provider-backed age assurance for targeting coverage.
+    const verifiedAdultViewer = serverStore.requireUser(adultViewer.token);
+    verifiedAdultViewer.ageVerified = true;
+    verifiedAdultViewer.ageVerifiedAt = new Date().toISOString();
+
     const adultAds = await apiJson<{ placements: Array<{ id: string }> }>(
       "/api/ads?slot=homepage_banner",
       { token: adultViewer.token },
