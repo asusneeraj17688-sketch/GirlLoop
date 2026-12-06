@@ -1077,10 +1077,7 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       });
     }
 
-    if (
-      path === "/api/privacy/requests" ||
-      path === "/api/privacy/export"
-    ) {
+    if (path === "/api/privacy/requests" || path === "/api/privacy/export") {
       if (currentUser.isGuest || !currentUser.email) {
         throw new AppError(
           401,
