@@ -317,3 +317,29 @@ Branch: `stage-26-atomic-social-safety-guards`
 - The staging account, friendship, block and direct-message tables remain at zero rows after rollback. No production database, account, wallet or user data was changed.
 - The declared age group is still self-entered; these checks enforce separation of declared spaces, not verified age assurance.
 - Public registration, random stranger chat/video and online checkout remain disabled. This change is not a public-launch approval.
+
+
+# Stage 27 — persistent user safety reports and moderator review
+
+Date: 6 December 2026  
+Branch: `stage-27-persistent-user-safety-reports`
+
+## Change
+
+- Member safety reports now write through a dedicated Supabase RPC into `girlloop_user_reports`, rather than relying on one process's in-memory report map.
+- The existing report form is preserved. The report endpoint remains available to authenticated existing members during the public launch hold, while public signup and social access remain closed.
+- Admin overview reads the persistent report queue; moderator review updates status and notes, writes an audit entry, and can apply call restrictions, random-video restrictions, or an account ban.
+- Report snapshots retain usernames if an account is later deleted. The reporter and target account IDs become nullable via `ON DELETE SET NULL`.
+- Report storage has RLS enabled, table access revoked from browser roles, and server-only RPC execution granted to `service_role`. Both RPCs use `SECURITY INVOKER`.
+
+## Verification
+
+- Stage 27 CI passed formatting, lint, production build, production server smoke test and unit tests.
+- Migration `20261206171128_persistent_user_safety_reports` was applied to the separate staging project only.
+- A transaction-scoped post-migration test passed report submission, moderator review, restrictions, ban synchronization and audit logging. It was rolled back; `girlloop_user_reports` contains zero test rows.
+- Post-migration privilege verification confirmed RLS is enabled, browser roles cannot read the report table or execute either report RPC, and `service_role` retains the required access.
+- Supabase still reports leaked-password protection disabled. No change was made to that Auth setting.
+
+## Release decision
+
+No production database or production deployment was changed. Age groups remain self-declared, not verified. Provider-backed age assurance, independent adult-led teen-safety approval, privacy/jurisdiction review and staffed moderation operations remain outstanding. Public signup, random stranger chat/video and online payments remain disabled.
