@@ -247,9 +247,7 @@ export async function createPersistentPrivacyRequest(input: {
   return { request: mapPersistentPrivacyRequest(data as DbPrivacyRequest), created: true };
 }
 
-export async function listPersistentPrivacyRequests(
-  userId: string,
-): Promise<PrivacyRequest[]> {
+export async function listPersistentPrivacyRequests(userId: string): Promise<PrivacyRequest[]> {
   if (!UUID_PATTERN.test(userId)) {
     throw new AppError(400, "A valid registered account is required.", "INVALID_ACCOUNT");
   }
@@ -367,7 +365,11 @@ export async function reviewPersistentPrivacyRequest(input: {
     throw new AppError(400, "Choose a reason for external review.", "INVALID_PRIVACY_REASON");
   }
   if (input.action !== "await_external_action" && input.reasonCode !== undefined) {
-    throw new AppError(400, "This action does not accept a review reason.", "INVALID_PRIVACY_REASON");
+    throw new AppError(
+      400,
+      "This action does not accept a review reason.",
+      "INVALID_PRIVACY_REASON",
+    );
   }
 
   const { data, error } = await getSupabaseAdminClient().rpc("gl_privacy_request_review", {
