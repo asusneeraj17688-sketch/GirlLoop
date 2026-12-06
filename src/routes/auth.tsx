@@ -32,7 +32,7 @@ function Auth() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const needsAgeOnSignup = signupMode && !user?.ageVerified;
+  const needsAgeOnSignup = signupMode && typeof user?.ageYears !== "number";
 
   useEffect(() => {
     const captured = captureReferralLinkFromUrl() || ref || getStoredReferralToken();
@@ -112,10 +112,10 @@ function Auth() {
               Referral invite link detected! Complete signup to link your invite.
             </p>
           )}
-          {signupMode && user?.isGuest && user.ageVerified && (
+          {signupMode && user?.isGuest && typeof user.ageYears === "number" && (
             <p className="rounded-lg border border-primary/30 bg-primary/10 px-3 py-2 text-xs text-muted-foreground">
-              Your verified {user.ageGroup === "teen" ? "13–17" : "18+"} space &amp; settings will
-              be saved to your new account.
+              Your declared {user.ageGroup === "teen" ? "13–17" : "18+"} space and settings will be
+              saved to your new account. Your entered age is not independently verified.
             </p>
           )}
           {error && (
