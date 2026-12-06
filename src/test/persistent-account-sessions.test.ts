@@ -65,6 +65,8 @@ describe("persistent app accounts and hashed sessions", () => {
     vi.mocked(secureAdmin.findPersistentAppSession).mockResolvedValue(null);
     vi.mocked(secureAdmin.persistPersistentAppAccount).mockResolvedValue(undefined);
     vi.mocked(secureAdmin.persistPersistentAppSession).mockResolvedValue(undefined);
+    vi.mocked(secureAdmin.createPersistentReferralClaim).mockResolvedValue(null);
+    vi.mocked(secureAdmin.getPersistentReferralRecordsForUser).mockResolvedValue([]);
     vi.mocked(secureAdmin.deletePersistentAppSession).mockResolvedValue(undefined);
     vi.mocked(secureAdmin.revokePersistentAppSessions).mockClear();
     vi.mocked(secureAdmin.revokePersistentAppSessions).mockResolvedValue(undefined);
@@ -247,4 +249,110 @@ describe("persistent app accounts and hashed sessions", () => {
     expect(result.data.user.email).toBe(identity.email);
     expect(secureAdmin.persistPersistentAppAccount).toHaveBeenCalled();
   });
+  it("saves a durable referral claim after the new account is persisted", async () => {
+    const identity = uniqueIdentity();
+    const referral = {
+      id: crypto.randomUUID(),
+      referrerUserId: crypto.randomUUID(),
+      referrerUsername: "Referrer",
+      referredUserId: "",
+      referredUsername: identity.username,
+      referralCode: "INVITE2026",
+      status: "pending" as const,
+      rewardAmountInr: 20,
+      qualifyingPaymentRef: null,
+      reversedReason: null,
+      createdAt: new Date().toISOString(),
+      rewardedAt: null,
+      reversedAt: null,
+    };
+    vi.mocked(secureAdmin.createPersistentReferralClaim).mockImplementation(async (input) => ({
+      ...referral,
+      referredUserId: input.referredUserId,
+    }));
+
+    const result = await apiJson<{
+      user: { id: string };
+      token: string;
+      referralApplied: boolean;
+    }>("/api/auth/signup", {
+      method: "POST",
+      body: {
+        email: identity.email,
+        password: "LongTestPassword123!",
+        username: identity.username,
+        gender: "female",
+        age: 24,
+        referralCode: " invite2026 ",
+      },
+    });
+
+    expect(result.status).toBe(201);
+    expect(result.data.referralApplied).toBe(true);
+    expect(secureAdmin.createPersistentReferralClaim).toHaveBeenCalledWith({
+      referredUserId: result.data.user.id,
+      referralCode: " invite2026 ",
+    });
+    expect(secureAdmin.persistPersistentAppAccount.mock.invocationCallOrder[0]).toBeLessThan(
+      secureAdmin.createPersistentReferralClaim.mock.invocationCallOrder[0]!,
+    );
+  });
+
+  it("returns referral history from durable storage for persistent accounts", async () => {
+    const identity = uniqueIdentity();
+    const signup = await apiJson<{ user: { id: string }; token: string }>("/api/auth/signup", {
+      method: "POST",
+      body: {
+        email: identity.email,
+        password: "LongTestPassword123!",
+        username: identity.username,
+        gender: "female",
+        age: 24,
+      },
+    });
+    expect(signup.status).toBe(201);
+
+    const snapshot = serverStore.getPersistentAccountSnapshot(signup.data.user.id)!;
+    const savedAccount = makePersistedAccount(snapshot.profileData, snapshot.passwordHash!);
+    const expiry = serverStore.getSessionExpiry(signup.data.token)!;
+    vi.mocked(secureAdmin.findPersistentAppSession).mockResolvedValue({
+      app_user_id: signup.data.user.id,
+      expires_at: new Date(expiry).toISOString(),
+      account: savedAccount,
+    });
+    const referral = {
+      id: crypto.randomUUID(),
+      referrerUserId: signup.data.user.id,
+      referrerUsername: identity.username,
+      referredUserId: crypto.randomUUID(),
+      referredUsername: "ReferredMember",
+      referralCode: "PERSISTED1",
+      status: "pending" as const,
+      rewardAmountInr: 20,
+      qualifyingPaymentRef: null,
+      reversedReason: null,
+      createdAt: new Date().toISOString(),
+      rewardedAt: null,
+      reversedAt: null,
+    };
+    vi.mocked(secureAdmin.getPersistentReferralRecordsForUser).mockResolvedValue([referral]);
+
+    const result = await apiJson<{
+      totalReferrals: number;
+      pendingReferrals: number;
+      referrals: Array<{ id: string; referralCode: string }>;
+    }>("/api/referrals", { token: signup.data.token });
+
+    expect(result.status).toBe(200);
+    expect(result.data.totalReferrals).toBe(1);
+    expect(result.data.pendingReferrals).toBe(1);
+    expect(result.data.referrals[0]).toMatchObject({
+      id: referral.id,
+      referralCode: "PERSISTED1",
+    });
+    expect(secureAdmin.getPersistentReferralRecordsForUser).toHaveBeenCalledWith(
+      signup.data.user.id,
+    );
+  });
+
 });
