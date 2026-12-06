@@ -362,6 +362,7 @@ describe("durable friend, block and direct-message routes", () => {
     expect(response.data.code).toBe("INVALID_NOTIFICATION_LIMIT");
     expect(secureAdmin.listPersistentNotificationsPage).not.toHaveBeenCalled();
   });
+
   it("delivers a friend message to the second user's SSE stream during the production launch hold", async () => {
     const originalNodeEnv = process.env["NODE_ENV"];
     process.env["NODE_ENV"] = "production";
@@ -444,7 +445,11 @@ describe("durable friend, block and direct-message routes", () => {
       });
 
       let recipientEvent = "";
-      for (let attempt = 0; attempt < 4 && !recipientEvent.includes('"type":"dm:new"'); attempt += 1) {
+      for (
+        let attempt = 0;
+        attempt < 4 && !recipientEvent.includes('"type":"dm:new"');
+        attempt += 1
+      ) {
         const next = await reader.read();
         if (next.done) break;
         recipientEvent += decoder.decode(next.value);
@@ -468,5 +473,4 @@ describe("durable friend, block and direct-message routes", () => {
       }
     }
   });
-
 });
