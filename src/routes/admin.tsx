@@ -1533,14 +1533,14 @@ function Admin() {
                   : key === "privacy_requests"
                     ? pendingPrivacyRequestsCount
                     : key === "age_requests"
-                    ? openAgeReqCount
-                    : key === "wallet"
-                      ? pendingWalletCount
-                      : key === "groups"
-                        ? openGroupReportsCount
-                        : key === "premium"
-                          ? premiumStats.pendingPaymentRequests + premiumStats.openSupportTickets
-                          : 0;
+                      ? openAgeReqCount
+                      : key === "wallet"
+                        ? pendingWalletCount
+                        : key === "groups"
+                          ? openGroupReportsCount
+                          : key === "premium"
+                            ? premiumStats.pendingPaymentRequests + premiumStats.openSupportTickets
+                            : 0;
               const isDirty =
                 (key === "branding" && dirtySections.branding) ||
                 (key === "chat_experience" && dirtySections.chat_experience) ||
@@ -2843,12 +2843,14 @@ function Admin() {
             {tab === "privacy_requests" && (
               <Panel title="Privacy request triage">
                 <div className="mb-4 rounded-xl border border-border bg-muted/30 p-3 text-xs text-muted-foreground">
-                  <p className="font-semibold text-foreground">Triage only — no fulfillment actions</p>
+                  <p className="font-semibold text-foreground">
+                    Triage only — no fulfillment actions
+                  </p>
                   <p className="mt-1">
                     This queue is limited to administrators. It can assign and escalate cases, but
-                    cannot send a user response, produce a full data export, mark a request fulfilled,
-                    approve deletion, or erase/anonymize account records. Use only the fixed reason
-                    codes below; do not add personal details to review notes.
+                    cannot send a user response, produce a full data export, mark a request
+                    fulfilled, approve deletion, or erase/anonymize account records. Use only the
+                    fixed reason codes below; do not add personal details to review notes.
                   </p>
                 </div>
                 {privacyRequests.length === 0 ? (
@@ -2910,7 +2912,9 @@ function Admin() {
                                 <button
                                   type="button"
                                   disabled={busy}
-                                  onClick={() => void handlePrivacyRequestAction(requestItem, "claim")}
+                                  onClick={() =>
+                                    void handlePrivacyRequestAction(requestItem, "claim")
+                                  }
                                   className="rounded-lg bg-gradient-brand px-3 py-1.5 text-xs font-semibold text-primary-foreground disabled:opacity-50"
                                 >
                                   {busy ? "Saving…" : "Claim request"}
@@ -2925,7 +2929,8 @@ function Admin() {
                                   onChange={(event) =>
                                     setPrivacyReasonDrafts((current) => ({
                                       ...current,
-                                      [requestItem.id]: event.target.value as PrivacyRequestReasonCode,
+                                      [requestItem.id]: event.target
+                                        .value as PrivacyRequestReasonCode,
                                     }))
                                   }
                                   aria-label="External review reason"
@@ -2954,7 +2959,9 @@ function Admin() {
                                 <button
                                   type="button"
                                   disabled={busy}
-                                  onClick={() => void handlePrivacyRequestAction(requestItem, "release")}
+                                  onClick={() =>
+                                    void handlePrivacyRequestAction(requestItem, "release")
+                                  }
                                   className="rounded-lg border border-border px-3 py-1.5 text-xs hover:bg-accent disabled:opacity-50"
                                 >
                                   Release to queue
@@ -2966,7 +2973,9 @@ function Admin() {
                               <button
                                 type="button"
                                 disabled={busy}
-                                onClick={() => void handlePrivacyRequestAction(requestItem, "resume")}
+                                onClick={() =>
+                                  void handlePrivacyRequestAction(requestItem, "resume")
+                                }
                                 className="rounded-lg border border-primary/50 px-3 py-1.5 text-xs text-primary hover:bg-primary/10 disabled:opacity-50"
                               >
                                 {busy ? "Saving…" : "Resume review"}
@@ -3013,7 +3022,10 @@ function Admin() {
                                         {event.reasonCode
                                           ? PRIVACY_REASON_LABELS[event.reasonCode]
                                           : "No additional reason"}{" "}
-                                        · {event.actorUserId ? event.actorUserId.slice(0, 8) : "former operator"}{" "}
+                                        ·{" "}
+                                        {event.actorUserId
+                                          ? event.actorUserId.slice(0, 8)
+                                          : "former operator"}{" "}
                                         · {new Date(event.createdAt).toLocaleString()}
                                       </p>
                                     </li>
