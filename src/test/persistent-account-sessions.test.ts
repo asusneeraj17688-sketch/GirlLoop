@@ -300,6 +300,8 @@ describe("persistent app accounts and hashed sessions", () => {
   });
 
   it("rejects a non-string referral code before persisting the new account", async () => {
+    vi.mocked(secureAdmin.persistPersistentAppAccount).mockClear();
+    vi.mocked(secureAdmin.createPersistentReferralClaim).mockClear();
     const identity = uniqueIdentity();
     const result = await apiJson<{ code: string }>("/api/auth/signup", {
       method: "POST",
@@ -320,6 +322,8 @@ describe("persistent app accounts and hashed sessions", () => {
   });
 
   it("rejects an oversized referral code before persisting the new account", async () => {
+    vi.mocked(secureAdmin.persistPersistentAppAccount).mockClear();
+    vi.mocked(secureAdmin.createPersistentReferralClaim).mockClear();
     const identity = uniqueIdentity();
     const result = await apiJson<{ code: string }>("/api/auth/signup", {
       method: "POST",
