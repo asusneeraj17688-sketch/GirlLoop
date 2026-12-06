@@ -48,6 +48,9 @@ import {
   persistInitialAdminBootstrap,
   revokePersistentAppSessions,
   listAdminWalletData,
+  createPersistentUserReport,
+  listPersistentUserReports,
+  reviewPersistentUserReport,
   resolvePersistentAppAccount,
   getPersistentAppAccountsByIds,
   listPersistentFriendshipsForUser,
@@ -1902,14 +1905,17 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         reason?: string;
         details?: string;
       }>(request);
-      const report = serverStore.submitCallReport(currentUser, {
+      const reportInput = {
         source: body.source ?? "friend_call",
         reportedUserId: body.reportedUserId ?? "",
         callId: body.callId ?? null,
         callType: body.callType ?? null,
         reason: body.reason ?? "",
         details: body.details ?? "",
-      });
+      };
+      const report = isPersistentAuthConfigured()
+        ? await createPersistentUserReport(currentUser, reportInput)
+        : serverStore.submitCallReport(currentUser, reportInput);
       return jsonResponse({ report }, 201);
     }
 
@@ -1943,6 +1949,7 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
               currentUser.role === "super_admin" || currentUser.role === "admin",
             ),
             groupReports: canReviewGroups ? await listPersistentGroupReports() : [],
+            reports: canReviewGroups ? await listPersistentUserReports() : [],
           }
         : {};
       const walletData =
@@ -2077,7 +2084,9 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         restrictRandomVideo?: boolean;
         banUser?: boolean;
       }>(request);
-      const report = serverStore.reviewCallReport(currentUser, reportId, {
+      const reviewInput = {
+        admin: currentUser,
+        reportId,
         status: body.status ?? "reviewed",
         ...(body.adminNotes !== undefined ? { adminNotes: body.adminNotes } : {}),
         ...(body.restrictCalls !== undefined ? { restrictCalls: body.restrictCalls } : {}),
@@ -2085,22 +2094,20 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
           ? { restrictRandomVideo: body.restrictRandomVideo }
           : {}),
         ...(body.banUser !== undefined ? { banUser: body.banUser } : {}),
-      });
-      if (body.banUser) {
-        const reportedUser = serverStore.users.get(report.reportedUserId);
-        if (reportedUser) persistenceUserIds.add(reportedUser.id);
-        if (reportedUser && !reportedUser.isGuest) {
-          await setPersistentAccountBan({
-            email: reportedUser.email,
-            userId: reportedUser.id,
-            username: reportedUser.username,
-            isBanned: true,
-            reason:
-              body.adminNotes?.trim() || report.reason || "Account banned after a safety report.",
-            adminEmail: currentUser.email,
+      };
+      const report = isPersistentAuthConfigured()
+        ? await reviewPersistentUserReport(reviewInput)
+        : serverStore.reviewCallReport(currentUser, reportId, {
+            status: reviewInput.status,
+            ...(reviewInput.adminNotes !== undefined ? { adminNotes: reviewInput.adminNotes } : {}),
+            ...(reviewInput.restrictCalls !== undefined
+              ? { restrictCalls: reviewInput.restrictCalls }
+              : {}),
+            ...(reviewInput.restrictRandomVideo !== undefined
+              ? { restrictRandomVideo: reviewInput.restrictRandomVideo }
+              : {}),
+            ...(reviewInput.banUser !== undefined ? { banUser: reviewInput.banUser } : {}),
           });
-        }
-      }
       return jsonResponse({ report });
     }
 
