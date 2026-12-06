@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { Lock, Shield, Sparkles, UsersRound, Video, Zap } from "lucide-react";
+import { Lock, Shield, Sparkles, UsersRound, Video } from "lucide-react";
 import { AdSlot } from "@/components/gl/AdSlot";
 import { ThemeToggleButton } from "@/components/gl/AppShell";
 import { LiveActiveUsersCounter } from "@/components/gl/LiveActiveUsersCounter";
