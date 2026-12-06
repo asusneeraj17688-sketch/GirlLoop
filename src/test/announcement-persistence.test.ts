@@ -8,12 +8,11 @@ import {
 import { handleApiRequest } from "@/server/api-router";
 import { serverStore } from "@/server/store";
 
-let broadcastPersistentAnnouncement: typeof import("@/server/supabase-admin")["broadcastPersistentAnnouncement"];
+let broadcastPersistentAnnouncement: (typeof import("@/server/supabase-admin"))["broadcastPersistentAnnouncement"];
 
 beforeAll(async () => {
-  const actual = await vi.importActual<typeof import("@/server/supabase-admin")>(
-    "@/server/supabase-admin",
-  );
+  const actual =
+    await vi.importActual<typeof import("@/server/supabase-admin")>("@/server/supabase-admin");
   broadcastPersistentAnnouncement = actual.broadcastPersistentAnnouncement;
 });
 
@@ -209,7 +208,6 @@ describe("durable administrator announcements", () => {
     expect(fake.rangeCalls).toHaveLength(0);
     expect(fake.auditRows).toHaveLength(1);
   });
-
 
   it("requires an administrator before entering the persistent broadcast path", async () => {
     const signup = serverStore.signup({
