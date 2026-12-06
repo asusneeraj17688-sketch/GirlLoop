@@ -148,6 +148,34 @@ describe("persistent privacy requests and basic account export", () => {
     expect(response.data.alreadyOpen).toBe(true);
   });
 
+  it("treats an externally paused privacy request as an existing active request", async () => {
+    const member = createAccount("PrivacyExternalDuplicate");
+    enableStoredSession(member);
+    vi.mocked(secureAdmin.createPersistentPrivacyRequest).mockResolvedValue({
+      created: false,
+      request: {
+        id: crypto.randomUUID(),
+        requestType: "deletion",
+        status: "awaiting_external_action",
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      },
+    });
+
+    const response = await apiJson<{
+      alreadyOpen: boolean;
+      request: { status: string };
+    }>("/api/privacy/requests", {
+      method: "POST",
+      token: member.token,
+      body: { requestType: "deletion" },
+    });
+
+    expect(response.status).toBe(200);
+    expect(response.data.alreadyOpen).toBe(true);
+    expect(response.data.request.status).toBe("awaiting_external_action");
+  });
+
   it.each([
     { requestType: "erase_everything" },
     { requestType: "deletion", email: "different@example.com" },
