@@ -743,42 +743,51 @@ export async function getPersistentReferralRecordsForUser(
 }
 
 export async function getPersistentWebsiteSettings(
+  options: { includeHistory?: boolean } = {},
   client: SupabaseClient = getSupabaseAdminClient(),
 ): Promise<PersistentWebsiteSettings> {
-  const [settingsResult, historyResult] = await Promise.all([
-    client
-      .from("girlloop_website_settings")
-      .select("section,version,value,updated_by_user_id,updated_by_label,change_note,updated_at")
-      .order("section", { ascending: true }),
-    client
+  const { data: settingsData, error: settingsError } = await client
+    .from("girlloop_website_settings")
+    .select("section,version,value")
+    .order("section", { ascending: true });
+
+  if (settingsError) {
+    throwDatabaseError(settingsError, "Website settings could not be loaded.");
+  }
+
+  const settings = ((settingsData ?? []) as Array<Pick<DbWebsiteSetting, "section" | "version" | "value">>).map(
+    (row) => ({
+      section: row.section,
+      version: Number(row.version),
+      value: row.value,
+    }),
+  );
+
+  // Public page loads only need the current settings snapshot. The larger,
+  // potentially sensitive audit history is fetched only by authenticated admins.
+  let history: WebsiteSettingsHistoryEntry[] = [];
+  if (options.includeHistory) {
+    const { data, error } = await client
       .from("girlloop_website_settings_history")
       .select("id,section,version,value,changed_by_user_id,changed_by_label,change_note,created_at")
       .order("created_at", { ascending: false })
-      .limit(2000),
-  ]);
+      .limit(2000);
 
-  if (settingsResult.error) {
-    throwDatabaseError(settingsResult.error, "Website settings could not be loaded.");
-  }
-  if (historyResult.error) {
-    throwDatabaseError(historyResult.error, "Website settings history could not be loaded.");
-  }
+    if (error) {
+      throwDatabaseError(error, "Website settings history could not be loaded.");
+    }
 
-  const settings = ((settingsResult.data ?? []) as DbWebsiteSetting[]).map((row) => ({
-    section: row.section,
-    version: Number(row.version),
-    value: row.value,
-  }));
-  const history = ((historyResult.data ?? []) as DbWebsiteSettingsHistory[]).map((row) => ({
-    id: row.id,
-    section: row.section,
-    version: Number(row.version),
-    value: row.value,
-    changedByUserId: row.changed_by_user_id,
-    changedByLabel: row.changed_by_label,
-    changeNote: row.change_note,
-    createdAt: row.created_at,
-  }));
+    history = ((data ?? []) as DbWebsiteSettingsHistory[]).map((row) => ({
+      id: row.id,
+      section: row.section,
+      version: Number(row.version),
+      value: row.value,
+      changedByUserId: row.changed_by_user_id,
+      changedByLabel: row.changed_by_label,
+      changeNote: row.change_note,
+      createdAt: row.created_at,
+    }));
+  }
 
   return { settings, history };
 }
