@@ -110,49 +110,46 @@ describe("persistent user safety reports", () => {
     vi.mocked(secureAdmin.isPersistentAuthConfigured).mockReturnValue(false);
   });
 
-  it(
-    "stores member abuse reports through persistent storage during the production launch hold",
-    async () => {
-      const reporter = createAccount("Reporter");
-      const target = createAccount("Reported");
-      enableStoredSession(reporter);
-      vi.stubEnv("NODE_ENV", "production");
-      const report = makeReport({
-        reporterId: reporter.user.id,
-        reporterUsername: reporter.user.username,
-        reportedUserId: target.user.id,
+  it("persists a member safety report during the production launch hold", async () => {
+    const reporter = createAccount("Reporter");
+    const target = createAccount("Reported");
+    enableStoredSession(reporter);
+    vi.stubEnv("NODE_ENV", "production");
+    const report = makeReport({
+      reporterId: reporter.user.id,
+      reporterUsername: reporter.user.username,
+      reportedUserId: target.user.id,
+      source: "profile",
+    });
+    vi.mocked(secureAdmin.createPersistentUserReport).mockResolvedValue(report);
+
+    const response = await apiJson<{ report: CallReport }>("/api/reports/call", {
+      method: "POST",
+      token: reporter.token,
+      body: {
         source: "profile",
-      });
-      vi.mocked(secureAdmin.createPersistentUserReport).mockResolvedValue(report);
+        reportedUserId: target.user.id,
+        reason: "Harassment or bullying",
+        details: "Repeated unwanted messages",
+      },
+    });
 
-      const response = await apiJson<{ report: CallReport }>("/api/reports/call", {
-        method: "POST",
-        token: reporter.token,
-        body: {
-          source: "profile",
-          reportedUserId: target.user.id,
-          reason: "Harassment or bullying",
-          details: "Repeated unwanted messages",
-        },
-      });
+    expect(response.status).toBe(201);
+    expect(response.data.report).toEqual(report);
+    expect(secureAdmin.createPersistentUserReport).toHaveBeenCalledWith(
+      expect.objectContaining({ id: reporter.user.id }),
+      {
+        source: "profile",
+        reportedUserId: target.user.id,
+        callId: null,
+        callType: null,
+        reason: "Harassment or bullying",
+        details: "Repeated unwanted messages",
+      },
+    );
+  });
 
-      expect(response.status).toBe(201);
-      expect(response.data.report).toEqual(report);
-      expect(secureAdmin.createPersistentUserReport).toHaveBeenCalledWith(
-        expect.objectContaining({ id: reporter.user.id }),
-        {
-          source: "profile",
-          reportedUserId: target.user.id,
-          callId: null,
-          callType: null,
-          reason: "Harassment or bullying",
-          details: "Repeated unwanted messages",
-        },
-      );
-    },
-  );
-
-  it("routes moderator review and safety actions through the persistent report RPC", async () => {
+  it("routes moderator review through persistent storage", async () => {
     const adminEmail = `safety_admin_${crypto.randomUUID().slice(0, 8)}@example.com`;
     vi.stubEnv("ADMIN_EMAILS", adminEmail);
     const admin = createAccount("SafetyAdmin");
@@ -165,7 +162,8 @@ describe("persistent user safety reports", () => {
     });
     vi.mocked(secureAdmin.reviewPersistentUserReport).mockResolvedValue(report);
 
-    const response = await apiJson<{ report: CallReport }>(`/api/admin/reports/${report.id}`, {
+    const reportPath = `/api/admin/reports/${report.id}`;
+    const response = await apiJson<{ report: CallReport }>(reportPath, {
       method: "PATCH",
       token: admin.token,
       body: {
