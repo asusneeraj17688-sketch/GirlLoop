@@ -1142,7 +1142,10 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       const overview = serverStore.getPremiumOverviewForUser(currentUser);
       if (isPersistentAuthConfigured()) {
         const requests = await listPersistentPremiumPaymentRequests();
-        return jsonResponse({ ...overview, requests: requests.filter((item) => item.userId === currentUser.id) });
+        return jsonResponse({
+          ...overview,
+          requests: requests.filter((item) => item.userId === currentUser.id),
+        });
       }
       return jsonResponse(overview);
     }
@@ -1156,18 +1159,32 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       if (isPersistentAuthConfigured()) {
         const settings = serverStore.getPremiumSettings();
         if (!settings.premiumEnabled) {
-          throw new AppError(403, "Premium subscriptions are temporarily paused by an administrator.", "PREMIUM_PAUSED");
+          throw new AppError(
+            403,
+            "Premium subscriptions are temporarily paused by an administrator.",
+            "PREMIUM_PAUSED",
+          );
         }
-        const cleanUtr = (body.utrNumber ?? "").trim().toUpperCase().replace(/\\s+/g, "");
+        const cleanUtr = (body.utrNumber ?? "").trim().toUpperCase().replace(/\s+/g, "");
         if (!/^[A-Z0-9]{10,24}$/.test(cleanUtr)) {
-          throw new AppError(400, "Please enter a valid 12-digit UTR or 10–24 character UPI transaction reference.", "INVALID_UTR");
+          throw new AppError(
+            400,
+            "Please enter a valid 12-digit UTR or 10–24 character UPI transaction reference.",
+            "INVALID_UTR",
+          );
         }
-        const isActive = currentUser.premiumStatus === "active" && Boolean(currentUser.premiumExpiresAt) && Date.parse(currentUser.premiumExpiresAt) > Date.now();
+        const isActive =
+          currentUser.premiumStatus === "active" &&
+          Boolean(currentUser.premiumExpiresAt) &&
+          Date.parse(currentUser.premiumExpiresAt) > Date.now();
         const result = await submitPersistentPremiumPaymentRequest({
           userId: currentUser.id,
           utrNumber: cleanUtr,
           amountInr: settings.priceInr,
-          kind: body.kind === "renewal" || isActive || currentUser.premiumStatus === "expired" ? "renewal" : "subscription",
+          kind:
+            body.kind === "renewal" || isActive || currentUser.premiumStatus === "expired"
+              ? "renewal"
+              : "subscription",
           ...(body.paymentApp !== undefined ? { paymentApp: body.paymentApp } : {}),
         });
         return jsonResponse(result, 201);
@@ -2008,15 +2025,20 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       const walletData = canSeeFinance
         ? await listAdminWalletData()
         : { wallets: [], walletTransactions: [], walletCreditRequests: [] };
-      const durablePremiumRequests = isPersistentAuthConfigured() && canSeeFinance
-        ? await listPersistentPremiumPaymentRequests()
-        : overview.premiumRequests;
+      const durablePremiumRequests =
+        isPersistentAuthConfigured() && canSeeFinance
+          ? await listPersistentPremiumPaymentRequests()
+          : overview.premiumRequests;
       const approvedPremiumRequests = durablePremiumRequests.filter((item) => item.status === "approved");
       const premiumStats = {
         ...overview.premiumStats,
-        pendingPaymentRequests: durablePremiumRequests.filter((item) => item.status === "pending").length,
+        pendingPaymentRequests: durablePremiumRequests.filter((item) => item.status === "pending")
+          .length,
         approvedPaymentRequests: approvedPremiumRequests.length,
-        totalRevenueInr: approvedPremiumRequests.reduce((sum, item) => sum + item.amountInr, 0),
+        totalRevenueInr: approvedPremiumRequests.reduce(
+          (sum, item) => sum + item.amountInr,
+          0,
+        ),
       };
       return jsonResponse({
         ...overview,
