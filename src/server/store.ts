@@ -992,7 +992,14 @@ class GirlLoopStore {
         if (input.anonClientId) {
           this.presenceEntries.delete(`anon:${input.anonClientId}`);
         }
-        if (existingUser.ageVerified && existingUser.ageYears === age) {
+        if (existingUser.ageVerified) {
+          if (existingUser.ageYears !== age) {
+            throw new AppError(
+              403,
+              "Your entered age does not match the verified record. Contact support to review it.",
+              "VERIFIED_AGE_MISMATCH",
+            );
+          }
           return {
             user: this.sanitizeUser(existingUser),
             token: input.existingToken,
@@ -1265,8 +1272,14 @@ class GirlLoopStore {
       }
       resolvedAgeYears = age;
       resolvedAgeGroup = age >= 18 ? "adult" : "teen";
-      const matchesExistingVerifiedAge =
-        Boolean(existingGuest?.ageVerified) && existingGuest?.ageYears === age;
+      if (existingGuest?.ageVerified && existingGuest.ageYears !== age) {
+        throw new AppError(
+          403,
+          "Your entered age does not match the verified record. Contact support to review it.",
+          "VERIFIED_AGE_MISMATCH",
+        );
+      }
+      const matchesExistingVerifiedAge = Boolean(existingGuest?.ageVerified);
       resolvedAgeVerified = matchesExistingVerifiedAge;
       resolvedAgeVerifiedAt = matchesExistingVerifiedAge
         ? (existingGuest?.ageVerifiedAt ?? null)
@@ -1298,10 +1311,7 @@ class GirlLoopStore {
         if (this.isSuperAdminEmail(email)) guest.role = "super_admin";
         else if (this.isAdminEmail(email)) guest.role = "admin";
         if (interests.length > 0) guest.interests = interests;
-        if (
-          !guest.ageVerified ||
-          (suppliedAge && !resolvedAgeVerified)
-        ) {
+        if (!guest.ageVerified || (suppliedAge && !resolvedAgeVerified)) {
           if (resolvedAgeGroup) guest.ageGroup = resolvedAgeGroup;
           if (resolvedAgeYears !== null) guest.ageYears = resolvedAgeYears;
           guest.ageVerified = resolvedAgeVerified;
