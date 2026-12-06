@@ -1,7 +1,3 @@
-[Reading 230 lines from start (total: 230 lines, 0 remaining)]
-
-[Reading 198 lines from start (total: 198 lines, 0 remaining)]
-
 -- Durable admin website settings with version history and an atomic update RPC.
 -- All access is server-only through the Supabase service-role client.
 
@@ -228,7 +224,3 @@ revoke all on function public.gl_website_settings_update(text,integer,jsonb,json
   from public, anon, authenticated;
 grant execute on function public.gl_website_settings_update(text,integer,jsonb,jsonb,uuid,text,text,text)
   to service_role;
-
-[executed on device: Neeraj-PC (219657e7-5196-4486-98c9-ee60c1241523)]
-
-[executed on device: Neeraj-PC (219657e7-5196-4486-98c9-ee60c1241523)]
