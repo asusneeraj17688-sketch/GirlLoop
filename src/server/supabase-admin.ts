@@ -147,6 +147,34 @@ export type PersistentAppAccountRow = {
   updated_at: string;
 };
 
+export type PersistentPrivacyRequest = {
+  id: string;
+  requestType: "access_export" | "deletion";
+  status: "pending_review" | "in_review" | "completed" | "rejected";
+  createdAt: string;
+  updatedAt: string;
+};
+
+type DbPrivacyRequest = {
+  id: string;
+  request_type: PersistentPrivacyRequest["requestType"];
+  status: PersistentPrivacyRequest["status"];
+  created_at: string;
+  updated_at: string;
+};
+
+const PRIVACY_REQUEST_SELECT = "id,request_type,status,created_at,updated_at";
+
+function mapPersistentPrivacyRequest(row: DbPrivacyRequest): PersistentPrivacyRequest {
+  return {
+    id: row.id,
+    requestType: row.request_type,
+    status: row.status,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
 export type PersistentAppSessionAccount = {
   app_user_id: string;
   expires_at: string;
@@ -174,6 +202,66 @@ export function requirePersistentAuthConfiguration(): void {
 
 function hashSessionToken(token: string): string {
   return createHash("sha256").update(token, "utf8").digest("hex");
+}
+
+export async function createPersistentPrivacyRequest(input: {
+  userId: string;
+  requestType: PersistentPrivacyRequest["requestType"];
+}): Promise<{ request: PersistentPrivacyRequest; created: boolean }> {
+  if (!UUID_PATTERN.test(input.userId)) {
+    throw new AppError(400, "A valid registered account is required.", "INVALID_ACCOUNT");
+  }
+  if (input.requestType !== "access_export" && input.requestType !== "deletion") {
+    throw new AppError(400, "Choose a valid privacy request type.", "INVALID_PRIVACY_REQUEST");
+  }
+
+  const client = getSupabaseAdminClient();
+  const findActiveRequest = async () => {
+    const { data, error } = await client
+      .from("girlloop_privacy_requests")
+      .select(PRIVACY_REQUEST_SELECT)
+      .eq("app_user_id", input.userId)
+      .eq("request_type", input.requestType)
+      .in("status", ["pending_review", "in_review"])
+      .maybeSingle();
+    if (error) throwDatabaseError(error, "Your privacy request could not be loaded.");
+    return (data as DbPrivacyRequest | null) ?? null;
+  };
+
+  const existing = await findActiveRequest();
+  if (existing) return { request: mapPersistentPrivacyRequest(existing), created: false };
+
+  const { data, error } = await client
+    .from("girlloop_privacy_requests")
+    .insert({ app_user_id: input.userId, request_type: input.requestType })
+    .select(PRIVACY_REQUEST_SELECT)
+    .single();
+
+  if (error?.code === "23505") {
+    // Another request from this account may have won the concurrent insert race.
+    const concurrent = await findActiveRequest();
+    if (concurrent) return { request: mapPersistentPrivacyRequest(concurrent), created: false };
+  }
+  if (error || !data) {
+    throwDatabaseError(error ?? { code: "UNKNOWN" }, "Your privacy request could not be saved.");
+  }
+  return { request: mapPersistentPrivacyRequest(data as DbPrivacyRequest), created: true };
+}
+
+export async function listPersistentPrivacyRequests(
+  userId: string,
+): Promise<PersistentPrivacyRequest[]> {
+  if (!UUID_PATTERN.test(userId)) {
+    throw new AppError(400, "A valid registered account is required.", "INVALID_ACCOUNT");
+  }
+  const { data, error } = await getSupabaseAdminClient()
+    .from("girlloop_privacy_requests")
+    .select(PRIVACY_REQUEST_SELECT)
+    .eq("app_user_id", userId)
+    .order("created_at", { ascending: false })
+    .limit(25);
+  if (error) throwDatabaseError(error, "Your privacy requests could not be loaded.");
+  return ((data ?? []) as DbPrivacyRequest[]).map(mapPersistentPrivacyRequest);
 }
 
 export async function findPersistentAppAccountByEmail(
