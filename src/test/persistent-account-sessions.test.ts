@@ -292,11 +292,51 @@ describe("persistent app accounts and hashed sessions", () => {
     expect(result.data.referralApplied).toBe(true);
     expect(secureAdmin.createPersistentReferralClaim).toHaveBeenCalledWith({
       referredUserId: result.data.user.id,
-      referralCode: " invite2026 ",
+      referralCode: "invite2026",
     });
     expect(secureAdmin.persistPersistentAppAccount.mock.invocationCallOrder[0]).toBeLessThan(
       secureAdmin.createPersistentReferralClaim.mock.invocationCallOrder[0]!,
     );
+  });
+
+  it("rejects a non-string referral code before persisting the new account", async () => {
+    const identity = uniqueIdentity();
+    const result = await apiJson<{ code: string }>("/api/auth/signup", {
+      method: "POST",
+      body: {
+        email: identity.email,
+        password: "LongTestPassword123!",
+        username: identity.username,
+        gender: "female",
+        age: 24,
+        referralCode: { unexpected: "object" },
+      },
+    });
+
+    expect(result.status).toBe(400);
+    expect(result.data.code).toBe("INVALID_REFERRAL");
+    expect(secureAdmin.persistPersistentAppAccount).not.toHaveBeenCalled();
+    expect(secureAdmin.createPersistentReferralClaim).not.toHaveBeenCalled();
+  });
+
+  it("rejects an oversized referral code before persisting the new account", async () => {
+    const identity = uniqueIdentity();
+    const result = await apiJson<{ code: string }>("/api/auth/signup", {
+      method: "POST",
+      body: {
+        email: identity.email,
+        password: "LongTestPassword123!",
+        username: identity.username,
+        gender: "female",
+        age: 24,
+        referralCode: "A".repeat(65),
+      },
+    });
+
+    expect(result.status).toBe(400);
+    expect(result.data.code).toBe("INVALID_REFERRAL");
+    expect(secureAdmin.persistPersistentAppAccount).not.toHaveBeenCalled();
+    expect(secureAdmin.createPersistentReferralClaim).not.toHaveBeenCalled();
   });
 
   it("returns referral history from durable storage for persistent accounts", async () => {
