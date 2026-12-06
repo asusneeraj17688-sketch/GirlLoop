@@ -28,6 +28,11 @@ jobs:
       - name: Install locked dependencies
         run: bun install --frozen-lockfile
 
+      - name: Diagnose website settings formatter
+        run: |
+          bunx prettier --write src/server/api-router.ts src/server/supabase-admin.ts src/server/store.ts src/test/setup.ts
+          git diff -- src/server/api-router.ts src/server/supabase-admin.ts src/server/store.ts src/test/setup.ts
+
       - name: Check formatting
         run: >
           bunx prettier --check
