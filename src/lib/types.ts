@@ -19,11 +19,7 @@ export type AccountStatus = "active" | "suspended" | "temp_blocked" | "banned";
 export type PrivacyRequestType = "access_export" | "deletion";
 
 export type PrivacyRequestStatus =
-  | "pending_review"
-  | "in_review"
-  | "awaiting_external_action"
-  | "completed"
-  | "rejected";
+  "pending_review" | "in_review" | "awaiting_external_action" | "completed" | "rejected";
 
 export type PrivacyRequestAction = "claim" | "release" | "resume" | "await_external_action";
 
