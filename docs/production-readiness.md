@@ -431,6 +431,7 @@ Branch: `stage-32-privacy-requests-and-account-export`
 
 ## Verification and limitations
 
+- This stage implements intake and member-visible request history only; it does not provide the staffed moderator review queue or response delivery. Requests remain pending until an adult accountable operator and approved handling process are in place.
 - Migration `20261206174641_privacy_requests_and_account_export` was applied to staging only. RLS and service-role-only access were verified; no test or production data was inserted.
 - The basic export excludes messages, group content, safety reports, moderation notes, financial records, referrals, operational logs, and other members' information. It is not a complete legal export of all records.
 - Deletion intake does not delete or anonymize accounts or linked data. A reviewed jurisdiction-specific retention policy, legal-hold process, and adult accountable operator are required first.
