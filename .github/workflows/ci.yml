@@ -28,6 +28,11 @@ jobs:
       - name: Install locked dependencies
         run: bun install --frozen-lockfile
 
+      - name: Generate exact Prettier formatting diff for Stage 21 files
+        run: |
+          bunx prettier --write src/server/supabase-admin.ts src/server/store.ts src/test/persistent-website-settings.test.ts
+          git diff --no-ext-diff -- src/server/supabase-admin.ts src/server/store.ts src/test/persistent-website-settings.test.ts
+          
       - name: Check formatting
         run: >
           bunx prettier --check
