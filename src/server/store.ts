@@ -1300,7 +1300,7 @@ class GirlLoopStore {
       const matchesExistingVerifiedAge = Boolean(existingGuest?.ageVerified);
       resolvedAgeVerified = matchesExistingVerifiedAge;
       resolvedAgeVerifiedAt = matchesExistingVerifiedAge
-        ? existingGuest?.ageVerifiedAt ?? null
+        ? (existingGuest?.ageVerifiedAt ?? null)
         : null;
     }
 
