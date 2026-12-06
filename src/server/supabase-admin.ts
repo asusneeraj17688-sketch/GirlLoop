@@ -675,6 +675,7 @@ export async function checkPersistentAuthStorage(): Promise<void> {
   const requiredTables = [
     "girlloop_app_accounts",
     "girlloop_app_sessions",
+    "girlloop_privacy_requests",
     "girlloop_notifications",
     "girlloop_notification_outbox",
     "girlloop_api_rate_limits",
