@@ -18,6 +18,13 @@ import type {
   WalletTransaction,
   WebsiteSettingsHistoryEntry,
   WebsiteSettingsSection,
+  AdminPrivacyRequest,
+  PrivacyRequest,
+  PrivacyRequestAction,
+  PrivacyRequestEvent,
+  PrivacyRequestReasonCode,
+  PrivacyRequestStatus,
+  PrivacyRequestType,
 } from "../lib/types";
 import { AppError } from "./store";
 
@@ -147,25 +154,17 @@ export type PersistentAppAccountRow = {
   updated_at: string;
 };
 
-export type PersistentPrivacyRequest = {
-  id: string;
-  requestType: "access_export" | "deletion";
-  status: "pending_review" | "in_review" | "completed" | "rejected";
-  createdAt: string;
-  updatedAt: string;
-};
-
 type DbPrivacyRequest = {
   id: string;
-  request_type: PersistentPrivacyRequest["requestType"];
-  status: PersistentPrivacyRequest["status"];
+  request_type: PrivacyRequestType;
+  status: PrivacyRequestStatus;
   created_at: string;
   updated_at: string;
 };
 
 const PRIVACY_REQUEST_SELECT = "id,request_type,status,created_at,updated_at";
 
-function mapPersistentPrivacyRequest(row: DbPrivacyRequest): PersistentPrivacyRequest {
+function mapPersistentPrivacyRequest(row: DbPrivacyRequest): PrivacyRequest {
   return {
     id: row.id,
     requestType: row.request_type,
@@ -206,7 +205,7 @@ function hashSessionToken(token: string): string {
 
 export async function createPersistentPrivacyRequest(input: {
   userId: string;
-  requestType: PersistentPrivacyRequest["requestType"];
+  requestType: PrivacyRequestType;
 }): Promise<{ request: PersistentPrivacyRequest; created: boolean }> {
   if (!UUID_PATTERN.test(input.userId)) {
     throw new AppError(400, "A valid registered account is required.", "INVALID_ACCOUNT");
@@ -250,7 +249,7 @@ export async function createPersistentPrivacyRequest(input: {
 
 export async function listPersistentPrivacyRequests(
   userId: string,
-): Promise<PersistentPrivacyRequest[]> {
+): Promise<PrivacyRequest[]> {
   if (!UUID_PATTERN.test(userId)) {
     throw new AppError(400, "A valid registered account is required.", "INVALID_ACCOUNT");
   }
@@ -262,6 +261,125 @@ export async function listPersistentPrivacyRequests(
     .limit(25);
   if (error) throwDatabaseError(error, "Your privacy requests could not be loaded.");
   return ((data ?? []) as DbPrivacyRequest[]).map(mapPersistentPrivacyRequest);
+}
+
+type DbAdminPrivacyRequest = DbPrivacyRequest & {
+  app_user_id: string | null;
+  assigned_to_user_id: string | null;
+  reviewed_by_user_id: string | null;
+  review_reason_code: PrivacyRequestReasonCode | null;
+  reviewed_at: string | null;
+};
+
+const ADMIN_PRIVACY_REQUEST_SELECT =
+  "id,app_user_id,request_type,status,created_at,updated_at,assigned_to_user_id,reviewed_by_user_id,review_reason_code,reviewed_at";
+
+function mapAdminPrivacyRequest(row: DbAdminPrivacyRequest): AdminPrivacyRequest {
+  return {
+    ...mapPersistentPrivacyRequest(row),
+    requesterUserId: row.app_user_id,
+    assignedToUserId: row.assigned_to_user_id,
+    reviewedByUserId: row.reviewed_by_user_id,
+    reviewReasonCode: row.review_reason_code,
+    reviewedAt: row.reviewed_at,
+  };
+}
+
+type DbPrivacyRequestEvent = {
+  id: string;
+  request_id_snapshot: string;
+  action: PrivacyRequestAction;
+  from_status: PrivacyRequestStatus;
+  to_status: PrivacyRequestStatus;
+  actor_user_id: string | null;
+  reason_code: PrivacyRequestReasonCode | null;
+  created_at: string;
+};
+
+function mapPrivacyRequestEvent(row: DbPrivacyRequestEvent): PrivacyRequestEvent {
+  return {
+    id: row.id,
+    privacyRequestId: row.request_id_snapshot,
+    action: row.action,
+    fromStatus: row.from_status,
+    toStatus: row.to_status,
+    actorUserId: row.actor_user_id,
+    reasonCode: row.reason_code,
+    createdAt: row.created_at,
+  };
+}
+
+const PRIVACY_REQUEST_REASON_CODES = new Set<PrivacyRequestReasonCode>([
+  "identity_verification_required",
+  "retention_policy_review_required",
+  "legal_hold_review_required",
+  "external_fulfillment_required",
+]);
+
+export async function listPersistentPrivacyRequestsForReview(): Promise<AdminPrivacyRequest[]> {
+  const { data, error } = await getSupabaseAdminClient()
+    .from("girlloop_privacy_requests")
+    .select(ADMIN_PRIVACY_REQUEST_SELECT)
+    .in("status", ["pending_review", "in_review", "awaiting_external_action"])
+    .order("created_at", { ascending: true })
+    .limit(200);
+  if (error) throwDatabaseError(error, "The privacy review queue could not be loaded.");
+  return ((data ?? []) as DbAdminPrivacyRequest[]).map(mapAdminPrivacyRequest);
+}
+
+export async function listPersistentPrivacyRequestEvents(
+  requestId: string,
+): Promise<PrivacyRequestEvent[]> {
+  if (!UUID_PATTERN.test(requestId)) {
+    throw new AppError(400, "Invalid privacy request identifier.", "INVALID_ID");
+  }
+  const { data, error } = await getSupabaseAdminClient()
+    .from("girlloop_privacy_request_events")
+    .select(
+      "id,request_id_snapshot,action,from_status,to_status,actor_user_id,reason_code,created_at",
+    )
+    .eq("request_id_snapshot", requestId)
+    .order("created_at", { ascending: false })
+    .limit(100);
+  if (error) throwDatabaseError(error, "Privacy request history could not be loaded.");
+  return ((data ?? []) as DbPrivacyRequestEvent[]).map(mapPrivacyRequestEvent);
+}
+
+export async function reviewPersistentPrivacyRequest(input: {
+  admin: UserProfile;
+  requestId: string;
+  action: PrivacyRequestAction;
+  reasonCode?: PrivacyRequestReasonCode;
+}): Promise<AdminPrivacyRequest> {
+  if (!["admin", "super_admin"].includes(input.admin.role)) {
+    throw new AppError(403, "Privacy operations require administrator access.", "FORBIDDEN");
+  }
+  if (!UUID_PATTERN.test(input.requestId)) {
+    throw new AppError(400, "Invalid privacy request identifier.", "INVALID_ID");
+  }
+  if (!["claim", "release", "resume", "await_external_action"].includes(input.action)) {
+    throw new AppError(400, "Invalid privacy review action.", "INVALID_PRIVACY_ACTION");
+  }
+  if (
+    input.action === "await_external_action" &&
+    (!input.reasonCode || !PRIVACY_REQUEST_REASON_CODES.has(input.reasonCode))
+  ) {
+    throw new AppError(400, "Choose a reason for external review.", "INVALID_PRIVACY_REASON");
+  }
+  if (input.action !== "await_external_action" && input.reasonCode !== undefined) {
+    throw new AppError(400, "This action does not accept a review reason.", "INVALID_PRIVACY_REASON");
+  }
+
+  const { data, error } = await getSupabaseAdminClient().rpc("gl_privacy_request_review", {
+    p_request_id: input.requestId,
+    p_actor_user_id: input.admin.id,
+    p_action: input.action,
+    p_reason_code: input.reasonCode ?? null,
+  });
+  if (error) {
+    throwDatabaseError(error, "The privacy request review action could not be saved.");
+  }
+  return mapAdminPrivacyRequest(data as DbAdminPrivacyRequest);
 }
 
 export async function findPersistentAppAccountByEmail(
@@ -676,6 +794,7 @@ export async function checkPersistentAuthStorage(): Promise<void> {
     "girlloop_app_accounts",
     "girlloop_app_sessions",
     "girlloop_privacy_requests",
+    "girlloop_privacy_request_events",
     "girlloop_notifications",
     "girlloop_notification_outbox",
     "girlloop_api_rate_limits",
