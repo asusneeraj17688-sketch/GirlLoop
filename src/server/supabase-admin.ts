@@ -2210,32 +2210,55 @@ export async function reviewPersistentGroupReport(input: {
 
 
 type DbPremiumUtrRequest = {
-  id: string; app_user_id: string; user_email: string; username: string;
-  utr_number: string; amount_inr: number | string; kind: "subscription" | "renewal";
-  payment_app: string; status: "pending" | "approved" | "rejected";
-  admin_notes: string; reviewed_by_email: string | null; reviewed_at: string | null; created_at: string;
+  id: string;
+  app_user_id: string;
+  user_email: string;
+  username: string;
+  utr_number: string;
+  amount_inr: number | string;
+  kind: "subscription" | "renewal";
+  payment_app: string;
+  status: "pending" | "approved" | "rejected";
+  admin_notes: string;
+  reviewed_by_email: string | null;
+  reviewed_at: string | null;
+  created_at: string;
 };
 
 function mapPremiumUtrRequest(row: DbPremiumUtrRequest): PremiumPaymentRequest {
   return {
-    id: row.id, userId: row.app_user_id, username: row.username, email: row.user_email,
-    utrNumber: row.utr_number, amountInr: Number(row.amount_inr), kind: row.kind,
-    paymentApp: row.payment_app, status: row.status, adminNotes: row.admin_notes ?? "",
-    createdAt: row.created_at, reviewedAt: row.reviewed_at,
+    id: row.id,
+    userId: row.app_user_id,
+    username: row.username,
+    email: row.user_email,
+    utrNumber: row.utr_number,
+    amountInr: Number(row.amount_inr),
+    kind: row.kind,
+    paymentApp: row.payment_app,
+    status: row.status,
+    adminNotes: row.admin_notes ?? "",
+    createdAt: row.created_at,
+    reviewedAt: row.reviewed_at,
   };
 }
 
 export async function listPersistentPremiumPaymentRequests(): Promise<PremiumPaymentRequest[]> {
   const client = getSupabaseAdminClient();
-  const { data, error } = await client.from("girlloop_premium_utr_requests")
-    .select("*").order("created_at", { ascending: false }).limit(500);
+  const { data, error } = await client
+    .from("girlloop_premium_utr_requests")
+    .select("*")
+    .order("created_at", { ascending: false })
+    .limit(500);
   if (error) throwDatabaseError(error, "Premium payment requests could not be loaded.");
   return ((data ?? []) as DbPremiumUtrRequest[]).map(mapPremiumUtrRequest);
 }
 
 export async function submitPersistentPremiumPaymentRequest(input: {
-  userId: string; utrNumber: string; amountInr: number;
-  kind: "subscription" | "renewal"; paymentApp?: string;
+  userId: string;
+  utrNumber: string;
+  amountInr: number;
+  kind: "subscription" | "renewal";
+  paymentApp?: string;
 }): Promise<{ request: PremiumPaymentRequest; user: UserProfile }> {
   const client = getSupabaseAdminClient();
   const { data, error } = await client.rpc("gl_premium_submit_utr", {
@@ -2251,13 +2274,18 @@ export async function submitPersistentPremiumPaymentRequest(input: {
 }
 
 export async function reviewPersistentPremiumPaymentRequest(input: {
-  requestId: string; status: "approved" | "rejected"; adminNotes?: string;
-  extendDays: number; adminEmail: string;
+  requestId: string;
+  status: "approved" | "rejected";
+  adminNotes?: string;
+  extendDays: number;
+  adminEmail: string;
 }): Promise<{ request: PremiumPaymentRequest; targetUser: UserProfile | null }> {
   const client = getSupabaseAdminClient();
   const { data, error } = await client.rpc("gl_premium_review_utr", {
-    p_request_id: input.requestId, p_status: input.status,
-    p_admin_notes: input.adminNotes ?? "", p_extend_days: input.extendDays,
+    p_request_id: input.requestId,
+    p_status: input.status,
+    p_admin_notes: input.adminNotes ?? "",
+    p_extend_days: input.extendDays,
     p_admin_email: normalizeEmail(input.adminEmail),
   });
   if (error) throwDatabaseError(error, "The premium payment request could not be reviewed.");
