@@ -38,6 +38,19 @@ vi.mock("@/server/supabase-admin", () => ({
   removePersistentUserBlock: vi.fn(async () => undefined),
   createPersistentUserReport: vi.fn(),
   listPersistentUserReports: vi.fn(async () => []),
+  createPersistentPrivacyRequest: vi.fn(
+    async (input: { userId: string; requestType: "access_export" | "deletion" }) => ({
+      created: true,
+      request: {
+        id: crypto.randomUUID(),
+        requestType: input.requestType,
+        status: "pending_review" as const,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      },
+    }),
+  ),
+  listPersistentPrivacyRequests: vi.fn(async () => []),
   reviewPersistentUserReport: vi.fn(),
   listPersistentDirectMessages: vi.fn(async () => []),
   listPersistentNotifications: vi.fn(async () => []),

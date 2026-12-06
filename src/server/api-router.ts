@@ -84,6 +84,8 @@ import {
   getPersistentReferralRecordsForUser,
   getPersistentWebsiteSettings,
   updatePersistentWebsiteSettings,
+  createPersistentPrivacyRequest,
+  listPersistentPrivacyRequests,
 } from "./supabase-admin";
 
 const SESSION_COOKIE_NAME = "gl_session";
@@ -1039,7 +1041,9 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
             ? { scope: "report-write-user", limit: 5, windowSeconds: 60 * 60 }
             : path === "/api/wallet/credit-requests"
               ? { scope: "wallet-request-user", limit: 3, windowSeconds: 60 * 60 }
-              : { scope: "mutation-write-user", limit: 60, windowSeconds: 60 };
+              : path === "/api/privacy/requests"
+                ? { scope: "privacy-request-user", limit: 3, windowSeconds: 24 * 60 * 60 }
+                : { scope: "mutation-write-user", limit: 60, windowSeconds: 60 };
       const limit = await consumeApiRateLimit({
         ...policy,
         identifier: currentUser.id,
@@ -1070,6 +1074,109 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       serverStore.logoutAll(currentUser.id);
       return jsonResponse({ ok: true }, 200, {
         "set-cookie": buildSessionCookie(request, "", 0),
+      });
+    }
+
+    if (path === "/api/privacy/requests" || path === "/api/privacy/export") {
+      if (currentUser.isGuest || !currentUser.email) {
+        throw new AppError(
+          401,
+          "Sign in to a registered GirlLoop account to manage privacy requests.",
+          "ACCOUNT_REQUIRED",
+        );
+      }
+      if (!isPersistentAuthConfigured()) {
+        throw new AppError(
+          503,
+          "Privacy request storage is temporarily unavailable.",
+          "PRIVACY_STORAGE_UNAVAILABLE",
+        );
+      }
+    }
+
+    if (method === "GET" && path === "/api/privacy/requests") {
+      const requests = await listPersistentPrivacyRequests(currentUser.id);
+      return jsonResponse({ requests }, 200, {
+        "cache-control": "private, no-store, max-age=0",
+        pragma: "no-cache",
+      });
+    }
+
+    if (method === "POST" && path === "/api/privacy/requests") {
+      const body = await readJson<{ requestType?: unknown }>(request);
+      if (
+        !body ||
+        typeof body !== "object" ||
+        Array.isArray(body) ||
+        Object.keys(body).some((key) => key !== "requestType") ||
+        (body.requestType !== "access_export" && body.requestType !== "deletion")
+      ) {
+        throw new AppError(400, "Choose a valid privacy request type.", "INVALID_PRIVACY_REQUEST");
+      }
+      const result = await createPersistentPrivacyRequest({
+        userId: currentUser.id,
+        requestType: body.requestType,
+      });
+      return jsonResponse(
+        { request: result.request, alreadyOpen: !result.created },
+        result.created ? 201 : 200,
+        { "cache-control": "private, no-store, max-age=0" },
+      );
+    }
+
+    if (method === "GET" && path === "/api/privacy/export") {
+      const limit = await consumeApiRateLimit({
+        scope: "privacy-export-user",
+        identifier: currentUser.id,
+        limit: 3,
+        windowSeconds: 24 * 60 * 60,
+      });
+      if (!limit.allowed) {
+        return jsonResponse(
+          {
+            error: "You have downloaded your account export recently. Please try again later.",
+            code: "RATE_LIMITED",
+          },
+          429,
+          { "retry-after": String(limit.retryAfterSeconds) },
+        );
+      }
+
+      const profile = serverStore.getProfile(currentUser);
+      const exportData = {
+        schemaVersion: 1,
+        exportedAt: new Date().toISOString(),
+        scope:
+          "This basic export contains only your own account profile and settings. It does not include private messages, group content, safety reports, moderation data, financial records, operational logs, or information about other members. The age group shown is self-declared and is not provider-verified age assurance.",
+        account: {
+          id: profile.id,
+          email: profile.email,
+          createdAt: profile.createdAt,
+        },
+        profile: {
+          username: profile.username,
+          bio: profile.bio,
+          avatarUrl: profile.avatarUrl,
+          ageGroup: profile.ageGroup,
+          ageYears: profile.ageYears ?? null,
+          gender: profile.gender,
+          profileIdentity: profile.profileIdentity,
+          profileIdentityCustom: profile.profileIdentityCustom,
+          showIdentityOnProfile: profile.showIdentityOnProfile,
+          interests: profile.interests,
+          preferredLanguages: profile.preferredLanguages,
+          preferredMatchGender: profile.preferredMatchGender,
+          preferredMatchAgeRange: profile.preferredMatchAgeRange,
+          chatTheme: profile.chatTheme,
+          profileTheme: profile.profileTheme,
+        },
+        privacySettings: profile.privacySettings,
+        notificationPreferences: profile.notificationPreferences,
+      };
+      return jsonResponse(exportData, 200, {
+        "cache-control": "private, no-store, max-age=0",
+        pragma: "no-cache",
+        "content-disposition": 'attachment; filename="girlloop-account-export.json"',
       });
     }
 
