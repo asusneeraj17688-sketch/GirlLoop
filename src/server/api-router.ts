@@ -77,6 +77,8 @@ import {
   requestWalletCredit,
   reviewWalletCreditRequest,
   setPersistentAccountBan,
+  createPersistentReferralClaim,
+  getPersistentReferralRecordsForUser,
 } from "./supabase-admin";
 
 const SESSION_COOKIE_NAME = "gl_session";
