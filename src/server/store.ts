@@ -999,7 +999,11 @@ class GirlLoopStore {
             "VERIFIED_AGE_MISMATCH",
           );
         }
-        if (existingUser.ageLocked && typeof existingUser.ageYears === "number" && existingUser.ageYears !== age) {
+        if (
+          existingUser.ageLocked &&
+          typeof existingUser.ageYears === "number" &&
+          existingUser.ageYears !== age
+        ) {
           throw new AppError(
             403,
             "Your declared age is locked. Submit an age-support request to review a correction.",
