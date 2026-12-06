@@ -21,6 +21,14 @@ const SAFE_DURING_LAUNCH_HOLD = new Set([
   "POST /api/auth/logout-all",
   "POST /api/reports/call",
   "POST /api/admin/bootstrap",
+  // Existing friend-only social features. Their database RPCs enforce
+  // same-age relationships, accepted requests, account status, and blocks.
+  "GET /api/friends",
+  "POST /api/friends/request",
+  "POST /api/friends/respond",
+  "POST /api/friends/block",
+  "POST /api/friends/unblock",
+  "GET /api/realtime/stream",
 ]);
 
 export function getProductionLaunchBlockers(): string[] {
@@ -34,6 +42,16 @@ export function isProductionLaunchHeld(): boolean {
 export function isSafeDuringProductionLaunchHold(method: string, path: string): boolean {
   const normalizedMethod = method.toUpperCase();
   if (SAFE_DURING_LAUNCH_HOLD.has(`${normalizedMethod} ${path}`)) return true;
+
+  // A single friend conversation is available only through the authenticated
+  // API router. Its persistent query/RPC checks require an accepted same-age
+  // friendship and deny blocked or banned accounts.
+  if (
+    (normalizedMethod === "GET" || normalizedMethod === "POST") &&
+    /^\\/api\\/messages\\/[^/]+$/.test(path)
+  ) {
+    return true;
+  }
 
   // Admin APIs remain reachable during the public launch hold only so a
   // previously authenticated administrator can manage launch operations.
