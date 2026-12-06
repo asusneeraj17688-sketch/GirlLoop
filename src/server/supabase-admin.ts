@@ -12,6 +12,8 @@ import type {
   GroupReport,
   GroupStatus,
   GroupVisibility,
+  ReferralRecord,
+  ReferralStatus,
   UserProfile,
   WalletCreditRequest,
   WalletTransaction,
@@ -50,12 +52,39 @@ type DbWalletLedger = {
   app_user_id: string;
   username: string;
   kind: "credit" | "debit";
-  source: "admin_approved_request" | "admin_adjustment";
+  source:
+    | "admin_approved_request"
+    | "admin_adjustment"
+    | "premium_purchase"
+    | "referral_reward"
+    | "referral_reversal";
   amount_inr: number | string;
   balance_after_inr: number | string;
   reason: string;
   actor_email: string;
   created_at: string;
+};
+
+type DbReferral = {
+  id: string;
+  referrer_user_id: string;
+  referrer_email: string;
+  referrer_username: string;
+  referred_user_id: string;
+  referred_email: string;
+  referred_username: string;
+  referral_code: string;
+  status: ReferralStatus;
+  reward_amount_inr: number | string;
+  qualifying_payment_ref: string | null;
+  reward_ledger_id: string | null;
+  reversal_ledger_id: string | null;
+  amount_clawed_back_inr: number | string;
+  reversed_reason: string | null;
+  created_at: string;
+  rewarded_at: string | null;
+  reversed_at: string | null;
+  updated_at: string;
 };
 
 export type WalletOverviewData = {
@@ -776,6 +805,134 @@ export async function updatePersistentWebsiteSettingsSection(
   return { section: input.section, version: Number(data["version"]) };
 }
 
+function mapPersistentReferral(row: DbReferral): ReferralRecord {
+  return {
+    id: row.id,
+    referrerUserId: row.referrer_user_id,
+    referrerUsername: row.referrer_username,
+    referredUserId: row.referred_user_id,
+    referredUsername: row.referred_username,
+    referralCode: row.referral_code,
+    status: row.status,
+    rewardAmountInr: Number(row.reward_amount_inr),
+    qualifyingPaymentRef: row.qualifying_payment_ref,
+    reversedReason: row.reversed_reason,
+    createdAt: row.created_at,
+    rewardedAt: row.rewarded_at,
+    reversedAt: row.reversed_at,
+    amountClawedBackInr: Number(row.amount_clawed_back_inr),
+  };
+}
+
+export async function createPersistentReferralClaim(
+  input: { referredUserId: string; referralCode: string },
+  client: SupabaseClient = getSupabaseAdminClient(),
+): Promise<ReferralRecord | null> {
+  const code = input.referralCode.trim().toUpperCase();
+  if (!input.referredUserId || !code) return null;
+
+  const { data, error } = await client.rpc("gl_referral_create_claim", {
+    p_referred_user_id: input.referredUserId,
+    p_referral_code: code,
+  });
+  if (error) {
+    throwDatabaseError(error, "The referral claim could not be saved.");
+  }
+  return isJsonObject(data) ? mapPersistentReferral(data as unknown as DbReferral) : null;
+}
+
+export async function getPersistentReferralRecordsForUser(
+  referrerUserId: string,
+  client: SupabaseClient = getSupabaseAdminClient(),
+): Promise<ReferralRecord[]> {
+  const { data, error } = await client
+    .from("girlloop_referrals")
+    .select("*")
+    .eq("referrer_user_id", referrerUserId)
+    .order("created_at", { ascending: false })
+    .limit(500);
+  if (error) {
+    throwDatabaseError(error, "Referral history could not be loaded.");
+  }
+  return ((data ?? []) as DbReferral[]).map(mapPersistentReferral);
+}
+
+export async function listPersistentReferralRecordsForAdmin(
+  client: SupabaseClient = getSupabaseAdminClient(),
+): Promise<ReferralRecord[]> {
+  const { data, error } = await client
+    .from("girlloop_referrals")
+    .select("*")
+    .order("created_at", { ascending: false })
+    .limit(500);
+  if (error) {
+    throwDatabaseError(error, "Referral records could not be loaded.");
+  }
+  return ((data ?? []) as DbReferral[]).map(mapPersistentReferral);
+}
+
+export async function qualifyPersistentReferralReward(
+  input: { referredUserId: string; qualifyingPaymentRef: string },
+  client: SupabaseClient = getSupabaseAdminClient(),
+): Promise<{
+  referral: ReferralRecord;
+  transaction: WalletTransaction | null;
+  balanceInr: number;
+  deduplicated: boolean;
+}> {
+  const { data, error } = await client.rpc("gl_referral_reward", {
+    p_referred_user_id: input.referredUserId,
+    p_qualifying_payment_ref: input.qualifyingPaymentRef,
+  });
+  if (error) {
+    throwDatabaseError(error, "The referral reward could not be issued.");
+  }
+  if (!isJsonObject(data) || !isJsonObject(data["referral"])) {
+    throw new AppError(503, "The referral reward response was invalid.", "INVALID_REFERRAL_REWARD");
+  }
+  const ledger = isJsonObject(data["ledger"]) ? (data["ledger"] as unknown as DbWalletLedger) : null;
+  return {
+    referral: mapPersistentReferral(data["referral"] as unknown as DbReferral),
+    transaction: ledger ? mapLedger(ledger) : null,
+    balanceInr: Number(data["balanceInr"] ?? 0),
+    deduplicated: Boolean(data["deduplicated"]),
+  };
+}
+
+export async function reversePersistentReferralReward(input: {
+  referralId: string;
+  reason: string;
+  adminEmail: string;
+}): Promise<{
+  referral: ReferralRecord;
+  balanceInr: number;
+  amountClawedBackInr: number;
+  deduplicated: boolean;
+}> {
+  const reason = input.reason.trim().slice(0, 200);
+  if (reason.length < 3) {
+    throw new AppError(400, "A reason of at least 3 characters is required.", "INVALID_REASON");
+  }
+  const client = getSupabaseAdminClient();
+  const { data, error } = await client.rpc("gl_referral_reverse", {
+    p_referral_id: input.referralId,
+    p_reason: reason,
+    p_admin_email: normalizeEmail(input.adminEmail),
+  });
+  if (error) {
+    throwDatabaseError(error, "The referral reward could not be reversed.");
+  }
+  if (!isJsonObject(data) || !isJsonObject(data["referral"])) {
+    throw new AppError(503, "The referral reversal response was invalid.", "INVALID_REFERRAL_REVERSAL");
+  }
+  return {
+    referral: mapPersistentReferral(data["referral"] as unknown as DbReferral),
+    balanceInr: Number(data["balanceInr"] ?? 0),
+    amountClawedBackInr: Number(data["amountClawedBackInr"] ?? 0),
+    deduplicated: Boolean(data["deduplicated"]),
+  };
+}
+
 export async function createPersistentNotification(
   input: {
     recipientUserId: string;
@@ -922,7 +1079,14 @@ function mapLedger(row: DbWalletLedger): WalletTransaction {
     userId: row.app_user_id,
     username: row.username,
     kind: row.kind,
-    purpose: "admin_adjustment",
+    purpose:
+      row.source === "premium_purchase"
+        ? "premium_purchase"
+        : row.source === "referral_reward"
+          ? "referral_reward"
+          : row.source === "admin_approved_request"
+            ? "topup_upi"
+            : "admin_adjustment",
     amountInr: Number(row.amount_inr),
     status: "succeeded",
     referenceId: row.id,
