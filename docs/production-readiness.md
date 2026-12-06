@@ -390,3 +390,27 @@ Branch: `stage-30-privacy-retention-deletion-audit`
 ## Release decision
 
 This is an engineering inventory, not a privacy legal sign-off. Public signup, stranger chat/video, and online payments remain disabled. Do not add an irreversible account-delete route until the adult accountable operator and qualified privacy counsel approve a jurisdiction-specific retention and deletion policy.
+
+
+# Stage 31 — canonical authentication and password-recovery boundary
+
+Date: 6 December 2026  
+Branch: `stage-31-canonical-auth-and-recovery-boundary`
+
+## Change
+
+- Removed the browser-side Supabase Auth signup and password-login calls that ran in parallel with GirlLoop's custom account API and silently ignored errors.
+- The server-side GirlLoop account store remains the single credential authority: its stored scrypt password hash is what the login endpoint verifies.
+- Added a regression test to prevent reintroducing duplicate Supabase Auth signup/login or a Supabase-only password-reset implementation.
+- Added an auth/recovery assessment documenting the safe recovery requirements and the provider dependency.
+
+## Verification and limits
+
+- Full CI is required for formatting, lint, production build, launch-hold smoke checks and unit tests.
+- No password-reset route, reset-token store, email sender, SMTP configuration, or recovery screen was added. A Supabase Auth recovery link by itself changes the Supabase Auth identity, not GirlLoop's independent app password hash.
+- Existing Supabase Auth identities, if any, were not inspected, enumerated, changed, or deleted.
+- No Supabase database, production service, environment variable, or deployed service was changed.
+
+## Release decision
+
+Secure account recovery remains incomplete until the canonical app account store is reset through a verified email-delivery flow and the full flow is tested. Public signup remains held. Provider-backed age assurance, independent adult-led teen-safety review, privacy/jurisdiction approval, and staffed moderation remain launch blockers. Random stranger chat/video and online payments remain disabled.
