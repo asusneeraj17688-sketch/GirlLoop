@@ -1,12 +1,13 @@
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { AppError, serverStore } from "@/server/store";
+import { serverStore } from "@/server/store";
 
-let getPersistentWebsiteSettingsState: typeof import("@/server/supabase-admin")["getPersistentWebsiteSettingsState"];
-let updatePersistentWebsiteSettingsSection: typeof import("@/server/supabase-admin")["updatePersistentWebsiteSettingsSection"];
+let getPersistentWebsiteSettingsState: (typeof import("@/server/supabase-admin"))["getPersistentWebsiteSettingsState"];
+let updatePersistentWebsiteSettingsSection: (typeof import("@/server/supabase-admin"))["updatePersistentWebsiteSettingsSection"];
 
 beforeAll(async () => {
-  const actual = await import("@/server/supabase-admin");
+  const actual =
+    await vi.importActual<typeof import("@/server/supabase-admin")>("@/server/supabase-admin");
   getPersistentWebsiteSettingsState = actual.getPersistentWebsiteSettingsState;
   updatePersistentWebsiteSettingsSection = actual.updatePersistentWebsiteSettingsSection;
 });
