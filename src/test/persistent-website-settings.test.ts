@@ -1,0 +1,267 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { handleApiRequest } from "@/server/api-router";
+import * as secureAdmin from "@/server/supabase-admin";
+import type { PersistentWebsiteSettings } from "@/server/supabase-admin";
+import { AppError, serverStore } from "@/server/store";
+
+async function apiJson<T = Record<string, unknown>>(
+  path: string,
+  options: { method?: string; token?: string; body?: unknown } = {},
+): Promise<{ status: number; data: T }> {
+  const headers = new Headers();
+  if (options.token) headers.set("authorization", `Bearer ${options.token}`);
+  if (options.body !== undefined) headers.set("content-type", "application/json");
+  const response = await handleApiRequest(
+    new Request(`https://girlloop.example${path}`, {
+      method: options.method ?? "GET",
+      headers,
+      ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
+    }),
+  );
+  if (!response) throw new Error(`No API response for ${path}`);
+  return { status: response.status, data: (await response.json()) as T };
+}
+
+function emptySettings(): PersistentWebsiteSettings {
+  return { settings: [], history: [] };
+}
+
+function makeSettingsAdmin() {
+  const email = `settings-admin-${crypto.randomUUID()}@example.test`;
+  vi.stubEnv("SUPER_ADMIN_EMAILS", email);
+  vi.stubEnv("ADMIN_EMAILS", "");
+  return serverStore.createInitialSuperAdmin({
+    email,
+    password: "LongAdminPassword123!",
+    username: "SettingsAdmin",
+  });
+}
+
+describe("persistent website settings", () => {
+  let persisted: PersistentWebsiteSettings;
+
+  beforeEach(() => {
+    vi.stubEnv("NODE_ENV", "test");
+    vi.mocked(secureAdmin.isPersistentAuthConfigured).mockReturnValue(true);
+    persisted = emptySettings();
+    vi.mocked(secureAdmin.getPersistentWebsiteSettings).mockImplementation(async () =>
+      structuredClone(persisted),
+    );
+    vi.mocked(secureAdmin.updatePersistentWebsiteSettings).mockImplementation(async (input) => {
+      const current = persisted.settings.find((row) => row.section === input.section);
+      const currentVersion = current?.version ?? 1;
+      if (currentVersion !== input.expectedVersion) {
+        throw new AppError(
+          409,
+          "Website settings changed on another server. Reload the settings before saving.",
+          "SETTINGS_VERSION_CONFLICT",
+        );
+      }
+
+      const nextVersion = currentVersion + 1;
+      const now = new Date().toISOString();
+      if (!current) {
+        persisted.history.unshift({
+          id: crypto.randomUUID(),
+          section: input.section,
+          version: 1,
+          value: structuredClone(input.previousValue),
+          changedByUserId: input.changedByUserId,
+          changedByLabel: input.changedByLabel,
+          changeNote: "Initial defaults",
+          createdAt: now,
+        });
+      } else {
+        persisted.history.unshift({
+          id: crypto.randomUUID(),
+          section: input.section,
+          version: current.version,
+          value: structuredClone(current.value),
+          changedByUserId: input.changedByUserId,
+          changedByLabel: input.changedByLabel,
+          changeNote: "Snapshot before update",
+          createdAt: now,
+        });
+      }
+
+      persisted.settings = [
+        ...persisted.settings.filter((row) => row.section !== input.section),
+        {
+          section: input.section,
+          version: nextVersion,
+          value: structuredClone(input.value),
+        },
+      ];
+      persisted.history.unshift({
+        id: crypto.randomUUID(),
+        section: input.section,
+        version: nextVersion,
+        value: structuredClone(input.value),
+        changedByUserId: input.changedByUserId,
+        changedByLabel: input.changedByLabel,
+        changeNote: input.changeNote,
+        createdAt: now,
+      });
+
+      return {
+        section: input.section,
+        version: nextVersion,
+        value: structuredClone(input.value),
+        updatedAt: now,
+      };
+    });
+    serverStore.hydratePersistentWebsiteSettings(emptySettings());
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.mocked(secureAdmin.isPersistentAuthConfigured).mockReturnValue(false);
+    serverStore.hydratePersistentWebsiteSettings(emptySettings());
+  });
+
+  it("hydrates the public website configuration from durable settings", async () => {
+    persisted.settings = [
+      {
+        section: "branding",
+        version: 7,
+        value: {
+          appName: "Persisted GirlLoop",
+          tagline: "A durable configuration",
+          updatedAt: new Date().toISOString(),
+        },
+      },
+    ];
+
+    const result = await apiJson<{
+      config: { branding: { appName: string; tagline: string }; versions: { branding: number } };
+    }>("/api/site-config");
+
+    expect(result.status).toBe(200);
+    expect(result.data.config.branding.appName).toBe("Persisted GirlLoop");
+    expect(result.data.config.branding.tagline).toBe("A durable configuration");
+    expect(result.data.config.versions.branding).toBe(7);
+    expect(secureAdmin.getPersistentWebsiteSettings).toHaveBeenCalled();
+  });
+
+  it("persists an admin settings update with optimistic versioning", async () => {
+    const admin = makeSettingsAdmin();
+    const result = await apiJson<{
+      websiteConfig: { branding: { appName: string }; versions: { branding: number } };
+    }>("/api/admin/website-settings/branding", {
+      method: "PATCH",
+      token: admin.token,
+      body: {
+        patch: { appName: "Durable GirlLoop" },
+        note: "Update brand title",
+      },
+    });
+
+    expect(result.status).toBe(200);
+    expect(result.data.websiteConfig.branding.appName).toBe("Durable GirlLoop");
+    expect(secureAdmin.updatePersistentWebsiteSettings).toHaveBeenCalledWith(
+      expect.objectContaining({
+        section: "branding",
+        expectedVersion: 1,
+        changedByUserId: admin.user.id,
+        actorEmail: admin.user.email,
+        changeNote: "Update brand title",
+        value: expect.objectContaining({ appName: "Durable GirlLoop" }),
+      }),
+    );
+    expect(persisted.settings).toEqual([
+      expect.objectContaining({
+        section: "branding",
+        version: 2,
+        value: expect.objectContaining({ appName: "Durable GirlLoop" }),
+      }),
+    ]);
+
+    const publicConfig = await apiJson<{ config: { branding: { appName: string } } }>(
+      "/api/site-config",
+    );
+    expect(publicConfig.data.config.branding.appName).toBe("Durable GirlLoop");
+  });
+
+  it("reloads durable state when an optimistic update conflicts", async () => {
+    const admin = makeSettingsAdmin();
+    persisted.settings = [
+      {
+        section: "branding",
+        version: 5,
+        value: {
+          appName: "Saved Brand",
+          tagline: "Database source of truth",
+          updatedAt: new Date().toISOString(),
+        },
+      },
+    ];
+    vi.mocked(secureAdmin.updatePersistentWebsiteSettings).mockRejectedValue(
+      new AppError(
+        409,
+        "Website settings changed on another server. Reload the settings before saving.",
+        "SETTINGS_VERSION_CONFLICT",
+      ),
+    );
+
+    const result = await apiJson<{ code: string }>("/api/admin/website-settings/branding", {
+      method: "PATCH",
+      token: admin.token,
+      body: { patch: { appName: "Stale Local Update" } },
+    });
+
+    expect(result.status).toBe(409);
+    expect(result.data.code).toBe("SETTINGS_VERSION_CONFLICT");
+    const publicConfig = await apiJson<{ config: { branding: { appName: string; tagline: string } } }>(
+      "/api/site-config",
+    );
+    expect(publicConfig.data.config.branding.appName).toBe("Saved Brand");
+    expect(publicConfig.data.config.branding.tagline).toBe("Database source of truth");
+  });
+
+  it("does not expose payment-account details through settings history", async () => {
+    const admin = makeSettingsAdmin();
+    const secretAccountNumber = "BANK-ACCOUNT-PRIVATE";
+    persisted.settings = [
+      {
+        section: "payments_bank",
+        version: 2,
+        value: {
+          bankAccountNumber: secretAccountNumber,
+          upiId: "private-upi@example",
+          updatedAt: new Date().toISOString(),
+        },
+      },
+    ];
+    persisted.history = [
+      {
+        id: crypto.randomUUID(),
+        section: "payments_bank",
+        version: 1,
+        value: {
+          bankAccountNumber: secretAccountNumber,
+          upiId: "private-upi@example",
+        },
+        changedByUserId: admin.user.id,
+        changedByLabel: "SettingsAdmin",
+        changeNote: "Old configuration",
+        createdAt: new Date().toISOString(),
+      },
+    ];
+
+    const result = await apiJson<{
+      websiteConfig: {
+        paymentBank: { bankAccountNumber: string };
+        history: Array<{ section: string; value: Record<string, unknown> }>;
+      };
+    }>("/api/admin/website-settings", { token: admin.token });
+
+    expect(result.status).toBe(200);
+    expect(result.data.websiteConfig.paymentBank.bankAccountNumber).toBe("");
+    const paymentHistory = result.data.websiteConfig.history.find(
+      (entry) => entry.section === "payments_bank",
+    );
+    expect(paymentHistory?.value).toEqual({});
+    expect(JSON.stringify(result.data)).not.toContain(secretAccountNumber);
+  });
+});
