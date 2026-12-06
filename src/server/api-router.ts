@@ -48,6 +48,9 @@ import {
   persistInitialAdminBootstrap,
   revokePersistentAppSessions,
   listAdminWalletData,
+  listPersistentPremiumPaymentRequests,
+  submitPersistentPremiumPaymentRequest,
+  reviewPersistentPremiumPaymentRequest,
   createPersistentUserReport,
   listPersistentUserReports,
   reviewPersistentUserReport,
@@ -389,7 +392,6 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     "/api/wallet/topup/order",
     "/api/wallet/topup/test-confirm",
     "/api/wallet/topup/upi",
-    "/api/premium/requests",
   ]);
   if (method === "POST" && removedGatewayRoutes.has(path)) {
     return jsonResponse(
@@ -444,7 +446,6 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
   const isPaymentMutation =
     path === "/api/premium/pay-wallet" ||
     path.startsWith("/api/admin/wallet/transactions/") ||
-    path.startsWith("/api/admin/premium-requests/") ||
     (path.startsWith("/api/admin/users/") && path.endsWith("/premium")) ||
     (path.startsWith("/api/admin/referrals/") && path.endsWith("/reverse")) ||
     (!isPersistentAuthConfigured() &&
@@ -1138,7 +1139,12 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
 
     // ==================== PREMIUM MEMBERSHIP & SUPPORT ====================
     if (method === "GET" && path === "/api/premium/overview") {
-      return jsonResponse(serverStore.getPremiumOverviewForUser(currentUser));
+      const overview = serverStore.getPremiumOverviewForUser(currentUser);
+      if (isPersistentAuthConfigured()) {
+        const requests = await listPersistentPremiumPaymentRequests();
+        return jsonResponse({ ...overview, requests: requests.filter((item) => item.userId === currentUser.id) });
+      }
+      return jsonResponse(overview);
     }
 
     if (method === "POST" && path === "/api/premium/requests") {
@@ -1147,6 +1153,25 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         kind?: "subscription" | "renewal";
         paymentApp?: string;
       }>(request);
+      if (isPersistentAuthConfigured()) {
+        const settings = serverStore.getPremiumSettings();
+        if (!settings.premiumEnabled) {
+          throw new AppError(403, "Premium subscriptions are temporarily paused by an administrator.", "PREMIUM_PAUSED");
+        }
+        const cleanUtr = (body.utrNumber ?? "").trim().toUpperCase().replace(/\\s+/g, "");
+        if (!/^[A-Z0-9]{10,24}$/.test(cleanUtr)) {
+          throw new AppError(400, "Please enter a valid 12-digit UTR or 10–24 character UPI transaction reference.", "INVALID_UTR");
+        }
+        const isActive = currentUser.premiumStatus === "active" && Boolean(currentUser.premiumExpiresAt) && Date.parse(currentUser.premiumExpiresAt) > Date.now();
+        const result = await submitPersistentPremiumPaymentRequest({
+          userId: currentUser.id,
+          utrNumber: cleanUtr,
+          amountInr: settings.priceInr,
+          kind: body.kind === "renewal" || isActive || currentUser.premiumStatus === "expired" ? "renewal" : "subscription",
+          ...(body.paymentApp !== undefined ? { paymentApp: body.paymentApp } : {}),
+        });
+        return jsonResponse(result, 201);
+      }
       const result = serverStore.submitPremiumPaymentRequest(currentUser, {
         utrNumber: body.utrNumber ?? "",
         ...(body.kind !== undefined ? { kind: body.kind } : {}),
@@ -1979,12 +2004,24 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
             reports: canReviewGroups ? await listPersistentUserReports() : [],
           }
         : {};
-      const walletData =
-        currentUser.role === "super_admin" || currentUser.role === "admin"
-          ? await listAdminWalletData()
-          : { wallets: [], walletTransactions: [], walletCreditRequests: [] };
+      const canSeeFinance = currentUser.role === "super_admin" || currentUser.role === "admin";
+      const walletData = canSeeFinance
+        ? await listAdminWalletData()
+        : { wallets: [], walletTransactions: [], walletCreditRequests: [] };
+      const durablePremiumRequests = isPersistentAuthConfigured() && canSeeFinance
+        ? await listPersistentPremiumPaymentRequests()
+        : overview.premiumRequests;
+      const approvedPremiumRequests = durablePremiumRequests.filter((item) => item.status === "approved");
+      const premiumStats = {
+        ...overview.premiumStats,
+        pendingPaymentRequests: durablePremiumRequests.filter((item) => item.status === "pending").length,
+        approvedPaymentRequests: approvedPremiumRequests.length,
+        totalRevenueInr: approvedPremiumRequests.reduce((sum, item) => sum + item.amountInr, 0),
+      };
       return jsonResponse({
         ...overview,
+        premiumRequests: durablePremiumRequests,
+        premiumStats,
         ...groupData,
         ...walletData,
         envStatus: getSafeCallingEnvStatus(),
@@ -2173,6 +2210,17 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         adminNotes?: string;
         extendDays?: number;
       }>(request);
+      if (isPersistentAuthConfigured()) {
+        serverStore.requireAdmin(currentUser);
+        const result = await reviewPersistentPremiumPaymentRequest({
+          requestId: reqId,
+          status: body.status === "approved" ? "approved" : "rejected",
+          ...(body.adminNotes !== undefined ? { adminNotes: body.adminNotes } : {}),
+          extendDays: body.extendDays ?? serverStore.getPremiumSettings().durationDays,
+          adminEmail: currentUser.email,
+        });
+        return jsonResponse(result);
+      }
       const result = serverStore.reviewPremiumPaymentRequest(currentUser, reqId, {
         status: body.status === "approved" ? "approved" : "rejected",
         ...(body.adminNotes !== undefined ? { adminNotes: body.adminNotes } : {}),
