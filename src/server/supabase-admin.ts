@@ -221,7 +221,7 @@ export async function createPersistentPrivacyRequest(input: {
       .select(PRIVACY_REQUEST_SELECT)
       .eq("app_user_id", input.userId)
       .eq("request_type", input.requestType)
-      .in("status", ["pending_review", "in_review"])
+      .in("status", ["pending_review", "in_review", "awaiting_external_action"])
       .maybeSingle();
     if (error) throwDatabaseError(error, "Your privacy request could not be loaded.");
     return (data as DbPrivacyRequest | null) ?? null;
