@@ -31,11 +31,31 @@ function makeSettingsAdmin() {
   const email = `settings-admin-${crypto.randomUUID()}@example.test`;
   vi.stubEnv("SUPER_ADMIN_EMAILS", email);
   vi.stubEnv("ADMIN_EMAILS", "");
-  return serverStore.createInitialSuperAdmin({
+  const admin = serverStore.createInitialSuperAdmin({
     email,
     password: "LongAdminPassword123!",
     username: "SettingsAdmin",
   });
+  const snapshot = serverStore.getPersistentAccountSnapshot(admin.user.id);
+  const expiresAt = serverStore.getSessionExpiry(admin.token);
+  if (!snapshot || expiresAt === null) {
+    throw new Error("The settings admin session could not be prepared for persistence.");
+  }
+  vi.mocked(secureAdmin.findPersistentAppSession).mockResolvedValue({
+    app_user_id: admin.user.id,
+    expires_at: new Date(expiresAt).toISOString(),
+    account: {
+      app_user_id: admin.user.id,
+      email: admin.user.email,
+      username: admin.user.username,
+      password_hash: snapshot.passwordHash,
+      is_guest: false,
+      profile_data: snapshot.profileData,
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    },
+  });
+  return admin;
 }
 
 describe("persistent website settings", () => {
