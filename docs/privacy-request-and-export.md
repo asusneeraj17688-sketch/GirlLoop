@@ -31,6 +31,9 @@ A deletion request only creates a pending-review record. It does not delete, sus
 
 ## Verification
 
+- A rollback-only staging SQL rehearsal created a synthetic app account and deletion request, confirmed the partial unique index rejects a second active request, deleted the synthetic account, and verified the request remained with a null account reference.
+- The entire rehearsal was rolled back; the post-check returned zero privacy-request rows.
+- Supabase advisor still reports the previously known leaked-password-protection warning. This Auth setting was not changed. The new table's RLS-without-policy informational finding is intentional: browser roles have no table privileges.
 - Staging migration `20261206174641_privacy_requests_and_account_export` applied successfully.
 - Staging table verified with RLS enabled and zero rows.
 - Privilege check: `anon` and `authenticated` cannot select; `service_role` can select and insert.
