@@ -15,7 +15,10 @@ function createAccount(label: string) {
   });
 }
 
-function createStaffAccount(label: string, role: "admin" | "super_admin" | "moderator" | "support_agent") {
+function createStaffAccount(
+  label: string,
+  role: "admin" | "super_admin" | "moderator" | "support_agent",
+) {
   const account = createAccount(label);
   const stored = serverStore.users.get(account.user.id);
   if (!stored) throw new Error("Test staff account missing");
@@ -297,26 +300,20 @@ describe("persistent privacy requests and basic account export", () => {
     const moderator = createStaffAccount("PrivacyModerator", "moderator");
     const requestId = crypto.randomUUID();
 
-    const denied = await apiJson<{ code: string }>(
-      `/api/admin/privacy-requests/${requestId}`,
-      {
-        method: "PATCH",
-        token: moderator.token,
-        body: { action: "claim" },
-      },
-    );
+    const denied = await apiJson<{ code: string }>(`/api/admin/privacy-requests/${requestId}`, {
+      method: "PATCH",
+      token: moderator.token,
+      body: { action: "claim" },
+    });
     expect(denied.status).toBe(403);
     expect(denied.data.code).toBe("FORBIDDEN");
 
     const admin = createStaffAccount("PrivacyAdmin2", "admin");
-    const completion = await apiJson<{ code: string }>(
-      `/api/admin/privacy-requests/${requestId}`,
-      {
-        method: "PATCH",
-        token: admin.token,
-        body: { action: "complete" },
-      },
-    );
+    const completion = await apiJson<{ code: string }>(`/api/admin/privacy-requests/${requestId}`, {
+      method: "PATCH",
+      token: admin.token,
+      body: { action: "complete" },
+    });
     expect(completion.status).toBe(400);
     expect(completion.data.code).toBe("INVALID_PRIVACY_ACTION");
     expect(secureAdmin.reviewPersistentPrivacyRequest).not.toHaveBeenCalled();
