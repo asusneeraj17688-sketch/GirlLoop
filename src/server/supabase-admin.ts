@@ -755,13 +755,13 @@ export async function getPersistentWebsiteSettings(
     throwDatabaseError(settingsError, "Website settings could not be loaded.");
   }
 
-  const settings = ((settingsData ?? []) as Array<Pick<DbWebsiteSetting, "section" | "version" | "value">>).map(
-    (row) => ({
-      section: row.section,
-      version: Number(row.version),
-      value: row.value,
-    }),
-  );
+  const settings = (
+    (settingsData ?? []) as Array<Pick<DbWebsiteSetting, "section" | "version" | "value">>
+  ).map((row) => ({
+    section: row.section,
+    version: Number(row.version),
+    value: row.value,
+  }));
 
   // Public page loads only need the current settings snapshot. The larger,
   // potentially sensitive audit history is fetched only by authenticated admins.
