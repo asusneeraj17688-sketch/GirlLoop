@@ -79,9 +79,52 @@ import {
   setPersistentAccountBan,
   createPersistentReferralClaim,
   getPersistentReferralRecordsForUser,
+  getPersistentWebsiteSettings,
+  updatePersistentWebsiteSettings,
 } from "./supabase-admin";
 
 const SESSION_COOKIE_NAME = "gl_session";
+
+async function refreshWebsiteSettingsFromPersistence(): Promise<void> {
+  if (!isPersistentAuthConfigured()) return;
+  const persisted = await getPersistentWebsiteSettings();
+  serverStore.hydratePersistentWebsiteSettings(persisted);
+}
+
+async function persistWebsiteSettingsSection(input: {
+  section: WebsiteSettingsSection;
+  expectedVersion: number;
+  previousValue: Record<string, unknown>;
+  value: Record<string, unknown>;
+  currentUser: { id: string; username: string; email: string };
+  note: string;
+}): Promise<void> {
+  if (!isPersistentAuthConfigured()) return;
+
+  try {
+    await updatePersistentWebsiteSettings({
+      section: input.section,
+      expectedVersion: input.expectedVersion,
+      previousValue: input.previousValue,
+      value: input.value,
+      changedByUserId: input.currentUser.id,
+      changedByLabel: input.currentUser.username || input.currentUser.email || "Admin",
+      actorEmail: input.currentUser.email,
+      changeNote: input.note,
+    });
+    await refreshWebsiteSettingsFromPersistence();
+  } catch (error) {
+    // An optimistic-version conflict or database error must not leave this
+    // process serving settings that were not durably committed.
+    try {
+      await refreshWebsiteSettingsFromPersistence();
+    } catch {
+      // Preserve the original persistence error. The next request will retry
+      // hydration and remain protected by the server-side readiness gate.
+    }
+    throw error;
+  }
+}
 
 function normalizedEmail(value: unknown): string {
   return typeof value === "string" ? value.trim().toLowerCase() : "";
@@ -830,6 +873,7 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     }
 
     if (method === "GET" && path === "/api/auth/me") {
+      await refreshWebsiteSettingsFromPersistence();
       let resolvedUser = null;
       if (token) {
         try {
@@ -860,6 +904,7 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     }
 
     if (method === "GET" && path === "/api/site-config") {
+      await refreshWebsiteSettingsFromPersistence();
       return jsonResponse({ config: serverStore.getPublicWebsiteConfig() });
     }
 
@@ -923,6 +968,9 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     const currentUser = serverStore.requireUser(token);
     persistenceUserIds.add(currentUser.id);
     await assertAccountNotBanned(currentUser.email);
+    if (path.startsWith("/api/admin/")) {
+      await refreshWebsiteSettingsFromPersistence();
+    }
     if (
       isProductionLaunchHeld() &&
       path.startsWith("/api/admin/") &&
@@ -2326,13 +2374,28 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       const body = await readJson<{ confirmSecret?: string }>(request).catch(() => ({
         confirmSecret: undefined,
       }));
-      return jsonResponse({
-        websiteConfig: serverStore.adminRestoreWebsiteSettingsVersion(
-          currentUser,
-          historyId,
-          body.confirmSecret,
-        ),
+      const historyEntry = serverStore.settingsHistory.find((entry) => entry.id === historyId);
+      if (!historyEntry) {
+        throw new AppError(404, "Settings version not found.", "HISTORY_NOT_FOUND");
+      }
+      const section = historyEntry.section;
+      const expectedVersion = serverStore.settingsVersions[section];
+      const previousValue = serverStore.getWebsiteSettingsSectionSnapshot(section);
+      const websiteConfig = serverStore.adminRestoreWebsiteSettingsVersion(
+        currentUser,
+        historyId,
+        body.confirmSecret,
+      );
+      const value = serverStore.getWebsiteSettingsSectionSnapshot(section);
+      await persistWebsiteSettingsSection({
+        section,
+        expectedVersion,
+        previousValue,
+        value,
+        currentUser,
+        note: `Restored settings version ${historyEntry.version}`,
       });
+      return jsonResponse({ websiteConfig });
     }
 
     const adminSettingsSectionMatch = path.match(/^\/api\/admin\/website-settings\/([^/]+)$/);
@@ -2360,15 +2423,26 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       const { patch: explicitPatch, note, confirmSecret, ...rest } = body;
       const payloadPatch =
         explicitPatch && typeof explicitPatch === "object" ? explicitPatch : rest;
-      return jsonResponse({
-        websiteConfig: serverStore.adminUpdateWebsiteSettingsSection(
-          currentUser,
-          section,
-          payloadPatch,
-          typeof note === "string" ? note : "",
-          typeof confirmSecret === "string" ? confirmSecret : undefined,
-        ),
+      const expectedVersion = serverStore.settingsVersions[section];
+      const previousValue = serverStore.getWebsiteSettingsSectionSnapshot(section);
+      const changeNote = typeof note === "string" ? note : "";
+      const websiteConfig = serverStore.adminUpdateWebsiteSettingsSection(
+        currentUser,
+        section,
+        payloadPatch,
+        changeNote,
+        typeof confirmSecret === "string" ? confirmSecret : undefined,
+      );
+      const value = serverStore.getWebsiteSettingsSectionSnapshot(section);
+      await persistWebsiteSettingsSection({
+        section,
+        expectedVersion,
+        previousValue,
+        value,
+        currentUser,
+        note: changeNote,
       });
+      return jsonResponse({ websiteConfig });
     }
 
     if (method === "POST" && path === "/api/admin/announcements") {
