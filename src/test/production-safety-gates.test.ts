@@ -147,8 +147,32 @@ describe("production safety gates", () => {
   });
 
   it.each([
+    ["GET", "/api/friends"],
+    ["POST", "/api/friends/request"],
+    ["POST", "/api/friends/respond"],
+    ["POST", "/api/friends/block"],
+    ["POST", "/api/friends/unblock"],
+    ["GET", "/api/realtime/stream"],
+    ["GET", "/api/messages/00000000-0000-4000-8000-000000000001"],
+    ["POST", "/api/messages/00000000-0000-4000-8000-000000000001"],
+  ])("passes %s %s through the launch hold but still requires authentication", async (method, path) => {
+    vi.stubEnv("NODE_ENV", "production");
+    try {
+      const response = await handleApiRequest(
+        new Request(`https://girlloop.example${path}`, { method }),
+      );
+
+      expect(response?.status).toBe(401);
+      await expect(response?.json()).resolves.toMatchObject({
+        code: "UNAUTHORIZED",
+      });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it.each([
     "/api/age/verify",
-    "/api/friends/request",
     "/api/messages",
     "/api/groups",
     "/api/groups/group_1/join",
