@@ -63,12 +63,12 @@ describe("Age verification, non-unique Name + Age, guest access, live presence, 
       }),
     ).toThrowError(/select your category/i);
 
-    // 15-year-old creates verified teen guest with Name + Age + Category
+    // 15-year-old creates self-declared teen guest with Name + Age + Category
     const teenGuest = serverStore.verifyAge({ age: 15, name: "Maya", gender: "female" });
     expect(teenGuest.calculatedAge).toBe(15);
     expect(teenGuest.user.ageGroup).toBe("teen");
     expect(teenGuest.user.gender).toBe("female");
-    expect(teenGuest.user.ageVerified).toBe(true);
+    expect(teenGuest.user.ageVerified).toBe(false);
     expect(teenGuest.user.isGuest).toBe(true);
     expect(teenGuest.user.username).toBe("Maya");
 
@@ -98,26 +98,37 @@ describe("Age verification, non-unique Name + Age, guest access, live presence, 
     expect(upgradedTeen.user.isGuest).toBe(false);
     expect(upgradedTeen.user.ageGroup).toBe("teen");
     expect(upgradedTeen.user.gender).toBe("female");
-    expect(upgradedTeen.user.ageVerified).toBe(true);
+    expect(upgradedTeen.user.ageVerified).toBe(false);
     expect(upgradedTeen.user.username).toBe("Maya");
 
-    // 25-year-old creates verified adult guest with Name + Age + Category
+    // 25-year-old creates self-declared adult guest with Name + Age + Category
     const adultGuest = serverStore.verifyAge({ age: 25, name: "Nova", gender: "both" });
     expect(adultGuest.calculatedAge).toBe(25);
     expect(adultGuest.user.ageGroup).toBe("adult");
     expect(adultGuest.user.gender).toBe("both");
-    expect(adultGuest.user.ageVerified).toBe(true);
+    expect(adultGuest.user.ageVerified).toBe(false);
     expect(adultGuest.user.isGuest).toBe(true);
     expect(adultGuest.user.username).toBe("Nova");
   });
 
-  it("blocks minors from Random Video Chat and matches two separate adult users with WebRTC signaling", () => {
+  it("blocks self-declared users and matches only verified-adult test fixtures with WebRTC signaling", () => {
     const teenRes = serverStore.verifyAge({ age: 16, name: "Chloe", gender: "female" });
     const teenUser = serverStore.requireUser(teenRes.token);
 
-    // Minor is strictly blocked from random video chat
+    // A typed age does not prove age and cannot authorize video matching.
     const teenAvail = serverStore.getRandomVideoAvailability(teenUser);
     expect(teenAvail.eligible).toBe(false);
+    expect(teenAvail.reasonIfBlocked).toMatch(/age verification/i);
+    expect(() => serverStore.joinRandomVideoQueue(teenUser)).toThrowError(
+      /Age verification is required/i,
+    );
+
+    // Even a provider-verified teen remains ineligible for adult-only stranger video.
+    teenUser.ageVerified = true;
+    teenUser.ageVerifiedAt = new Date().toISOString();
+    const verifiedTeenAvailability = serverStore.getRandomVideoAvailability(teenUser);
+    expect(verifiedTeenAvailability.eligible).toBe(false);
+    expect(verifiedTeenAvailability.reasonIfBlocked).toMatch(/18\+ only/i);
     expect(() => serverStore.joinRandomVideoQueue(teenUser)).toThrowError(
       /restricted to verified adults/i,
     );
@@ -135,6 +146,22 @@ describe("Age verification, non-unique Name + Age, guest access, live presence, 
 
     const adult1 = serverStore.requireUser(adult1Res.token);
     const adult2 = serverStore.requireUser(adult2Res.token);
+
+    // Self-declared adults are still blocked until a trusted provider has verified them.
+    expect(adult1.ageVerified).toBe(false);
+    expect(adult2.ageVerified).toBe(false);
+    expect(() => serverStore.joinRandomVideoQueue(adult1)).toThrowError(
+      /Age verification is required/i,
+    );
+    expect(() => serverStore.joinRandomVideoQueue(adult2)).toThrowError(
+      /Age verification is required/i,
+    );
+
+    // Test-only fixture: simulate the trusted provider result to exercise the queue engine.
+    adult1.ageVerified = true;
+    adult1.ageVerifiedAt = new Date().toISOString();
+    adult2.ageVerified = true;
+    adult2.ageVerifiedAt = new Date().toISOString();
 
     const join1 = serverStore.joinRandomVideoQueue(adult1);
     expect(join1.status).toBe("searching");
@@ -194,6 +221,7 @@ describe("Age verification, non-unique Name + Age, guest access, live presence, 
     });
     expect(approved.status).toBe("approved");
     expect(serverStore.getProfile(requester).ageGroup).toBe("adult");
+    expect(serverStore.getProfile(requester).ageVerified).toBe(false);
 
     // Admin can toggle random video off independently
     const settings = serverStore.updateCallingSettings(admin, {
