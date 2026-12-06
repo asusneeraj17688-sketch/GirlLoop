@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { Bell, Check, Crown, LifeBuoy, Moon, Sparkles, Sun } from "lucide-react";
+import { Bell, Check, Crown, Download, FileText, LifeBuoy, Moon, ShieldCheck, Sparkles, Sun, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell, Panel } from "@/components/gl/AppShell";
 import { useAuth } from "@/context/AuthContext";
@@ -59,6 +59,14 @@ const NOTIFICATION_TOGGLES: ReadonlyArray<{
   { key: "announcements", label: "Platform announcements" },
 ];
 
+type PrivacyRequestItem = {
+  id: string;
+  requestType: "access_export" | "deletion";
+  status: "pending_review" | "in_review" | "completed" | "rejected";
+  createdAt: string;
+  updatedAt: string;
+};
+
 function Settings() {
   const { user, premiumSettings, updatePrivacy, updateNotificationPreferences, updateProfile } =
     useAuth();
@@ -79,6 +87,11 @@ function Settings() {
   const [savingPrefs, setSavingPrefs] = useState(false);
   const [blocked, setBlocked] = useState<PublicUserSummary[]>([]);
   const [savingInterests, setSavingInterests] = useState(false);
+  const [privacyRequests, setPrivacyRequests] = useState<PrivacyRequestItem[]>([]);
+  const [privacyRequestBusy, setPrivacyRequestBusy] = useState<"access_export" | "deletion" | null>(
+    null,
+  );
+  const [exportingAccountData, setExportingAccountData] = useState(false);
 
   const [requestedAgeGroup, setRequestedAgeGroup] = useState<AgeGroup>(
     user?.ageGroup === "teen" ? "adult" : "teen",
@@ -100,6 +113,16 @@ function Settings() {
       void apiRequest<{ blocked: PublicUserSummary[] }>("/api/friends")
         .then((res) => setBlocked(res.blocked))
         .catch(() => {});
+      if (!user.isGuest) {
+        void apiRequest<{ requests: PrivacyRequestItem[] }>("/api/privacy/requests")
+          .then((res) => setPrivacyRequests(res.requests ?? []))
+          .catch(() => {});
+      } else {
+        setPrivacyRequests([]);
+      }
+    } else {
+      setPrivacyRequests([]);
+    }
     }
   }, [user]);
 
@@ -174,6 +197,55 @@ function Settings() {
       toast.success("User unblocked.");
     } catch {
       toast.error("Could not unblock user.");
+    }
+  };
+
+  const submitPrivacyRequest = async (requestType: "access_export" | "deletion") => {
+    setPrivacyRequestBusy(requestType);
+    try {
+      const result = await apiRequest<{
+        request: PrivacyRequestItem;
+        alreadyOpen: boolean;
+      }>("/api/privacy/requests", {
+        method: "POST",
+        body: JSON.stringify({ requestType }),
+      });
+      setPrivacyRequests((current) => [
+        result.request,
+        ...current.filter((item) => item.id !== result.request.id),
+      ]);
+      toast.success(
+        result.alreadyOpen
+          ? "You already have an open request of this type."
+          : requestType === "deletion"
+            ? "Deletion review request submitted. Your account has not been deleted."
+            : "Full data access request submitted for review.",
+      );
+    } catch (err) {
+      toast.error(err instanceof ApiRequestError ? err.message : "Could not submit privacy request.");
+    } finally {
+      setPrivacyRequestBusy(null);
+    }
+  };
+
+  const downloadBasicAccountExport = async () => {
+    setExportingAccountData(true);
+    try {
+      const data = await apiRequest<Record<string, unknown>>("/api/privacy/export");
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+      const objectUrl = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = objectUrl;
+      link.download = "girlloop-account-export.json";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+      toast.success("Basic account export downloaded.");
+    } catch (err) {
+      toast.error(err instanceof ApiRequestError ? err.message : "Could not export account data.");
+    } finally {
+      setExportingAccountData(false);
     }
   };
 
@@ -479,6 +551,82 @@ function Settings() {
                 <LifeBuoy className="h-3.5 w-3.5" /> Request age review
               </button>
             </form>
+          </Panel>
+        )}
+
+        {user && !user.isGuest && (
+          <Panel title="Your account data & privacy requests">
+            <p className="text-sm text-muted-foreground">
+              Download a basic copy of your own profile and settings, or submit a request for a
+              broader data-access review or account-deletion review. Requests are tied to your
+              signed-in account.
+            </p>
+            <div className="mt-4 flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={exportingAccountData}
+                onClick={() => void downloadBasicAccountExport()}
+                className="inline-flex items-center gap-2 rounded-lg bg-gradient-brand px-4 py-2 text-xs font-semibold text-primary-foreground disabled:opacity-50"
+              >
+                <Download className="h-3.5 w-3.5" />
+                {exportingAccountData ? "Preparing export…" : "Download basic account data"}
+              </button>
+              <button
+                type="button"
+                disabled={privacyRequestBusy !== null}
+                onClick={() => void submitPrivacyRequest("access_export")}
+                className="inline-flex items-center gap-2 rounded-lg border border-border px-4 py-2 text-xs font-semibold hover:bg-accent disabled:opacity-50"
+              >
+                <FileText className="h-3.5 w-3.5" />
+                {privacyRequestBusy === "access_export" ? "Submitting…" : "Request full data access"}
+              </button>
+              <button
+                type="button"
+                disabled={privacyRequestBusy !== null}
+                onClick={() => void submitPrivacyRequest("deletion")}
+                className="inline-flex items-center gap-2 rounded-lg border border-destructive/40 px-4 py-2 text-xs font-semibold text-destructive hover:bg-destructive/10 disabled:opacity-50"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                {privacyRequestBusy === "deletion" ? "Submitting…" : "Request deletion review"}
+              </button>
+            </div>
+            <div className="mt-4 rounded-lg border border-border bg-muted/30 p-3 text-xs text-muted-foreground">
+              <p className="flex items-center gap-1.5 font-semibold text-foreground">
+                <ShieldCheck className="h-3.5 w-3.5" /> Export and deletion limits
+              </p>
+              <p className="mt-1">
+                The immediate download contains only your own profile and preference fields. It
+                excludes messages, group content, safety reports, moderation data, financial records,
+                operational logs, and other members&apos; information. The broader access request is
+                reviewed separately.
+              </p>
+              <p className="mt-2">
+                A deletion request is not an instant delete. It is recorded for human review; no
+                account or associated records are erased by submitting this form.
+              </p>
+            </div>
+            <div className="mt-4">
+              <p className="mb-2 text-xs font-semibold text-foreground">Your request history</p>
+              {privacyRequests.length === 0 ? (
+                <p className="text-xs text-muted-foreground">No privacy requests submitted yet.</p>
+              ) : (
+                <ul className="divide-y divide-border">
+                  {privacyRequests.map((item) => (
+                    <li key={item.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-xs">
+                      <span>
+                        {item.requestType === "deletion" ? "Account deletion review" : "Full data access"}
+                        <span className="ml-2 text-muted-foreground">
+                          {new Date(item.createdAt).toLocaleDateString()}
+                        </span>
+                      </span>
+                      <span className="rounded-full border border-border px-2 py-1 text-muted-foreground">
+                        {item.status.replaceAll("_", " ")}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
           </Panel>
         )}
 
