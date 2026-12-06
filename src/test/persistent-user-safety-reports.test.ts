@@ -110,7 +110,9 @@ describe("persistent user safety reports", () => {
     vi.mocked(secureAdmin.isPersistentAuthConfigured).mockReturnValue(false);
   });
 
-  it("stores member abuse reports through persistent storage during the production launch hold", async () => {
+  it(
+    "stores member abuse reports through persistent storage during the production launch hold",
+    async () => {
     const reporter = createAccount("Reporter");
     const target = createAccount("Reported");
     enableStoredSession(reporter);
