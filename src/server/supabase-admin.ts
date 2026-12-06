@@ -126,11 +126,7 @@ export type PersistentAppSessionAccount = {
 
 function persistentAuthIsConfigured(): boolean {
   const url = process.env["SUPABASE_URL"] || process.env["VITE_SUPABASE_URL"];
-  return Boolean(
-    url &&
-    url.startsWith("https://") &&
-    process.env["SUPABASE_SERVICE_ROLE_KEY"],
-  );
+  return Boolean(url && url.startsWith("https://") && process.env["SUPABASE_SERVICE_ROLE_KEY"]);
 }
 
 export function isPersistentAuthConfigured(): boolean {
@@ -138,10 +134,7 @@ export function isPersistentAuthConfigured(): boolean {
 }
 
 export function requirePersistentAuthConfiguration(): void {
-  if (
-    process.env["NODE_ENV"] === "production" &&
-    !persistentAuthIsConfigured()
-  ) {
+  if (process.env["NODE_ENV"] === "production" && !persistentAuthIsConfigured()) {
     throw new AppError(
       503,
       "Secure persistent sign-in is not configured. Please contact the site administrator.",
@@ -160,9 +153,7 @@ export async function findPersistentAppAccountByEmail(
   const client = getSupabaseAdminClient();
   const { data, error } = await client
     .from("girlloop_app_accounts")
-    .select(
-      "app_user_id,email,username,password_hash,is_guest,profile_data,created_at,updated_at",
-    )
+    .select("app_user_id,email,username,password_hash,is_guest,profile_data,created_at,updated_at")
     .eq("email", normalizeEmail(email))
     .maybeSingle();
 
@@ -183,33 +174,21 @@ export async function findPersistentAppSession(
     .maybeSingle();
 
   if (sessionError) {
-    throwDatabaseError(
-      sessionError,
-      "The sign-in session could not be verified.",
-    );
+    throwDatabaseError(sessionError, "The sign-in session could not be verified.");
   }
   if (!session) return null;
 
   const { data: account, error: accountError } = await client
     .from("girlloop_app_accounts")
-    .select(
-      "app_user_id,email,username,password_hash,is_guest,profile_data,created_at,updated_at",
-    )
+    .select("app_user_id,email,username,password_hash,is_guest,profile_data,created_at,updated_at")
     .eq("app_user_id", session.app_user_id)
     .maybeSingle();
 
   if (accountError) {
-    throwDatabaseError(
-      accountError,
-      "The account linked to this session could not be loaded.",
-    );
+    throwDatabaseError(accountError, "The account linked to this session could not be loaded.");
   }
   if (!account) {
-    throw new AppError(
-      401,
-      "Account not found. Please sign in again.",
-      "UNAUTHORIZED",
-    );
+    throw new AppError(401, "Account not found. Please sign in again.", "UNAUTHORIZED");
   }
 
   return {
@@ -227,17 +206,14 @@ export async function persistPersistentAppAccount(input: {
   const profile = input.profileData;
   const appUserId = typeof profile["id"] === "string" ? profile["id"] : "";
   const rawEmail = typeof profile["email"] === "string" ? profile["email"] : "";
-  const username =
-    typeof profile["username"] === "string" ? profile["username"].trim() : "";
+  const username = typeof profile["username"] === "string" ? profile["username"].trim() : "";
   const isGuest = Boolean(profile["isGuest"]);
   const email = isGuest ? null : normalizeEmail(rawEmail);
 
   if (
     !appUserId ||
     !username ||
-    (isGuest
-      ? Boolean(rawEmail) || input.passwordHash !== null
-      : !email || !input.passwordHash)
+    (isGuest ? Boolean(rawEmail) || input.passwordHash !== null : !email || !input.passwordHash)
   ) {
     throw new AppError(
       400,
@@ -260,14 +236,9 @@ export async function persistPersistentAppAccount(input: {
   );
 
   if (error?.code === "23505") {
-    throw new AppError(
-      409,
-      "An account with this email already exists.",
-      "EMAIL_TAKEN",
-    );
+    throw new AppError(409, "An account with this email already exists.", "EMAIL_TAKEN");
   }
-  if (error)
-    throwDatabaseError(error, "The account could not be saved securely.");
+  if (error) throwDatabaseError(error, "The account could not be saved securely.");
 }
 
 export async function persistPersistentAppSession(
@@ -276,19 +247,11 @@ export async function persistPersistentAppSession(
   expiresAt: string,
 ): Promise<void> {
   if (!token || token.length > 512) {
-    throw new AppError(
-      400,
-      "The sign-in session is invalid.",
-      "INVALID_SESSION",
-    );
+    throw new AppError(400, "The sign-in session is invalid.", "INVALID_SESSION");
   }
   const expiry = Date.parse(expiresAt);
   if (!Number.isFinite(expiry) || expiry <= Date.now()) {
-    throw new AppError(
-      400,
-      "The sign-in session has expired.",
-      "SESSION_EXPIRED",
-    );
+    throw new AppError(400, "The sign-in session has expired.", "SESSION_EXPIRED");
   }
 
   const client = getSupabaseAdminClient();
@@ -300,11 +263,7 @@ export async function persistPersistentAppSession(
     },
     { onConflict: "token_hash" },
   );
-  if (error)
-    throwDatabaseError(
-      error,
-      "The sign-in session could not be saved securely.",
-    );
+  if (error) throwDatabaseError(error, "The sign-in session could not be saved securely.");
 }
 
 export async function persistInitialAdminBootstrap(input: {
@@ -313,16 +272,13 @@ export async function persistInitialAdminBootstrap(input: {
   token: string;
   expiresAt: string;
 }): Promise<void> {
-  const appUserId =
-    typeof input.profileData["id"] === "string" ? input.profileData["id"] : "";
+  const appUserId = typeof input.profileData["id"] === "string" ? input.profileData["id"] : "";
   const email =
     typeof input.profileData["email"] === "string"
       ? normalizeEmail(input.profileData["email"])
       : "";
   const username =
-    typeof input.profileData["username"] === "string"
-      ? input.profileData["username"].trim()
-      : "";
+    typeof input.profileData["username"] === "string" ? input.profileData["username"].trim() : "";
   const expiry = Date.parse(input.expiresAt);
   const [salt, derived] = input.passwordHash.split(":");
 
@@ -350,24 +306,17 @@ export async function persistInitialAdminBootstrap(input: {
     );
   }
 
-  const { data, error } = await getSupabaseAdminClient().rpc(
-    "gl_admin_bootstrap_once",
-    {
-      p_app_user_id: appUserId,
-      p_email: email,
-      p_username: username,
-      p_password_hash: input.passwordHash,
-      p_profile_data: input.profileData,
-      p_session_token_hash: hashSessionToken(input.token),
-      p_expires_at: new Date(expiry).toISOString(),
-    },
-  );
+  const { data, error } = await getSupabaseAdminClient().rpc("gl_admin_bootstrap_once", {
+    p_app_user_id: appUserId,
+    p_email: email,
+    p_username: username,
+    p_password_hash: input.passwordHash,
+    p_profile_data: input.profileData,
+    p_session_token_hash: hashSessionToken(input.token),
+    p_expires_at: new Date(expiry).toISOString(),
+  });
 
-  if (error)
-    throwDatabaseError(
-      error,
-      "The initial administrator could not be saved securely.",
-    );
+  if (error) throwDatabaseError(error, "The initial administrator could not be saved securely.");
   if (data !== true) {
     throw new AppError(
       409,
@@ -384,13 +333,10 @@ export async function deletePersistentAppSession(token: string): Promise<void> {
     .from("girlloop_app_sessions")
     .delete()
     .eq("token_hash", hashSessionToken(token));
-  if (error)
-    throwDatabaseError(error, "The sign-in session could not be revoked.");
+  if (error) throwDatabaseError(error, "The sign-in session could not be revoked.");
 }
 
-export async function revokePersistentAppSessions(
-  userId: string,
-): Promise<void> {
+export async function revokePersistentAppSessions(userId: string): Promise<void> {
   if (!userId) {
     throw new AppError(400, "A valid account is required.", "INVALID_ACCOUNT");
   }
@@ -431,9 +377,7 @@ function mapPersistentNotification(row: DbNotification): AppNotification {
   };
 }
 
-export async function listPersistentNotifications(
-  userId: string,
-): Promise<AppNotification[]> {
+export async function listPersistentNotifications(userId: string): Promise<AppNotification[]> {
   const client = getSupabaseAdminClient();
   const { data, error } = await client
     .from("girlloop_notifications")
@@ -458,9 +402,7 @@ const NOTIFICATION_CURSOR_VERSION = 1;
 const NOTIFICATION_ID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-function encodeNotificationCursor(
-  row: Pick<DbNotification, "created_at" | "id">,
-): string {
+function encodeNotificationCursor(row: Pick<DbNotification, "created_at" | "id">): string {
   return Buffer.from(
     JSON.stringify({
       v: NOTIFICATION_CURSOR_VERSION,
@@ -476,16 +418,10 @@ function decodeNotificationCursor(cursor: string): {
   id: string;
 } {
   if (!cursor || cursor.length > 512 || !/^[A-Za-z0-9_-]+$/.test(cursor)) {
-    throw new AppError(
-      400,
-      "Notification cursor is invalid.",
-      "INVALID_NOTIFICATION_CURSOR",
-    );
+    throw new AppError(400, "Notification cursor is invalid.", "INVALID_NOTIFICATION_CURSOR");
   }
   try {
-    const parsed = JSON.parse(
-      Buffer.from(cursor, "base64url").toString("utf8"),
-    ) as {
+    const parsed = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8")) as {
       v?: unknown;
       createdAt?: unknown;
       id?: unknown;
@@ -502,11 +438,7 @@ function decodeNotificationCursor(cursor: string): {
     }
     return { createdAt: parsed.createdAt, id: parsed.id };
   } catch {
-    throw new AppError(
-      400,
-      "Notification cursor is invalid.",
-      "INVALID_NOTIFICATION_CURSOR",
-    );
+    throw new AppError(400, "Notification cursor is invalid.", "INVALID_NOTIFICATION_CURSOR");
   }
 }
 
@@ -563,11 +495,7 @@ export async function markPersistentNotificationsRead(
       ids.length > 100 ||
       ids.some((id) => typeof id !== "string" || id.length > 64))
   ) {
-    throw new AppError(
-      400,
-      "Choose up to 100 valid notifications.",
-      "INVALID_NOTIFICATION_IDS",
-    );
+    throw new AppError(400, "Choose up to 100 valid notifications.", "INVALID_NOTIFICATION_IDS");
   }
   const client = getSupabaseAdminClient();
   let query = client
@@ -580,15 +508,10 @@ export async function markPersistentNotificationsRead(
     query = query.in("id", ids);
   }
   const { error } = await query;
-  if (error)
-    throwDatabaseError(error, "Notification read status could not be saved.");
+  if (error) throwDatabaseError(error, "Notification read status could not be saved.");
 }
 
-export type PersistentAnnouncementAudience =
-  | "all"
-  | "adult"
-  | "teen"
-  | "premium";
+export type PersistentAnnouncementAudience = "all" | "adult" | "teen" | "premium";
 
 export type PersistentAnnouncementResult = {
   broadcastId: string;
@@ -625,11 +548,7 @@ export async function broadcastPersistentAnnouncement(
   const title = input.title.trim().slice(0, 100);
   const body = input.body.trim().slice(0, 500);
   if (title.length < 2 || body.length < 3) {
-    throw new AppError(
-      400,
-      "Announcement title and message are required.",
-      "INVALID_ANNOUNCEMENT",
-    );
+    throw new AppError(400, "Announcement title and message are required.", "INVALID_ANNOUNCEMENT");
   }
 
   const audience = input.audience ?? "all";
@@ -643,11 +562,7 @@ export async function broadcastPersistentAnnouncement(
 
   const suppliedKey = input.idempotencyKey?.trim();
   if (suppliedKey && !/^[A-Za-z0-9_-]{1,80}$/.test(suppliedKey)) {
-    throw new AppError(
-      400,
-      "Announcement request key is invalid.",
-      "INVALID_IDEMPOTENCY_KEY",
-    );
+    throw new AppError(400, "Announcement request key is invalid.", "INVALID_IDEMPOTENCY_KEY");
   }
   const broadcastId = suppliedKey || randomUUID();
   const requestedTarget = input.targetUrl?.trim() ?? "";
@@ -657,8 +572,7 @@ export async function broadcastPersistentAnnouncement(
     requestedTarget.length <= 2048
       ? requestedTarget
       : "/notifications";
-  const deliveryEnabled =
-    input.notificationsEnabled && input.announcementsEnabled;
+  const deliveryEnabled = input.notificationsEnabled && input.announcementsEnabled;
 
   let sentCount = 0;
   let failedCount = 0;
@@ -692,10 +606,7 @@ export async function broadcastPersistentAnnouncement(
         batchStart < recipients.length;
         batchStart += ANNOUNCEMENT_DELIVERY_CONCURRENCY
       ) {
-        const batch = recipients.slice(
-          batchStart,
-          batchStart + ANNOUNCEMENT_DELIVERY_CONCURRENCY,
-        );
+        const batch = recipients.slice(batchStart, batchStart + ANNOUNCEMENT_DELIVERY_CONCURRENCY);
         const outcomes = await Promise.allSettled(
           batch.map((account) =>
             createPersistentNotification(
@@ -727,21 +638,19 @@ export async function broadcastPersistentAnnouncement(
     }
   }
 
-  const { error: auditError } = await client
-    .from("girlloop_admin_audit")
-    .insert({
-      actor_email: input.adminEmail.trim().toLowerCase(),
-      action: "broadcast_announcement",
-      target_email: "*",
-      details: {
-        broadcastId,
-        title,
-        audience,
-        sentCount,
-        failedCount,
-        deliveryEnabled,
-      },
-    });
+  const { error: auditError } = await client.from("girlloop_admin_audit").insert({
+    actor_email: input.adminEmail.trim().toLowerCase(),
+    action: "broadcast_announcement",
+    target_email: "*",
+    details: {
+      broadcastId,
+      title,
+      audience,
+      sentCount,
+      failedCount,
+      deliveryEnabled,
+    },
+  });
   const auditSaved = !auditError;
   if (auditError) {
     failedCount++;
@@ -790,10 +699,7 @@ const PERSISTENT_WEBSITE_SETTINGS_SECTIONS = new Set<WebsiteSettingsSection>([
 
 export type PersistentWebsiteSettingsState = {
   sections: Partial<
-    Record<
-      WebsiteSettingsSection,
-      { version: number; value: Record<string, unknown> }
-    >
+    Record<WebsiteSettingsSection, { version: number; value: Record<string, unknown> }>
   >;
   history: WebsiteSettingsHistoryEntry[];
 };
@@ -812,34 +718,24 @@ export async function getPersistentWebsiteSettingsState(
       .order("section", { ascending: true }),
     client
       .from("girlloop_website_settings_history")
-      .select(
-        "id,section,version,value,changed_by_user_id,changed_by_label,change_note,created_at",
-      )
+      .select("id,section,version,value,changed_by_user_id,changed_by_label,change_note,created_at")
       .order("created_at", { ascending: false })
       .order("version", { ascending: false })
       .limit(250),
   ]);
 
   if (settingsResult.error) {
-    throwDatabaseError(
-      settingsResult.error,
-      "Website settings could not be loaded.",
-    );
+    throwDatabaseError(settingsResult.error, "Website settings could not be loaded.");
   }
   if (historyResult.error) {
-    throwDatabaseError(
-      historyResult.error,
-      "Website settings history could not be loaded.",
-    );
+    throwDatabaseError(historyResult.error, "Website settings history could not be loaded.");
   }
 
   const sections: PersistentWebsiteSettingsState["sections"] = {};
   for (const row of (settingsResult.data ?? []) as DbWebsiteSetting[]) {
     const version = Number(row.version);
     if (
-      PERSISTENT_WEBSITE_SETTINGS_SECTIONS.has(
-        row.section as WebsiteSettingsSection,
-      ) &&
+      PERSISTENT_WEBSITE_SETTINGS_SECTIONS.has(row.section as WebsiteSettingsSection) &&
       Number.isInteger(version) &&
       version >= 1 &&
       isJsonObject(row.value)
@@ -855,9 +751,7 @@ export async function getPersistentWebsiteSettingsState(
     .filter((row) => {
       const version = Number(row.version);
       return (
-        PERSISTENT_WEBSITE_SETTINGS_SECTIONS.has(
-          row.section as WebsiteSettingsSection,
-        ) &&
+        PERSISTENT_WEBSITE_SETTINGS_SECTIONS.has(row.section as WebsiteSettingsSection) &&
         Number.isInteger(version) &&
         version >= 1 &&
         isJsonObject(row.value)
@@ -961,9 +855,7 @@ export async function createPersistentReferralClaim(
   if (error) {
     throwDatabaseError(error, "The referral claim could not be saved.");
   }
-  return isJsonObject(data)
-    ? mapPersistentReferral(data as unknown as DbReferral)
-    : null;
+  return isJsonObject(data) ? mapPersistentReferral(data as unknown as DbReferral) : null;
 }
 
 export async function getPersistentReferralRecordsForUser(
@@ -1013,11 +905,7 @@ export async function qualifyPersistentReferralReward(
     throwDatabaseError(error, "The referral reward could not be issued.");
   }
   if (!isJsonObject(data) || !isJsonObject(data["referral"])) {
-    throw new AppError(
-      503,
-      "The referral reward response was invalid.",
-      "INVALID_REFERRAL_REWARD",
-    );
+    throw new AppError(503, "The referral reward response was invalid.", "INVALID_REFERRAL_REWARD");
   }
   const ledger = isJsonObject(data["ledger"])
     ? (data["ledger"] as unknown as DbWalletLedger)
@@ -1042,11 +930,7 @@ export async function reversePersistentReferralReward(input: {
 }> {
   const reason = input.reason.trim().slice(0, 200);
   if (reason.length < 3) {
-    throw new AppError(
-      400,
-      "A reason of at least 3 characters is required.",
-      "INVALID_REASON",
-    );
+    throw new AppError(400, "A reason of at least 3 characters is required.", "INVALID_REASON");
   }
   const client = getSupabaseAdminClient();
   const { data, error } = await client.rpc("gl_referral_reverse", {
@@ -1139,11 +1023,7 @@ export async function checkPersistentAuthStorage(): Promise<void> {
   const timeoutSignal = AbortSignal.timeout(8_000);
   const checks = await Promise.all(
     requiredTables.map((table) =>
-      client
-        .from(table)
-        .select("*", { head: true })
-        .limit(1)
-        .abortSignal(timeoutSignal),
+      client.from(table).select("*", { head: true }).limit(1).abortSignal(timeoutSignal),
     ),
   );
   if (timeoutSignal.aborted) {
@@ -1170,30 +1050,15 @@ function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();
 }
 
-function throwDatabaseError(
-  error: { code?: string; message?: string },
-  fallback: string,
-): never {
+function throwDatabaseError(error: { code?: string; message?: string }, fallback: string): never {
   if (error.code === "23505") {
-    throw new AppError(
-      409,
-      error.message || "This request already exists.",
-      "DUPLICATE_REQUEST",
-    );
+    throw new AppError(409, error.message || "This request already exists.", "DUPLICATE_REQUEST");
   }
   if (error.code === "42501") {
-    throw new AppError(
-      403,
-      error.message || "This action is not permitted.",
-      "FORBIDDEN",
-    );
+    throw new AppError(403, error.message || "This action is not permitted.", "FORBIDDEN");
   }
   if (error.code === "22023") {
-    throw new AppError(
-      400,
-      error.message || "Please check the submitted values.",
-      "INVALID_INPUT",
-    );
+    throw new AppError(400, error.message || "Please check the submitted values.", "INVALID_INPUT");
   }
   if (error.code === "55000") {
     throw new AppError(
@@ -1210,11 +1075,7 @@ function throwDatabaseError(
     );
   }
   if (error.code === "P0002") {
-    throw new AppError(
-      404,
-      error.message || "The requested record was not found.",
-      "NOT_FOUND",
-    );
+    throw new AppError(404, error.message || "The requested record was not found.", "NOT_FOUND");
   }
   throw new AppError(503, fallback, "SECURE_BACKEND_ERROR");
 }
@@ -1267,11 +1128,7 @@ export async function assertAccountNotBanned(email: string): Promise<void> {
     .eq("user_email", normalizeEmail(email))
     .maybeSingle();
 
-  if (error)
-    throwDatabaseError(
-      error,
-      "Account moderation status could not be verified.",
-    );
+  if (error) throwDatabaseError(error, "Account moderation status could not be verified.");
   if (data?.is_banned) {
     throw new AppError(
       403,
@@ -1283,9 +1140,7 @@ export async function assertAccountNotBanned(email: string): Promise<void> {
   }
 }
 
-export async function getWalletOverviewData(
-  email: string,
-): Promise<WalletOverviewData> {
+export async function getWalletOverviewData(email: string): Promise<WalletOverviewData> {
   const client = getSupabaseAdminClient();
   const userEmail = normalizeEmail(email);
 
@@ -1310,20 +1165,11 @@ export async function getWalletOverviewData(
   ]);
 
   if (accountResult.error)
-    throwDatabaseError(
-      accountResult.error,
-      "Wallet balance could not be loaded.",
-    );
+    throwDatabaseError(accountResult.error, "Wallet balance could not be loaded.");
   if (requestResult.error)
-    throwDatabaseError(
-      requestResult.error,
-      "Wallet requests could not be loaded.",
-    );
+    throwDatabaseError(requestResult.error, "Wallet requests could not be loaded.");
   if (ledgerResult.error)
-    throwDatabaseError(
-      ledgerResult.error,
-      "Wallet history could not be loaded.",
-    );
+    throwDatabaseError(ledgerResult.error, "Wallet history could not be loaded.");
 
   const account = accountResult.data as Pick<
     DbWalletAccount,
@@ -1337,8 +1183,7 @@ export async function getWalletOverviewData(
     balanceInr: Number(account?.balance_inr ?? 0),
     totalCreditedInr: Number(account?.total_credited_inr ?? 0),
     totalDebitedInr: Number(account?.total_debited_inr ?? 0),
-    pendingRequest:
-      creditRequests.find((request) => request.status === "pending") ?? null,
+    pendingRequest: creditRequests.find((request) => request.status === "pending") ?? null,
     creditRequests,
     transactions: ledger.map(mapLedger),
   };
@@ -1370,8 +1215,7 @@ export async function requestWalletCredit(input: {
     p_reason: input.reason.trim(),
   });
 
-  if (error)
-    throwDatabaseError(error, "Your wallet credit request could not be saved.");
+  if (error) throwDatabaseError(error, "Your wallet credit request could not be saved.");
   return mapCreditRequest(data as DbWalletRequest);
 }
 
@@ -1387,8 +1231,7 @@ export async function findWalletAccountByAppUserId(userId: string): Promise<{
     .eq("app_user_id", userId)
     .maybeSingle();
 
-  if (error)
-    throwDatabaseError(error, "The saved wallet account could not be found.");
+  if (error) throwDatabaseError(error, "The saved wallet account could not be found.");
   if (!data) return null;
   return {
     email: data.user_email,
@@ -1419,26 +1262,14 @@ export async function listAdminWalletData(): Promise<AdminWalletData> {
   ]);
 
   if (accountsResult.error)
-    throwDatabaseError(
-      accountsResult.error,
-      "Wallet accounts could not be loaded.",
-    );
+    throwDatabaseError(accountsResult.error, "Wallet accounts could not be loaded.");
   if (requestsResult.error)
-    throwDatabaseError(
-      requestsResult.error,
-      "Wallet credit queue could not be loaded.",
-    );
+    throwDatabaseError(requestsResult.error, "Wallet credit queue could not be loaded.");
   if (ledgerResult.error)
-    throwDatabaseError(
-      ledgerResult.error,
-      "Wallet ledger could not be loaded.",
-    );
+    throwDatabaseError(ledgerResult.error, "Wallet ledger could not be loaded.");
 
   const accounts = (accountsResult.data ?? []) as Array<
-    Pick<
-      DbWalletAccount,
-      "user_email" | "app_user_id" | "username" | "balance_inr"
-    >
+    Pick<DbWalletAccount, "user_email" | "app_user_id" | "username" | "balance_inr">
   >;
   const requests = (requestsResult.data ?? []) as DbWalletRequest[];
   const ledger = (ledgerResult.data ?? []) as DbWalletLedger[];
@@ -1469,8 +1300,7 @@ export async function reviewWalletCreditRequest(input: {
     p_admin_email: normalizeEmail(input.adminEmail),
   });
 
-  if (error)
-    throwDatabaseError(error, "The wallet request could not be reviewed.");
+  if (error) throwDatabaseError(error, "The wallet request could not be reviewed.");
   return data as {
     request: DbWalletRequest;
     ledger?: DbWalletLedger;
@@ -1540,8 +1370,7 @@ export async function setPersistentAccountBan(input: {
     p_admin_email: normalizeEmail(input.adminEmail),
   });
 
-  if (error)
-    throwDatabaseError(error, "Account moderation change could not be saved.");
+  if (error) throwDatabaseError(error, "Account moderation change could not be saved.");
   return data as {
     user_email: string;
     is_banned: boolean;
@@ -1574,16 +1403,11 @@ type PersistentDirectMessageRow = {
   created_at: string;
 };
 
-const UUID_PATTERN =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function assertValidAppUserId(value: string, label: string): void {
   if (!UUID_PATTERN.test(value)) {
-    throw new AppError(
-      400,
-      `Invalid ${label} account identifier.`,
-      "INVALID_ID",
-    );
+    throw new AppError(400, `Invalid ${label} account identifier.`, "INVALID_ID");
   }
 }
 
@@ -1602,8 +1426,7 @@ export async function resolvePersistentAppAccount(
       )
       .eq("app_user_id", clean)
       .maybeSingle();
-    if (error)
-      throwDatabaseError(error, "The selected account could not be loaded.");
+    if (error) throwDatabaseError(error, "The selected account could not be loaded.");
     return (data as PersistentAppAccountRow | null) ?? null;
   }
 
@@ -1611,15 +1434,12 @@ export async function resolvePersistentAppAccount(
   const client = getSupabaseAdminClient();
   const { data, error } = await client
     .from("girlloop_app_accounts")
-    .select(
-      "app_user_id,email,username,password_hash,is_guest,profile_data,created_at,updated_at",
-    )
+    .select("app_user_id,email,username,password_hash,is_guest,profile_data,created_at,updated_at")
     .ilike("username", safePattern)
     .order("created_at", { ascending: true })
     .limit(2);
 
-  if (error)
-    throwDatabaseError(error, "The selected account could not be loaded.");
+  if (error) throwDatabaseError(error, "The selected account could not be loaded.");
   const matches = (data ?? []) as PersistentAppAccountRow[];
   if (matches.length > 1) {
     throw new AppError(
@@ -1634,20 +1454,15 @@ export async function resolvePersistentAppAccount(
 export async function getPersistentAppAccountsByIds(
   userIds: string[],
 ): Promise<PersistentAppAccountRow[]> {
-  const ids = Array.from(
-    new Set(userIds.filter((id) => UUID_PATTERN.test(id))),
-  );
+  const ids = Array.from(new Set(userIds.filter((id) => UUID_PATTERN.test(id))));
   if (ids.length === 0) return [];
   const client = getSupabaseAdminClient();
   const { data, error } = await client
     .from("girlloop_app_accounts")
-    .select(
-      "app_user_id,email,username,password_hash,is_guest,profile_data,created_at,updated_at",
-    )
+    .select("app_user_id,email,username,password_hash,is_guest,profile_data,created_at,updated_at")
     .in("app_user_id", ids);
 
-  if (error)
-    throwDatabaseError(error, "Friend account profiles could not be loaded.");
+  if (error) throwDatabaseError(error, "Friend account profiles could not be loaded.");
   return (data ?? []) as PersistentAppAccountRow[];
 }
 
@@ -1658,30 +1473,18 @@ export async function listPersistentFriendshipsForUser(
   const [outgoing, incoming] = await Promise.all([
     client
       .from("girlloop_friendships")
-      .select(
-        "id,requester_user_id,addressee_user_id,status,created_at,updated_at",
-      )
+      .select("id,requester_user_id,addressee_user_id,status,created_at,updated_at")
       .eq("requester_user_id", userId),
     client
       .from("girlloop_friendships")
-      .select(
-        "id,requester_user_id,addressee_user_id,status,created_at,updated_at",
-      )
+      .select("id,requester_user_id,addressee_user_id,status,created_at,updated_at")
       .eq("addressee_user_id", userId),
   ]);
 
-  if (outgoing.error)
-    throwDatabaseError(
-      outgoing.error,
-      "Friend connections could not be loaded.",
-    );
-  if (incoming.error)
-    throwDatabaseError(incoming.error, "Friend requests could not be loaded.");
+  if (outgoing.error) throwDatabaseError(outgoing.error, "Friend connections could not be loaded.");
+  if (incoming.error) throwDatabaseError(incoming.error, "Friend requests could not be loaded.");
 
-  const rows = [
-    ...(outgoing.data ?? []),
-    ...(incoming.data ?? []),
-  ] as PersistentFriendshipRow[];
+  const rows = [...(outgoing.data ?? []), ...(incoming.data ?? [])] as PersistentFriendshipRow[];
   const unique = new Map(rows.map((row) => [row.id, row]));
   return Array.from(unique.values()).sort(
     (left, right) => Date.parse(right.created_at) - Date.parse(left.created_at),
@@ -1705,12 +1508,8 @@ export async function listPersistentBlocksForUser(userId: string): Promise<{
   ]);
 
   if (outgoing.error)
-    throwDatabaseError(
-      outgoing.error,
-      "Your blocked accounts could not be loaded.",
-    );
-  if (incoming.error)
-    throwDatabaseError(incoming.error, "Block status could not be loaded.");
+    throwDatabaseError(outgoing.error, "Your blocked accounts could not be loaded.");
+  if (incoming.error) throwDatabaseError(incoming.error, "Block status could not be loaded.");
 
   return {
     outgoing: (outgoing.data ?? []) as PersistentUserBlockRow[],
@@ -1732,8 +1531,7 @@ export async function requestPersistentFriendship(
     p_requester_user_id: requesterUserId,
     p_addressee_user_id: addresseeUserId,
   });
-  if (error)
-    throwDatabaseError(error, "The friend request could not be saved.");
+  if (error) throwDatabaseError(error, "The friend request could not be saved.");
   return data as PersistentFriendshipRow;
 }
 
@@ -1752,11 +1550,7 @@ export async function respondPersistentFriendship(input: {
     p_actor_user_id: input.actorUserId,
     p_action: input.action,
   });
-  if (error)
-    throwDatabaseError(
-      error,
-      "The friend request response could not be saved.",
-    );
+  if (error) throwDatabaseError(error, "The friend request response could not be saved.");
   return data as PersistentFriendshipRow;
 }
 
@@ -1820,8 +1614,7 @@ async function assertPersistentAcceptedFriendship(
       .maybeSingle(),
   ]);
 
-  if (friendship.error)
-    throwDatabaseError(friendship.error, "Friendship could not be verified.");
+  if (friendship.error) throwDatabaseError(friendship.error, "Friendship could not be verified.");
   if (firstBlock.error || secondBlock.error) {
     throwDatabaseError(
       firstBlock.error ?? secondBlock.error,
@@ -1829,38 +1622,19 @@ async function assertPersistentAcceptedFriendship(
     );
   }
   if (!friendship.data) {
-    throw new AppError(
-      403,
-      "Only accepted friends can message each other.",
-      "FRIENDS_ONLY",
-    );
+    throw new AppError(403, "Only accepted friends can message each other.", "FRIENDS_ONLY");
   }
   if (firstBlock.data || secondBlock.data) {
-    throw new AppError(
-      403,
-      "Messaging is unavailable with this user.",
-      "USER_BLOCKED",
-    );
+    throw new AppError(403, "Messaging is unavailable with this user.", "USER_BLOCKED");
   }
-  const bannedIds = await listPersistentlyBannedAppAccountIds([
-    firstUserId,
-    secondUserId,
-  ]);
+  const bannedIds = await listPersistentlyBannedAppAccountIds([firstUserId, secondUserId]);
   if (bannedIds.size > 0) {
-    throw new AppError(
-      403,
-      "Messaging is unavailable with this account.",
-      "ACCOUNT_BANNED",
-    );
+    throw new AppError(403, "Messaging is unavailable with this account.", "ACCOUNT_BANNED");
   }
 }
 
-export async function listPersistentlyBannedAppAccountIds(
-  userIds: string[],
-): Promise<Set<string>> {
-  const ids = Array.from(
-    new Set(userIds.filter((id) => UUID_PATTERN.test(id))),
-  );
+export async function listPersistentlyBannedAppAccountIds(userIds: string[]): Promise<Set<string>> {
+  const ids = Array.from(new Set(userIds.filter((id) => UUID_PATTERN.test(id))));
   if (ids.length === 0) return new Set();
   const client = getSupabaseAdminClient();
   const { data, error } = await client
@@ -1869,11 +1643,7 @@ export async function listPersistentlyBannedAppAccountIds(
     .eq("is_banned", true)
     .in("app_user_id", ids);
 
-  if (error)
-    throwDatabaseError(
-      error,
-      "Account moderation status could not be checked.",
-    );
+  if (error) throwDatabaseError(error, "Account moderation status could not be checked.");
   return new Set((data ?? []).map((row) => String(row.app_user_id)));
 }
 
@@ -1884,11 +1654,7 @@ export async function listPersistentDirectMessages(
   assertValidAppUserId(viewerUserId, "viewer");
   assertValidAppUserId(friendUserId, "message recipient");
   if (viewerUserId === friendUserId) {
-    throw new AppError(
-      400,
-      "You cannot open a chat with yourself.",
-      "INVALID_TARGET",
-    );
+    throw new AppError(400, "You cannot open a chat with yourself.", "INVALID_TARGET");
   }
   await assertPersistentAcceptedFriendship(viewerUserId, friendUserId);
   const client = getSupabaseAdminClient();
@@ -1902,15 +1668,13 @@ export async function listPersistentDirectMessages(
     .limit(200);
 
   if (error) throwDatabaseError(error, "Direct messages could not be loaded.");
-  return ((data ?? []) as PersistentDirectMessageRow[])
-    .reverse()
-    .map((row) => ({
-      id: row.id,
-      senderId: row.sender_user_id,
-      recipientId: row.recipient_user_id,
-      body: row.body,
-      createdAt: row.created_at,
-    }));
+  return ((data ?? []) as PersistentDirectMessageRow[]).reverse().map((row) => ({
+    id: row.id,
+    senderId: row.sender_user_id,
+    recipientId: row.recipient_user_id,
+    body: row.body,
+    createdAt: row.created_at,
+  }));
 }
 
 export async function sendPersistentDirectMessage(input: {
@@ -2019,9 +1783,7 @@ function mapPersistentGroup(
     (member) => member.group_id === row.id && member.status === "active",
   );
   const ownMembership = viewer
-    ? memberships.find(
-        (member) => member.group_id === row.id && member.user_id === viewer.id,
-      )
+    ? memberships.find((member) => member.group_id === row.id && member.user_id === viewer.id)
     : undefined;
   return {
     id: row.id,
@@ -2036,9 +1798,7 @@ function mapPersistentGroup(
     entryFeeInr: 0,
     creationFeeInr: 0,
     ownerUserId: row.owner_user_id,
-    ownerUsername: row.owner_user_id
-      ? (ownerUsername ?? "Member")
-      : "GirlLoop Official",
+    ownerUsername: row.owner_user_id ? (ownerUsername ?? "Member") : "GirlLoop Official",
     status: row.status,
     isEnabled: row.is_enabled,
     memberCount: activeMembers.length,
@@ -2098,8 +1858,7 @@ export async function listPersistentGroups(
   }
 
   const { data: groupRows, error: groupsError } = await groupsQuery;
-  if (groupsError)
-    throwDatabaseError(groupsError, "Community groups could not be loaded.");
+  if (groupsError) throwDatabaseError(groupsError, "Community groups could not be loaded.");
   const groups = (groupRows ?? []) as DbPersistentGroup[];
   if (groups.length === 0) return [];
 
@@ -2108,33 +1867,23 @@ export async function listPersistentGroups(
     .from("girlloop_group_members")
     .select("id,group_id,user_id,age_space,role,status,joined_at,updated_at")
     .in("group_id", groupIds);
-  if (membersError)
-    throwDatabaseError(membersError, "Group memberships could not be loaded.");
+  if (membersError) throwDatabaseError(membersError, "Group memberships could not be loaded.");
   const memberships = (memberRows ?? []) as DbPersistentGroupMember[];
 
   const ownerIds = Array.from(
-    new Set(
-      groups
-        .map((group) => group.owner_user_id)
-        .filter((id): id is string => Boolean(id)),
-    ),
+    new Set(groups.map((group) => group.owner_user_id).filter((id): id is string => Boolean(id))),
   );
   const ownerAccounts = await getPersistentAppAccountsByIds(ownerIds);
-  const owners = new Map(
-    ownerAccounts.map((account) => [account.app_user_id, account.username]),
-  );
+  const owners = new Map(ownerAccounts.map((account) => [account.app_user_id, account.username]));
 
   return groups
     .filter((group) => {
       if (includeAllAgeSpaces) return true;
       const own = memberships.find(
-        (member) =>
-          member.group_id === group.id && member.user_id === viewer.id,
+        (member) => member.group_id === group.id && member.user_id === viewer.id,
       );
       return (
-        (group.visibility === "public" &&
-          group.is_enabled &&
-          group.status === "active") ||
+        (group.visibility === "public" && group.is_enabled && group.status === "active") ||
         group.owner_user_id === viewer.id ||
         Boolean(own && ["active", "pending"].includes(own.status))
       );
@@ -2173,10 +1922,8 @@ export async function getPersistentGroupDetail(
   }
   const { data: groupData, error: groupError } = await groupQuery.maybeSingle();
 
-  if (groupError)
-    throwDatabaseError(groupError, "The group could not be loaded.");
-  if (!groupData)
-    throw new AppError(404, "Group not found.", "GROUP_NOT_FOUND");
+  if (groupError) throwDatabaseError(groupError, "The group could not be loaded.");
+  if (!groupData) throw new AppError(404, "Group not found.", "GROUP_NOT_FOUND");
   const group = groupData as DbPersistentGroup;
 
   const { data: membershipData, error: membershipError } = await client
@@ -2184,64 +1931,42 @@ export async function getPersistentGroupDetail(
     .select("id,group_id,user_id,age_space,role,status,joined_at,updated_at")
     .eq("group_id", groupId)
     .eq("age_space", group.age_space);
-  if (membershipError)
-    throwDatabaseError(
-      membershipError,
-      "Group membership could not be loaded.",
-    );
+  if (membershipError) throwDatabaseError(membershipError, "Group membership could not be loaded.");
   const memberships = (membershipData ?? []) as DbPersistentGroupMember[];
   const own = memberships.find((member) => member.user_id === viewer.id);
   const isOwner = group.owner_user_id === viewer.id;
   const isAdmin = isPersistentGroupAdmin(viewer);
   if (!isAdmin && !isOwner && own?.status !== "active") {
-    throw new AppError(
-      403,
-      "Join this group to view messages and members.",
-      "MEMBERS_ONLY",
-    );
+    throw new AppError(403, "Join this group to view messages and members.", "MEMBERS_ONLY");
   }
 
   const { data: messageData, error: messageError } = await client
     .from("girlloop_group_messages")
-    .select(
-      "id,group_id,sender_user_id,age_space,body,deleted_by_user_id,deleted_at,created_at",
-    )
+    .select("id,group_id,sender_user_id,age_space,body,deleted_by_user_id,deleted_at,created_at")
     .eq("group_id", groupId)
     .eq("age_space", group.age_space)
     .is("deleted_at", null)
     .order("created_at", { ascending: false })
     .limit(80);
-  if (messageError)
-    throwDatabaseError(messageError, "Group messages could not be loaded.");
-  const messageRows = (
-    (messageData ?? []) as DbPersistentGroupMessage[]
-  ).reverse();
+  if (messageError) throwDatabaseError(messageError, "Group messages could not be loaded.");
+  const messageRows = ((messageData ?? []) as DbPersistentGroupMessage[]).reverse();
 
   const participantIds = Array.from(
     new Set([
       ...memberships
-        .filter(
-          (member) =>
-            member.status === "active" ||
-            (isOwner && member.status === "pending"),
-        )
+        .filter((member) => member.status === "active" || (isOwner && member.status === "pending"))
         .map((member) => member.user_id),
       ...messageRows.map((message) => message.sender_user_id),
       ...(group.owner_user_id ? [group.owner_user_id] : []),
     ]),
   );
   const accounts = await getPersistentAppAccountsByIds(participantIds);
-  const accountById = new Map(
-    accounts.map((account) => [account.app_user_id, account]),
-  );
+  const accountById = new Map(accounts.map((account) => [account.app_user_id, account]));
   const members: GroupMemberSummary[] = [];
   const pendingRequests: GroupMemberSummary[] = [];
 
   for (const member of memberships) {
-    if (
-      member.status !== "active" &&
-      !((isOwner || isAdmin) && member.status === "pending")
-    )
+    if (member.status !== "active" && !((isOwner || isAdmin) && member.status === "pending"))
       continue;
     const account = accountById.get(member.user_id);
     if (!account) continue;
@@ -2275,16 +2000,9 @@ export async function getPersistentGroupDetail(
     };
   });
 
-  const owner = group.owner_user_id
-    ? accountById.get(group.owner_user_id)
-    : undefined;
+  const owner = group.owner_user_id ? accountById.get(group.owner_user_id) : undefined;
   return {
-    group: mapPersistentGroup(
-      group,
-      viewer,
-      memberships,
-      owner?.username ?? null,
-    ),
+    group: mapPersistentGroup(group, viewer, memberships, owner?.username ?? null),
     messages,
     members,
     pendingRequests,
@@ -2305,36 +2023,19 @@ export async function createPersistentGroup(input: {
   const description = input.description.trim();
   const category = input.category.trim().slice(0, 48) || "Community";
   if (name.length < 3 || name.length > 48) {
-    throw new AppError(
-      400,
-      "Group name must be 3–48 characters.",
-      "INVALID_GROUP_NAME",
-    );
+    throw new AppError(400, "Group name must be 3–48 characters.", "INVALID_GROUP_NAME");
   }
   if (description.length < 10 || description.length > 280) {
-    throw new AppError(
-      400,
-      "Description must be 10–280 characters.",
-      "INVALID_DESCRIPTION",
-    );
+    throw new AppError(400, "Description must be 10–280 characters.", "INVALID_DESCRIPTION");
   }
   if (input.visibility !== "public" && input.visibility !== "private") {
-    throw new AppError(
-      400,
-      "Group visibility is invalid.",
-      "INVALID_VISIBILITY",
-    );
+    throw new AppError(400, "Group visibility is invalid.", "INVALID_VISIBILITY");
   }
   if (
     input.coverImageUrl &&
-    (!input.coverImageUrl.startsWith("https://") ||
-      input.coverImageUrl.length > 2048)
+    (!input.coverImageUrl.startsWith("https://") || input.coverImageUrl.length > 2048)
   ) {
-    throw new AppError(
-      400,
-      "Group cover image URL must use HTTPS.",
-      "INVALID_IMAGE_URL",
-    );
+    throw new AppError(400, "Group cover image URL must use HTTPS.", "INVALID_IMAGE_URL");
   }
   const rules = input.rules
     .map((rule) => rule.trim())
@@ -2392,8 +2093,7 @@ export async function joinPersistentGroup(
     p_user_id: user.id,
     p_group_id: groupId,
   });
-  if (error)
-    throwDatabaseError(error, "The group join request could not be saved.");
+  if (error) throwDatabaseError(error, "The group join request could not be saved.");
   const result = data as { status: "active" | "pending" };
   const groups = await listPersistentGroups(user);
   const group = groups.find((item) => item.id === groupId);
@@ -2405,10 +2105,7 @@ export async function joinPersistentGroup(
   };
 }
 
-export async function leavePersistentGroup(
-  user: UserProfile,
-  groupId: string,
-): Promise<void> {
+export async function leavePersistentGroup(user: UserProfile, groupId: string): Promise<void> {
   assertValidAppUserId(user.id, "member");
   assertValidGroupId(groupId);
   const client = getSupabaseAdminClient();
@@ -2428,11 +2125,7 @@ export async function sendPersistentGroupMessage(
   assertValidGroupId(groupId);
   const clean = body.trim();
   if (!clean || clean.length > 1200) {
-    throw new AppError(
-      400,
-      "Message must be 1–1200 characters.",
-      "INVALID_MESSAGE",
-    );
+    throw new AppError(400, "Message must be 1–1200 characters.", "INVALID_MESSAGE");
   }
   const client = getSupabaseAdminClient();
   const { data, error } = await client.rpc("gl_group_send_message", {
@@ -2463,11 +2156,7 @@ export async function reportPersistentGroup(
   assertValidGroupId(groupId);
   const reason = input.reason.trim();
   if (reason.length < 3 || reason.length > 140) {
-    throw new AppError(
-      400,
-      "Please enter a brief report reason.",
-      "INVALID_REASON",
-    );
+    throw new AppError(400, "Please enter a brief report reason.", "INVALID_REASON");
   }
   const messageId = input.messageId ?? null;
   if (messageId) assertValidGroupId(messageId);
@@ -2479,36 +2168,25 @@ export async function reportPersistentGroup(
     p_reason: reason,
     p_details: (input.details ?? "").trim().slice(0, 800),
   });
-  if (error)
-    throwDatabaseError(error, "The group report could not be submitted.");
+  if (error) throwDatabaseError(error, "The group report could not be submitted.");
   const report = data as DbPersistentGroupReport;
   const [{ data: groupData, error: groupError }] = await Promise.all([
     client.from("girlloop_groups").select("name").eq("id", groupId).single(),
   ]);
-  if (groupError)
-    throwDatabaseError(groupError, "The reported group could not be loaded.");
-  return mapPersistentGroupReport(
-    report,
-    String(groupData.name),
-    user.username,
-  );
+  if (groupError) throwDatabaseError(groupError, "The reported group could not be loaded.");
+  return mapPersistentGroupReport(report, String(groupData.name), user.username);
 }
 
 export async function moderatePersistentGroup(input: {
   actor: UserProfile;
   groupId: string;
-  action:
-    | "approve_member"
-    | "decline_member"
-    | "remove_member"
-    | "delete_message";
+  action: "approve_member" | "decline_member" | "remove_member" | "delete_message";
   targetUserId?: string;
   messageId?: string;
 }): Promise<void> {
   assertValidAppUserId(input.actor.id, "moderator");
   assertValidGroupId(input.groupId);
-  if (input.targetUserId)
-    assertValidAppUserId(input.targetUserId, "target member");
+  if (input.targetUserId) assertValidAppUserId(input.targetUserId, "target member");
   if (input.messageId) assertValidGroupId(input.messageId);
   const client = getSupabaseAdminClient();
   const { error } = await client.rpc("gl_group_moderate", {
@@ -2518,11 +2196,7 @@ export async function moderatePersistentGroup(input: {
     p_target_user_id: input.targetUserId ?? null,
     p_message_id: input.messageId ?? null,
   });
-  if (error)
-    throwDatabaseError(
-      error,
-      "The group moderation action could not be saved.",
-    );
+  if (error) throwDatabaseError(error, "The group moderation action could not be saved.");
 }
 
 export async function adminUpdatePersistentGroup(input: {
@@ -2537,11 +2211,7 @@ export async function adminUpdatePersistentGroup(input: {
   }
   assertValidGroupId(input.groupId);
   if (input.entryFeeInr !== undefined && Number(input.entryFeeInr) !== 0) {
-    throw new AppError(
-      400,
-      "Group fees are disabled. All groups are free.",
-      "GROUP_FEES_DISABLED",
-    );
+    throw new AppError(400, "Group fees are disabled. All groups are free.", "GROUP_FEES_DISABLED");
   }
   const client = getSupabaseAdminClient();
   const { error } = await client.rpc("gl_group_admin_update", {
@@ -2550,8 +2220,7 @@ export async function adminUpdatePersistentGroup(input: {
     p_is_enabled: input.isEnabled ?? null,
     p_status: input.status ?? null,
   });
-  if (error)
-    throwDatabaseError(error, "The group settings could not be saved.");
+  if (error) throwDatabaseError(error, "The group settings could not be saved.");
   const { data: groupData, error: groupError } = await client
     .from("girlloop_groups")
     .select(
@@ -2559,28 +2228,19 @@ export async function adminUpdatePersistentGroup(input: {
     )
     .eq("id", input.groupId)
     .maybeSingle();
-  if (groupError)
-    throwDatabaseError(groupError, "The updated group could not be loaded.");
-  if (!groupData)
-    throw new AppError(404, "Group not found.", "GROUP_NOT_FOUND");
+  if (groupError) throwDatabaseError(groupError, "The updated group could not be loaded.");
+  if (!groupData) throw new AppError(404, "Group not found.", "GROUP_NOT_FOUND");
   const updatedRow = groupData as DbPersistentGroup;
-  const [{ data: memberData, error: memberError }, ownerAccounts] =
-    await Promise.all([
-      client
-        .from("girlloop_group_members")
-        .select(
-          "id,group_id,user_id,age_space,role,status,joined_at,updated_at",
-        )
-        .eq("group_id", input.groupId),
-      updatedRow.owner_user_id
-        ? getPersistentAppAccountsByIds([updatedRow.owner_user_id])
-        : Promise.resolve([] as PersistentAppAccountRow[]),
-    ]);
-  if (memberError)
-    throwDatabaseError(
-      memberError,
-      "Updated group membership could not be loaded.",
-    );
+  const [{ data: memberData, error: memberError }, ownerAccounts] = await Promise.all([
+    client
+      .from("girlloop_group_members")
+      .select("id,group_id,user_id,age_space,role,status,joined_at,updated_at")
+      .eq("group_id", input.groupId),
+    updatedRow.owner_user_id
+      ? getPersistentAppAccountsByIds([updatedRow.owner_user_id])
+      : Promise.resolve([] as PersistentAppAccountRow[]),
+  ]);
+  if (memberError) throwDatabaseError(memberError, "Updated group membership could not be loaded.");
   return mapPersistentGroup(
     updatedRow,
     input.admin,
@@ -2602,19 +2262,13 @@ export async function listPersistentGroupReports(): Promise<GroupReport[]> {
   const rows = (data ?? []) as DbPersistentGroupReport[];
   if (rows.length === 0) return [];
   const groupIds = Array.from(new Set(rows.map((row) => row.group_id)));
-  const reporterIds = Array.from(
-    new Set(rows.map((row) => row.reporter_user_id)),
-  );
-  const [{ data: groupRows, error: groupError }, reporterAccounts] =
-    await Promise.all([
-      client.from("girlloop_groups").select("id,name").in("id", groupIds),
-      getPersistentAppAccountsByIds(reporterIds),
-    ]);
-  if (groupError)
-    throwDatabaseError(groupError, "Reported groups could not be loaded.");
-  const groupNames = new Map(
-    (groupRows ?? []).map((row) => [String(row.id), String(row.name)]),
-  );
+  const reporterIds = Array.from(new Set(rows.map((row) => row.reporter_user_id)));
+  const [{ data: groupRows, error: groupError }, reporterAccounts] = await Promise.all([
+    client.from("girlloop_groups").select("id,name").in("id", groupIds),
+    getPersistentAppAccountsByIds(reporterIds),
+  ]);
+  if (groupError) throwDatabaseError(groupError, "Reported groups could not be loaded.");
+  const groupNames = new Map((groupRows ?? []).map((row) => [String(row.id), String(row.name)]));
   const usernames = new Map(
     reporterAccounts.map((account) => [account.app_user_id, account.username]),
   );
@@ -2646,11 +2300,8 @@ export async function reviewPersistentGroupReport(input: {
     p_admin_notes: input.adminNotes ?? "",
     p_suspend_group: Boolean(input.suspendGroup),
   });
-  if (error)
-    throwDatabaseError(error, "The group report review could not be saved.");
-  const report = (await listPersistentGroupReports()).find(
-    (item) => item.id === input.reportId,
-  );
+  if (error) throwDatabaseError(error, "The group report review could not be saved.");
+  const report = (await listPersistentGroupReports()).find((item) => item.id === input.reportId);
   if (!report) throw new AppError(404, "Group report not found.", "NOT_FOUND");
   return report;
 }
