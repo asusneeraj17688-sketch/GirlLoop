@@ -1,0 +1,29 @@
+name: Temporary UTR formatting
+on:
+  push:
+    branches:
+      - stage-29-account-scoped-login-rate-limits
+permissions:
+  contents: write
+jobs:
+  format:
+    if: github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: stage-29-account-scoped-login-rate-limits
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+      - run: bunx prettier --write src/server/api-router.ts src/server/supabase-admin.ts
+      - name: Commit formatting
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add src/server/api-router.ts src/server/supabase-admin.ts
+          if ! git diff --cached --quiet; then
+            git commit -m "Format durable premium UTR backend changes"
+            git push origin HEAD:stage-29-account-scoped-login-rate-limits
+          fi
