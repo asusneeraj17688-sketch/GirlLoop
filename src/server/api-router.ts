@@ -1111,11 +1111,7 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         Object.keys(body).some((key) => key !== "requestType") ||
         (body.requestType !== "access_export" && body.requestType !== "deletion")
       ) {
-        throw new AppError(
-          400,
-          "Choose a valid privacy request type.",
-          "INVALID_PRIVACY_REQUEST",
-        );
+        throw new AppError(400, "Choose a valid privacy request type.", "INVALID_PRIVACY_REQUEST");
       }
       const result = await createPersistentPrivacyRequest({
         userId: currentUser.id,
