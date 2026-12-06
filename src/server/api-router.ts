@@ -2451,6 +2451,14 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     }
 
     if (method === "POST" && path === "/api/admin/announcements") {
+      if (isPersistentAuthConfigured()) {
+        throw new AppError(
+          503,
+          "Admin announcements are temporarily disabled until durable, retryable delivery is available.",
+          "ANNOUNCEMENT_PERSISTENCE_REQUIRED",
+        );
+      }
+
       const body = await readJson<{
         title?: string;
         body?: string;
