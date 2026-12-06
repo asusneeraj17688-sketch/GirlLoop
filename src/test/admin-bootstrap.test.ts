@@ -158,6 +158,7 @@ describe("private initial Super Admin bootstrap", () => {
       password: "LongTestPassword123!",
       username: "OrdinaryUser",
       gender: "female",
+      age: 24,
     });
 
     const result = await apiJson<{ code: string }>("/api/admin/overview", {
@@ -175,6 +176,7 @@ describe("private initial Super Admin bootstrap", () => {
       password: "LongTestPassword123!",
       username: "OrdinaryMe",
       gender: "female",
+      age: 24,
     });
     const hidden = await apiJson<{ user: unknown }>("/api/auth/me", { token: ordinary.token });
     expect(hidden.status).toBe(200);
@@ -185,6 +187,7 @@ describe("private initial Super Admin bootstrap", () => {
       password: "LongAdminPassword123!",
       username: "AdminMe",
       gender: "female",
+      age: 24,
     });
     const visible = await apiJson<{ user: { role: string } }>("/api/auth/me", {
       token: admin.token,
@@ -200,6 +203,7 @@ describe("private initial Super Admin bootstrap", () => {
       password: "LongAdminPassword123!",
       username: "Initial Owner",
       gender: "female",
+      age: 24,
     });
 
     const result = await apiJson<{ user: { role: string } }>("/api/auth/login", {
@@ -220,6 +224,7 @@ describe("private initial Super Admin bootstrap", () => {
       password: "LongAdminPassword123!",
       username: "OperationsOwner",
       gender: "female",
+      age: 24,
     });
 
     expect(admin.user.role).toBe("super_admin");
@@ -239,12 +244,14 @@ describe("private initial Super Admin bootstrap", () => {
       password: "LongAdminPassword123!",
       username: "HiddenOperations",
       gender: "female",
+      age: 24,
     });
     const member = serverStore.signup({
       email: "directory-member@example.test",
       password: "LongMemberPassword123!",
       username: "DirectoryMember",
       gender: "female",
+      age: 24,
     });
 
     expect(admin.user.role).toBe("super_admin");
@@ -262,6 +269,7 @@ describe("private initial Super Admin bootstrap", () => {
       password: "LongAdminPassword123!",
       username: "PresenceOperations",
       gender: "female",
+      age: 24,
     });
     const before = serverStore.getPresenceSnapshot();
     const disconnect = serverStore.registerPresence(
@@ -283,6 +291,7 @@ describe("private initial Super Admin bootstrap", () => {
       password: "LongMemberPassword123!",
       username: "PresenceMember",
       gender: "female",
+      age: 24,
     });
     const disconnect = serverStore.registerPresence("anon:other-visitor", "other-visitor-conn");
     const before = serverStore.getRealActiveUsersCount();
@@ -306,6 +315,7 @@ describe("private initial Super Admin bootstrap", () => {
       password: "LongRegularPassword123!",
       username: "RegularAccount",
       gender: "female",
+      age: 24,
     });
     vi.stubEnv("ADMIN_EMAILS", email);
 
