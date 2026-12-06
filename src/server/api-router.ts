@@ -734,6 +734,13 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         interests?: string[];
         referralCode?: string;
       }>(request);
+      if (body.referralCode !== undefined && typeof body.referralCode !== "string") {
+        throw new AppError(400, "The referral code must be text.", "INVALID_REFERRAL");
+      }
+      const referralCode = typeof body.referralCode === "string" ? body.referralCode.trim() : "";
+      if (referralCode.length > 64) {
+        throw new AppError(400, "The referral code is too long.", "INVALID_REFERRAL");
+      }
       const parsedAge = body.age !== undefined && body.age !== "" ? Number(body.age) : undefined;
       await assertAccountNotBanned(body.email ?? "");
       if (isPersistentAuthConfigured()) {
@@ -762,11 +769,11 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       persistenceUserIds.add(result.user.id);
 
       let referralApplied = !persistentAuth && Boolean(result.user.referredByUserId);
-      if (persistentAuth && body.referralCode?.trim()) {
+      if (persistentAuth && referralCode) {
         try {
           const referral = await createPersistentReferralClaim({
             referredUserId: result.user.id,
-            referralCode: body.referralCode,
+            referralCode,
           });
           referralApplied = Boolean(referral);
         } catch (error) {
