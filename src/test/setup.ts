@@ -39,10 +39,7 @@ vi.mock("@/server/supabase-admin", () => ({
   createPersistentUserReport: vi.fn(),
   listPersistentUserReports: vi.fn(async () => []),
   createPersistentPrivacyRequest: vi.fn(
-    async (input: {
-      userId: string;
-      requestType: "access_export" | "deletion";
-    }) => ({
+    async (input: { userId: string; requestType: "access_export" | "deletion" }) => ({
       created: true,
       request: {
         id: crypto.randomUUID(),
