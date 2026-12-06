@@ -2,9 +2,9 @@ name: GirlLoop CI
 
 on:
   pull_request:
-    branches: [main, persistent-account-sessions, durable-friends-direct-messages, durable-age-separated-groups, release-gates-and-deployment-readiness, stage-7-durable-notifications-schema, stage-7c-outbox-claim-retry-rpcs, stage-7d-notification-outbox-worker, stage-7e-notification-replay-cursors, stage-7f-notification-client-reconnect, stage-7g-api-rate-limits-abuse-controls, stage-8-production-safety-gates-and-request-hardening, stage-9-account-session-revocation, stage-10-render-staging-blueprint, stage-11-separate-readiness-from-launch, stage-12-admin-bootstrap-hardening, stage-13-private-admin-bootstrap, stage-14-operations-account-isolation, stage-15-operations-directory-exclusion, stage-16-presence-leave-ownership, stage-17-honest-community-first-homepage, stage-18-referral-schema-readiness, stage-19-persistent-referral-api, stage-20-referral-input-validation, stage-21-persistent-website-settings, stage-22-public-settings-read-optimization, stage-23-safe-announcement-delivery-guard, stage-24-truthful-presence-count, stage-25-public-safety-route-regression, stage-26-atomic-social-safety-guards, stage-27-persistent-user-safety-reports]
+    branches: [main, persistent-account-sessions, durable-friends-direct-messages, durable-age-separated-groups, release-gates-and-deployment-readiness, stage-7-durable-notifications-schema, stage-7c-outbox-claim-retry-rpcs, stage-7d-notification-outbox-worker, stage-7e-notification-replay-cursors, stage-7f-notification-client-reconnect, stage-7g-api-rate-limits-abuse-controls, stage-8-production-safety-gates-and-request-hardening, stage-9-account-session-revocation, stage-10-render-staging-blueprint, stage-11-separate-readiness-from-launch, stage-12-admin-bootstrap-hardening, stage-13-private-admin-bootstrap, stage-14-operations-account-isolation, stage-15-operations-directory-exclusion, stage-16-presence-leave-ownership, stage-17-honest-community-first-homepage, stage-18-referral-schema-readiness, stage-19-persistent-referral-api, stage-20-referral-input-validation, stage-21-persistent-website-settings, stage-22-public-settings-read-optimization, stage-23-safe-announcement-delivery-guard, stage-24-truthful-presence-count, stage-25-public-safety-route-regression, stage-26-atomic-social-safety-guards, stage-27-persistent-user-safety-reports, stage-28-production-launch-hold-smoke-tests]
   push:
-    branches: [main, safe-production-hardening, admin-approved-wallet-and-bans, persistent-account-sessions, durable-friends-direct-messages, durable-age-separated-groups, release-gates-and-deployment-readiness, stage-7-durable-notifications-schema, stage-7d-notification-outbox-worker, stage-7e-notification-replay-cursors, stage-7g-api-rate-limits-abuse-controls, stage-8-production-safety-gates-and-request-hardening, stage-9-account-session-revocation, stage-10-render-staging-blueprint, stage-11-separate-readiness-from-launch, stage-12-admin-bootstrap-hardening, stage-13-private-admin-bootstrap, stage-14-operations-account-isolation, stage-15-operations-directory-exclusion, stage-16-presence-leave-ownership, stage-17-honest-community-first-homepage, stage-18-referral-schema-readiness, stage-19-persistent-referral-api, stage-20-referral-input-validation, stage-21-persistent-website-settings, stage-22-public-settings-read-optimization, stage-23-safe-announcement-delivery-guard, stage-24-truthful-presence-count, stage-25-public-safety-route-regression, stage-26-atomic-social-safety-guards, stage-27-persistent-user-safety-reports]
+    branches: [main, safe-production-hardening, admin-approved-wallet-and-bans, persistent-account-sessions, durable-friends-direct-messages, durable-age-separated-groups, release-gates-and-deployment-readiness, stage-7-durable-notifications-schema, stage-7d-notification-outbox-worker, stage-7e-notification-replay-cursors, stage-7g-api-rate-limits-abuse-controls, stage-8-production-safety-gates-and-request-hardening, stage-9-account-session-revocation, stage-10-render-staging-blueprint, stage-11-separate-readiness-from-launch, stage-12-admin-bootstrap-hardening, stage-13-private-admin-bootstrap, stage-14-operations-account-isolation, stage-15-operations-directory-exclusion, stage-16-presence-leave-ownership, stage-17-honest-community-first-homepage, stage-18-referral-schema-readiness, stage-19-persistent-referral-api, stage-20-referral-input-validation, stage-21-persistent-website-settings, stage-22-public-settings-read-optimization, stage-23-safe-announcement-delivery-guard, stage-24-truthful-presence-count, stage-25-public-safety-route-regression, stage-26-atomic-social-safety-guards, stage-27-persistent-user-safety-reports, stage-28-production-launch-hold-smoke-tests]
 
 permissions:
   contents: read
@@ -71,20 +71,81 @@ jobs:
       - name: Production build
         run: bun run build
 
-      - name: Production server smoke test
+      - name: Production server launch-hold smoke test
         run: |
-          PORT=3100 HOST=127.0.0.1 node .output/server/index.mjs > /tmp/girlloop-server.log 2>&1 &
+          NODE_ENV=production PORT=3100 HOST=127.0.0.1 node .output/server/index.mjs > /tmp/girlloop-server.log 2>&1 &
           server_pid=$!
           trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+
+          health_status=""
           for attempt in $(seq 1 30); do
-            if health="$(curl --silent --show-error --fail http://127.0.0.1:3100/api/health)"; then
-              printf '%s' "$health" | grep -q '"status":"alive"'
-              exit 0
+            health_status="$(curl --silent --show-error -o /tmp/health.json -w '%{http_code}' http://127.0.0.1:3100/api/health || true)"
+            if [ "$health_status" = "200" ]; then
+              break
             fi
             sleep 1
           done
-          cat /tmp/girlloop-server.log
-          exit 1
+          if [ "$health_status" != "200" ]; then
+            cat /tmp/girlloop-server.log
+            echo "Production server health check failed: HTTP $health_status"
+            exit 1
+          fi
+
+          ready_status="$(curl --silent --show-error -o /tmp/ready.json -w '%{http_code}' http://127.0.0.1:3100/api/ready)"
+          signup_status="$(curl --silent --show-error -o /tmp/signup.json -w '%{http_code}' -X POST -H 'content-type: application/json' -d '{}' http://127.0.0.1:3100/api/auth/signup)"
+          random_chat_status="$(curl --silent --show-error -o /tmp/random-chat.json -w '%{http_code}' -X POST http://127.0.0.1:3100/api/random-chat)"
+          random_video_status="$(curl --silent --show-error -o /tmp/random-video.json -w '%{http_code}' -X POST http://127.0.0.1:3100/api/random-video)"
+          payment_status="$(curl --silent --show-error -o /tmp/payment.json -w '%{http_code}' -X POST -H 'content-type: application/json' -d '{}' http://127.0.0.1:3100/api/payments/webhook)"
+
+          READY_STATUS="$ready_status" SIGNUP_STATUS="$signup_status" RANDOM_CHAT_STATUS="$random_chat_status" RANDOM_VIDEO_STATUS="$random_video_status" PAYMENT_STATUS="$payment_status" node --input-type=module <<'NODE'
+          import { readFileSync } from "node:fs";
+
+          const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
+          const expectStatus = (name, actual, expected) => {
+            if (Number(actual) !== expected) {
+              throw new Error(`${name} expected HTTP ${expected}, received ${actual}`);
+            }
+          };
+          const expectedLaunchBlockers = [
+            "AGE_ASSURANCE_PROVIDER_NOT_INTEGRATED",
+            "TEEN_SAFETY_REVIEW_NOT_SIGNED_OFF",
+            "PRIVACY_AND_JURISDICTION_REVIEW_NOT_SIGNED_OFF",
+          ];
+
+          const health = readJson("/tmp/health.json");
+          if (health.status !== "alive") throw new Error("Health payload is not alive");
+
+          expectStatus("Readiness", process.env.READY_STATUS, 503);
+          const readiness = readJson("/tmp/ready.json");
+          if (readiness.ready !== false || readiness.launchEligible !== false) {
+            throw new Error("Production readiness must not imply public launch eligibility");
+          }
+          for (const blocker of expectedLaunchBlockers) {
+            if (!readiness.launchBlockers?.includes(blocker)) {
+              throw new Error(`Missing production launch blocker: ${blocker}`);
+            }
+          }
+
+          expectStatus("Public signup", process.env.SIGNUP_STATUS, 503);
+          if (readJson("/tmp/signup.json").code !== "PUBLIC_LAUNCH_HOLD") {
+            throw new Error("Public signup did not return PUBLIC_LAUNCH_HOLD");
+          }
+
+          expectStatus("Random chat", process.env.RANDOM_CHAT_STATUS, 410);
+          if (readJson("/tmp/random-chat.json").code !== "SAFE_MODE_DISABLED") {
+            throw new Error("Random chat did not remain disabled");
+          }
+
+          expectStatus("Random video", process.env.RANDOM_VIDEO_STATUS, 410);
+          if (readJson("/tmp/random-video.json").code !== "SAFE_MODE_DISABLED") {
+            throw new Error("Random video did not remain disabled");
+          }
+
+          expectStatus("Payments", process.env.PAYMENT_STATUS, 410);
+          if (readJson("/tmp/payment.json").code !== "PAYMENT_GATEWAY_REMOVED") {
+            throw new Error("Payment gateway did not remain removed");
+          }
+          NODE
 
       - name: Unit tests
         run: bun run test
