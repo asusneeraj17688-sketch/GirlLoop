@@ -487,7 +487,10 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       requirePersistentAuthConfiguration();
     }
     await restorePersistentSession(token);
-    if (!(method === "GET" && (path === "/api/health" || path === "/api/ready"))) {
+    if (
+      !(method === "GET" && (path === "/api/health" || path === "/api/ready")) &&
+      !(method === "POST" && (path === "/api/auth/logout" || path === "/api/auth/logout-all"))
+    ) {
       await ensurePersistentWebsiteSettingsLoaded();
     }
     verifyMutationCsrf(request, viaCookie);
