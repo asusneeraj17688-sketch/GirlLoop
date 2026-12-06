@@ -1,9 +1,5 @@
 import { vi } from "vitest";
-import type {
-  AppNotification,
-  AppNotificationType,
-  WebsiteSettingsSection,
-} from "@/lib/types";
+import type { AppNotification, AppNotificationType, WebsiteSettingsSection } from "@/lib/types";
 import "@testing-library/jest-dom/vitest";
 
 vi.mock("@/server/api-rate-limit", () => ({

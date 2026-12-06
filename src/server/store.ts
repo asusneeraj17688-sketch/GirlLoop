@@ -6240,7 +6240,10 @@ class GirlLoopStore {
     return {
       section,
       version: this.settingsVersions[section],
-      value: JSON.parse(JSON.stringify(this.getSectionSnapshot(section))) as Record<string, unknown>,
+      value: JSON.parse(JSON.stringify(this.getSectionSnapshot(section))) as Record<
+        string,
+        unknown
+      >,
       history: this.settingsHistory
         .filter((entry) => entry.section === section)
         .map((entry) => ({
@@ -6303,7 +6306,10 @@ class GirlLoopStore {
         ...value,
       } as DownloadMaintenanceSettings;
     } else if (section === "content_pages") {
-      this.contentPagesSettings = { ...this.contentPagesSettings, ...value } as ContentPagesSettings;
+      this.contentPagesSettings = {
+        ...this.contentPagesSettings,
+        ...value,
+      } as ContentPagesSettings;
     } else {
       this.notificationConfigSettings = {
         ...this.notificationConfigSettings,
@@ -6820,10 +6826,16 @@ class GirlLoopStore {
       note || `Updated ${section.replace("_", " ")} (v${this.settingsVersions[section]})`,
     );
     if (!options.deferAudit) {
-      this.recordAuditLog(admin, `update_website_settings_${section}`, "website_settings", section, {
-        version: this.settingsVersions[section],
-        note,
-      });
+      this.recordAuditLog(
+        admin,
+        `update_website_settings_${section}`,
+        "website_settings",
+        section,
+        {
+          version: this.settingsVersions[section],
+          note,
+        },
+      );
     }
     if (!options.deferBroadcast) this.broadcastWebsiteConfig();
     return this.getAdminWebsiteConfig(admin);

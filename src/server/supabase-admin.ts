@@ -677,9 +677,7 @@ export async function getPersistentWebsiteSettingsState(
       .order("section", { ascending: true }),
     client
       .from("girlloop_website_settings_history")
-      .select(
-        "id,section,version,value,changed_by_user_id,changed_by_label,change_note,created_at",
-      )
+      .select("id,section,version,value,changed_by_user_id,changed_by_label,change_note,created_at")
       .order("created_at", { ascending: false })
       .order("version", { ascending: false })
       .limit(250),
@@ -715,18 +713,16 @@ export async function getPersistentWebsiteSettingsState(
         isJsonObject(row.value)
       );
     })
-    .map(
-      (row): WebsiteSettingsHistoryEntry => ({
-        id: row.id,
-        section: row.section as WebsiteSettingsSection,
-        version: Number(row.version),
-        value: row.value,
-        changedByUserId: row.changed_by_user_id,
-        changedByLabel: row.changed_by_label,
-        changeNote: row.change_note,
-        createdAt: row.created_at,
-      }),
-    );
+    .map((row): WebsiteSettingsHistoryEntry => ({
+      id: row.id,
+      section: row.section as WebsiteSettingsSection,
+      version: Number(row.version),
+      value: row.value,
+      changedByUserId: row.changed_by_user_id,
+      changedByLabel: row.changed_by_label,
+      changeNote: row.change_note,
+      createdAt: row.created_at,
+    }));
 
   return { sections, history };
 }

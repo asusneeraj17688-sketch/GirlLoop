@@ -2327,9 +2327,10 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       }));
       const persistent = isPersistentAuthConfigured();
       const historyEntry = serverStore.getWebsiteSettingsHistoryEntry(historyId);
-      const previousSnapshot = persistent && historyEntry
-        ? serverStore.getWebsiteSettingsPersistenceSnapshot(historyEntry.section)
-        : null;
+      const previousSnapshot =
+        persistent && historyEntry
+          ? serverStore.getWebsiteSettingsPersistenceSnapshot(historyEntry.section)
+          : null;
       const websiteConfig = serverStore.adminRestoreWebsiteSettingsVersion(
         currentUser,
         historyId,
@@ -2372,9 +2373,7 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         }
       }
       return jsonResponse({
-        websiteConfig: persistent
-          ? serverStore.getAdminWebsiteConfig(currentUser)
-          : websiteConfig,
+        websiteConfig: persistent ? serverStore.getAdminWebsiteConfig(currentUser) : websiteConfig,
       });
     }
 
@@ -2452,9 +2451,7 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         }
       }
       return jsonResponse({
-        websiteConfig: persistent
-          ? serverStore.getAdminWebsiteConfig(currentUser)
-          : websiteConfig,
+        websiteConfig: persistent ? serverStore.getAdminWebsiteConfig(currentUser) : websiteConfig,
       });
     }
 
