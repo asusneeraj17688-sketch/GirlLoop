@@ -150,10 +150,10 @@ describe("persistent user safety reports", () => {
   });
 
   it("routes moderator review through persistent storage", async () => {
-    const adminEmail = `safety_admin_${crypto.randomUUID().slice(0, 8)}@example.com`;
-    vi.stubEnv("ADMIN_EMAILS", adminEmail);
     const admin = createAccount("SafetyAdmin");
-    serverStore.claimAdmin(serverStore.requireUser(admin.token));
+    const storedAdmin = serverStore.users.get(admin.user.id);
+    if (!storedAdmin) throw new Error("Test moderator account missing");
+    storedAdmin.role = "admin";
     enableStoredSession(admin);
     const report = makeReport({
       status: "action_taken",
