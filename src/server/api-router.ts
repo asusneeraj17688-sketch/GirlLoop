@@ -85,9 +85,9 @@ import {
 
 const SESSION_COOKIE_NAME = "gl_session";
 
-async function refreshWebsiteSettingsFromPersistence(): Promise<void> {
+async function refreshWebsiteSettingsFromPersistence(includeHistory = false): Promise<void> {
   if (!isPersistentAuthConfigured()) return;
-  const persisted = await getPersistentWebsiteSettings();
+  const persisted = await getPersistentWebsiteSettings({ includeHistory });
   serverStore.hydratePersistentWebsiteSettings(persisted);
 }
 
@@ -112,12 +112,12 @@ async function persistWebsiteSettingsSection(input: {
       actorEmail: input.currentUser.email,
       changeNote: input.note,
     });
-    await refreshWebsiteSettingsFromPersistence();
+    await refreshWebsiteSettingsFromPersistence(true);
   } catch (error) {
     // An optimistic-version conflict or database error must not leave this
     // process serving settings that were not durably committed.
     try {
-      await refreshWebsiteSettingsFromPersistence();
+      await refreshWebsiteSettingsFromPersistence(true);
     } catch {
       // Preserve the original persistence error. The next request will retry
       // hydration and remain protected by the server-side readiness gate.
@@ -974,7 +974,7 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       (method === "PATCH" && /^\/api\/admin\/website-settings\/[^/]+$/.test(path));
     if (isWebsiteSettingsAdminRoute) {
       serverStore.requireAdmin(currentUser);
-      await refreshWebsiteSettingsFromPersistence();
+      await refreshWebsiteSettingsFromPersistence(true);
     }
     if (
       isProductionLaunchHeld() &&
