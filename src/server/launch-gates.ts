@@ -29,6 +29,8 @@ const SAFE_DURING_LAUNCH_HOLD = new Set([
   "POST /api/friends/block",
   "POST /api/friends/unblock",
   "GET /api/realtime/stream",
+  "GET /api/premium/overview",
+  "POST /api/premium/requests",
 ]);
 
 export function getProductionLaunchBlockers(): string[] {
