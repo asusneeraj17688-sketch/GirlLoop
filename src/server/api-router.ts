@@ -2029,11 +2029,14 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         isPersistentAuthConfigured() && canSeeFinance
           ? await listPersistentPremiumPaymentRequests()
           : overview.premiumRequests;
-      const approvedPremiumRequests = durablePremiumRequests.filter((item) => item.status === "approved");
+      const approvedPremiumRequests = durablePremiumRequests.filter(
+        (item) => item.status === "approved",
+      );
       const premiumStats = {
         ...overview.premiumStats,
-        pendingPaymentRequests: durablePremiumRequests.filter((item) => item.status === "pending")
-          .length,
+        pendingPaymentRequests: durablePremiumRequests.filter(
+          (item) => item.status === "pending",
+        ).length,
         approvedPaymentRequests: approvedPremiumRequests.length,
         totalRevenueInr: approvedPremiumRequests.reduce(
           (sum, item) => sum + item.amountInr,
