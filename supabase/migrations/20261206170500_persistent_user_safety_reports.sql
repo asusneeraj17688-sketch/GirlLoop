@@ -54,7 +54,7 @@ begin
     raise exception using errcode = '22023', message = 'Choose another account to report.';
   end if;
 
-  if p_source not in ('friend_call', 'random_video', 'profile') then
+  if p_source is null or p_source not in ('friend_call', 'random_video', 'profile') then
     raise exception using errcode = '22023', message = 'Invalid report source.';
   end if;
 
@@ -136,7 +136,7 @@ begin
     raise exception using errcode = '22023', message = 'A valid report and reviewer are required.';
   end if;
 
-  if p_status not in ('open', 'reviewed', 'dismissed', 'action_taken') then
+  if p_status is null or p_status not in ('open', 'reviewed', 'dismissed', 'action_taken') then
     raise exception using errcode = '22023', message = 'Invalid report status.';
   end if;
 
