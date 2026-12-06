@@ -4299,10 +4299,10 @@ function Admin() {
                         Target Audience
                         <select
                           value={annAudience}
-                          onChange={(e) =>
+                          onChange={(e) => {
                             setAnnAudience(e.target.value as "all" | "adult" | "teen" | "premium");
                             setAnnouncementRequestKey(crypto.randomUUID());
-                          }
+                          }}
                           className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2 text-xs"
                         >
                           <option value="all">All Active Users</option>

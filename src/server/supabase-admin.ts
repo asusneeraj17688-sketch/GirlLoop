@@ -510,7 +510,11 @@ export async function broadcastPersistentAnnouncement(
 
   const audience = input.audience ?? "all";
   if (!["all", "adult", "teen", "premium"].includes(audience)) {
-    throw new AppError(400, "Choose a valid announcement audience.", "INVALID_ANNOUNCEMENT_AUDIENCE");
+    throw new AppError(
+      400,
+      "Choose a valid announcement audience.",
+      "INVALID_ANNOUNCEMENT_AUDIENCE",
+    );
   }
 
   const suppliedKey = input.idempotencyKey?.trim();
@@ -559,10 +563,7 @@ export async function broadcastPersistentAnnouncement(
         batchStart < recipients.length;
         batchStart += ANNOUNCEMENT_DELIVERY_CONCURRENCY
       ) {
-        const batch = recipients.slice(
-          batchStart,
-          batchStart + ANNOUNCEMENT_DELIVERY_CONCURRENCY,
-        );
+        const batch = recipients.slice(batchStart, batchStart + ANNOUNCEMENT_DELIVERY_CONCURRENCY);
         const outcomes = await Promise.allSettled(
           batch.map((account) =>
             createPersistentNotification(
