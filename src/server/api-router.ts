@@ -969,6 +969,7 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     persistenceUserIds.add(currentUser.id);
     await assertAccountNotBanned(currentUser.email);
     if (path.startsWith("/api/admin/")) {
+      serverStore.requireAdmin(currentUser);
       await refreshWebsiteSettingsFromPersistence();
     }
     if (
