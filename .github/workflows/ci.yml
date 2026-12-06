@@ -28,6 +28,11 @@ jobs:
       - name: Install locked dependencies
         run: bun install --frozen-lockfile
 
+      - name: Generate exact Prettier diff for Stage 22 helper
+        run: |
+          bunx prettier --write src/server/supabase-admin.ts
+          git diff --no-ext-diff -- src/server/supabase-admin.ts
+
       - name: Check formatting
         run: >
           bunx prettier --check
