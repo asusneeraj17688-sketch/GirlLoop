@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { Lock, Shield, Shuffle, Sparkles, UsersRound, Video, Zap } from "lucide-react";
+import { Lock, Shield, Sparkles, UsersRound, Video, Zap } from "lucide-react";
 import { AdSlot } from "@/components/gl/AdSlot";
 import { ThemeToggleButton } from "@/components/gl/AppShell";
 import { LiveActiveUsersCounter } from "@/components/gl/LiveActiveUsersCounter";
@@ -10,16 +10,16 @@ import { INTERESTS } from "@/lib/demo-data";
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
-      { title: "GirlLoop — Random chat, real connections" },
+      { title: "GirlLoop — Moderated communities & friends" },
       {
         name: "description",
         content:
-          "Meet new people instantly. Match by interests or general discovery, random chat, and 18+ random video — with age-safe matching built in.",
+          "A private preview for moderated communities and friend-first connections. Public account creation is not yet open.",
       },
       { property: "og:title", content: "GirlLoop — Random chat, real connections" },
       {
         property: "og:description",
-        content: "Meet new people instantly with age-safe matching built in.",
+        content: "A private preview for moderated communities and friend-first connections.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -30,39 +30,34 @@ export const Route = createFileRoute("/")({
 
 const FEATURES = [
   {
-    icon: Shuffle,
-    title: "One tap to connect",
-    text: "Hit Start and get paired with someone new. Not vibing? Next.",
-  },
-  {
-    icon: Video,
-    title: "18+ Random Video Chat",
-    text: "Verified adults can meet live face-to-face via real-time WebRTC video.",
-  },
-  {
-    icon: Sparkles,
-    title: "Optional interests",
-    text: "Pick what you love or skip anytime — general discovery is always open.",
+    icon: UsersRound,
+    title: "Moderated communities",
+    text: "Explore topic-based spaces with community rules and reporting controls.",
   },
   {
     icon: UsersRound,
-    title: "Community rooms",
-    text: "Drop into topic rooms when you want a group conversation.",
+    title: "Friend-first connections",
+    text: "Messaging is designed for mutually accepted friendships, not random stranger matching.",
   },
   {
-    icon: Shield,
-    title: "Age-safe by design",
-    text: "Teens and adults have separate spaces and are never matched.",
+    icon: Video,
+    title: "Private friend calls",
+    text: "Where calling is enabled, calls are limited to mutually accepted friends. Random video is unavailable.",
+  },
+  {
+    icon: Sparkles,
+    title: "Shared interests",
+    text: "Find communities around topics you care about and take part at your own pace.",
   },
   {
     icon: Lock,
-    title: "Private by default",
-    text: "No real names, no public feeds. You choose what to share.",
+    title: "Account protections",
+    text: "Server-side sessions, account restrictions and privacy controls help protect member accounts.",
   },
   {
-    icon: Zap,
-    title: "Block & report",
-    text: "One tap to block or report. Moderators review every report.",
+    icon: Shield,
+    title: "Private preview status",
+    text: "Public registration remains closed while age assurance and independent safety and privacy reviews are pending.",
   },
 ];
 
@@ -109,15 +104,14 @@ function Landing() {
           >
             Dashboard
           </Link>
-          <Link to="/auth" className="px-3 py-2 text-muted-foreground hover:text-foreground">
-            Log in
+          <Link to="/safety" className="px-3 py-2 text-muted-foreground hover:text-foreground">
+            Safety
           </Link>
           <Link
             to="/auth"
-            search={{ mode: "signup" }}
             className="rounded-full bg-gradient-brand px-4 py-2 font-medium text-primary-foreground shadow-glow"
           >
-            Sign up
+            Administrator sign in
           </Link>
         </nav>
       </header>
@@ -134,7 +128,7 @@ function Landing() {
       <section className="relative mx-auto max-w-4xl px-5 pb-16 pt-16 text-center md:pt-24">
         <span className="inline-flex items-center gap-2 rounded-full border border-border bg-card/60 px-3 py-1 text-xs text-muted-foreground">
           <span className="h-2 w-2 rounded-full bg-success" />{" "}
-          {branding.tagline || "Random chat & 18+ live video"}
+          {branding.tagline || "Private preview · moderated communities"}
         </span>
         {branding.homepageBannerUrl && (
           <div className="mx-auto mt-6 max-w-3xl overflow-hidden rounded-2xl border border-border">
@@ -158,16 +152,16 @@ function Landing() {
         </p>
         <div className="mt-9 flex flex-col items-center justify-center gap-3 sm:flex-row">
           <Link
-            to="/app"
+            to="/about"
             className="inline-flex items-center gap-2 rounded-full bg-gradient-brand px-7 py-3.5 font-semibold text-primary-foreground shadow-glow transition-transform hover:scale-[1.03]"
           >
-            <Shuffle className="h-4 w-4" /> Open {branding.appName || "GirlLoop"}
+            <UsersRound className="h-4 w-4" /> About {branding.appName || "GirlLoop"}
           </Link>
           <Link
-            to="/video-chat"
+            to="/safety"
             className="inline-flex items-center gap-2 rounded-full border border-border bg-card/70 px-7 py-3.5 font-medium hover:bg-card"
           >
-            <Video className="h-4 w-4 text-primary" /> Start Random Video Chat
+            <Shield className="h-4 w-4 text-primary" /> Read safety information
           </Link>
         </div>
         <div className="mx-auto mt-8 max-w-xl text-left">
