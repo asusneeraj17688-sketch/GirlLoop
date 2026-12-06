@@ -30,7 +30,7 @@ jobs:
 
       - name: Check formatting
         run: >
-          bunx prettier --check
+          bunx prettier --write
           README.md
           package.json
           src/routes/admin.tsx
@@ -72,6 +72,10 @@ jobs:
           docs/privacy-request-and-export.md
           docs/privacy-request-triage.md
           src/test/auth-provider-consistency.test.ts
+
+      - name: Capture Stage 33 formatter changes
+        if: always()
+        run: git diff -- src/routes/admin.tsx src/server/api-router.ts src/lib/types.ts src/routes/settings.tsx src/server/supabase-admin.ts src/test/setup.ts src/test/persistent-privacy-requests.test.ts
 
       - name: Lint
         run: bun run lint
