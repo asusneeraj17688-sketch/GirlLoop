@@ -292,3 +292,26 @@ Branch: `stage-20-referral-input-validation`
 ## Release decision
 
 This is input validation hardening only. Public registration remains closed by the production launch hold. Random stranger chat/video and online payment routes remain disabled. Referral claims are not paid rewards. Provider-backed age assurance, independent teen-safety review, and privacy/jurisdiction review remain mandatory launch blockers.
+
+
+# Stage 26 — atomic friendship, block and direct-message safety
+
+Date: 6 December 2026  
+Branch: `stage-26-atomic-social-safety-guards`
+
+## Change
+
+- Friend-request acceptance re-reads both accounts after acquiring ordered row locks and rechecks that both accounts remain active, neither is banned, both remain in the same declared age space, and neither has blocked the other.
+- Blocking now serializes against friend requests, acceptances and message sends, records the block, and removes any existing friendship or pending request between the two accounts.
+- Unblocking uses the same deterministic account-lock ordering.
+- Direct-message sends lock both account rows before reading policy state, so a concurrent block cannot commit and still be bypassed by a message operation that read stale block state.
+- Existing message history is retained; an accepted friendship is still required for further message access and sends.
+- Sensitive RPCs remain `SECURITY INVOKER`, with execution revoked from browser roles and granted only to `service_role`.
+
+## Verification and limits
+
+- Stage 25 public-launch-hold regression CI passed before this work began.
+- Stage 26 migration is staged in source control. Staging migration application and transaction-level SQL verification are pending.
+- No production database, account, wallet or user data was changed.
+- The declared age group is still self-entered; these checks enforce separation of declared spaces, not verified age assurance.
+- Public registration, random stranger chat/video and online checkout remain disabled. This change is not a public-launch approval.
