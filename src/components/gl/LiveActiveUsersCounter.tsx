@@ -57,7 +57,7 @@ export function LiveActiveUsersCounter({ className = "" }: { className?: string 
     <div
       role="status"
       aria-live="polite"
-      aria-label="Live Connections"
+      aria-label="People online"
       className={`relative overflow-hidden rounded-2xl border border-border bg-card/90 px-5 py-4 backdrop-blur-md ${className}`}
     >
       <div
@@ -83,13 +83,13 @@ export function LiveActiveUsersCounter({ className = "" }: { className?: string 
             />
           </span>
           <div>
-            <p className="text-sm font-semibold text-foreground">Live Connections</p>
+            <p className="text-sm font-semibold text-foreground">People online</p>
             <p className="text-xs text-muted-foreground">
               {presenceStatus === "loading"
                 ? "Syncing live presence…"
                 : presenceStatus === "unavailable"
                   ? "Live presence count temporarily unavailable"
-                  : "Current connections reported by GirlLoop"}
+                  : "Current visitors connected to GirlLoop"}
             </p>
           </div>
         </div>
