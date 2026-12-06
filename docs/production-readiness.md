@@ -311,7 +311,9 @@ Branch: `stage-26-atomic-social-safety-guards`
 ## Verification and limits
 
 - Stage 25 public-launch-hold regression CI passed before this work began.
-- Stage 26 migration is staged in source control. Staging migration application and transaction-level SQL verification are pending.
-- No production database, account, wallet or user data was changed.
+- Migration `20261206165526_atomic_friendship_block_message_safety` was applied to the separate staging project only.
+- Transaction-scoped SQL checks passed: age-space changes prevent acceptance; a block added after a pending request prevents acceptance; valid same-space acceptance succeeds; blocking removes the relationship; message sending is denied after the block; unblocking removes the block. The test transaction was rolled back.
+- Post-migration privilege checks confirmed all four changed RPCs remain `SECURITY INVOKER`, are not executable by `anon` or `authenticated`, and are executable by `service_role`.
+- The staging account, friendship, block and direct-message tables remain at zero rows after rollback. No production database, account, wallet or user data was changed.
 - The declared age group is still self-entered; these checks enforce separation of declared spaces, not verified age assurance.
 - Public registration, random stranger chat/video and online checkout remain disabled. This change is not a public-launch approval.
