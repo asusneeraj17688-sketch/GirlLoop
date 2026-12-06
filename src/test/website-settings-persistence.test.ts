@@ -1,5 +1,7 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { handleApiRequest } from "@/server/api-router";
+import * as secureAdmin from "@/server/supabase-admin";
 import { serverStore } from "@/server/store";
 
 let getPersistentWebsiteSettingsState: (typeof import("@/server/supabase-admin"))["getPersistentWebsiteSettingsState"];
@@ -163,6 +165,80 @@ describe("persistent website settings", () => {
       status: 409,
       code: "SETTINGS_VERSION_CONFLICT",
     });
+  });
+
+  it("restores the previous in-memory snapshot when a later field fails validation", async () => {
+    const email = "website-settings-rollback@example.test";
+    vi.stubEnv("ADMIN_EMAILS", email);
+    vi.mocked(secureAdmin.isPersistentAuthConfigured).mockReturnValue(true);
+    const signup = serverStore.signup({
+      email,
+      password: "LongWebsiteSettingsPassword123!",
+      username: "SettingsRollbackAdmin",
+      gender: "female",
+      age: 25,
+    });
+    const admin = serverStore.requireUser(signup.token);
+    serverStore.claimAdmin(admin);
+    const accountSnapshot = serverStore.getPersistentAccountSnapshot(signup.user.id);
+    if (!accountSnapshot) throw new Error("Admin account snapshot was not created");
+    const now = new Date().toISOString();
+    const savedSession = {
+      app_user_id: signup.user.id,
+      expires_at: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+      account: {
+        app_user_id: signup.user.id,
+        email,
+        username: signup.user.username,
+        password_hash: accountSnapshot.passwordHash,
+        is_guest: false,
+        profile_data: accountSnapshot.profileData,
+        created_at: now,
+        updated_at: now,
+      },
+    };
+    vi.mocked(secureAdmin.findPersistentAppSession).mockResolvedValue(savedSession);
+
+    const initialState = serverStore.getWebsiteSettingsPersistenceState();
+    try {
+      const loaded = await handleApiRequest(
+        new Request("https://girlloop.example/api/admin/website-settings", {
+          headers: { authorization: `Bearer ${signup.token}` },
+        }),
+      );
+      expect(loaded?.status).toBe(200);
+      const before = serverStore.getWebsiteSettingsPersistenceSnapshot("branding");
+      const response = await handleApiRequest(
+        new Request("https://girlloop.example/api/admin/website-settings/branding", {
+          method: "PATCH",
+          headers: {
+            authorization: `Bearer ${signup.token}`,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({
+            patch: {
+              appName: "Partially changed name",
+              primaryColor: "not-a-valid-color",
+            },
+          }),
+        }),
+      );
+
+      expect(response?.status).toBe(400);
+      await expect(response?.json()).resolves.toMatchObject({ code: "INVALID_COLOR" });
+      expect(serverStore.brandingSettings.appName).toBe(before.value["appName"]);
+      expect(serverStore.settingsVersions.branding).toBe(before.version);
+      expect(serverStore.getWebsiteSettingsPersistenceSnapshot("branding").history).toEqual(
+        before.history,
+      );
+      expect(secureAdmin.updatePersistentWebsiteSettingsSection).not.toHaveBeenCalled();
+    } finally {
+      serverStore.logout(signup.token);
+      serverStore.hydratePersistentWebsiteSettingsState(initialState);
+      vi.mocked(secureAdmin.isPersistentAuthConfigured).mockReturnValue(false);
+      vi.mocked(secureAdmin.findPersistentAppSession).mockResolvedValue(null);
+      vi.unstubAllEnvs();
+    }
   });
 
   it("hydrates and restores section snapshots without changing other sections", () => {
