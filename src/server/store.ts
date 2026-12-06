@@ -6130,7 +6130,10 @@ class GirlLoopStore {
       const value = row.value;
 
       if (section === "branding") {
-        this.brandingSettings = { ...createDefaultBrandingSettings(), ...value } as BrandingSettings;
+        this.brandingSettings = {
+          ...createDefaultBrandingSettings(),
+          ...value,
+        } as BrandingSettings;
       } else if (section === "chat_experience") {
         this.chatExperienceSettings = {
           ...createDefaultChatExperienceSettings(),
@@ -6140,26 +6143,38 @@ class GirlLoopStore {
             : createDefaultChatExperienceSettings().skipMessages,
         } as ChatExperienceSettings;
       } else if (section === "payments_bank") {
-        this.paymentBankSettings = { ...createDefaultPaymentBankSettings(), ...value } as PaymentBankSettings;
+        this.paymentBankSettings = {
+          ...createDefaultPaymentBankSettings(),
+          ...value,
+        } as PaymentBankSettings;
         this.paymentBankSettings.quickTopupAmounts = Array.isArray(value["quickTopupAmounts"])
           ? value["quickTopupAmounts"].filter(
               (item): item is number => typeof item === "number" && Number.isFinite(item),
             )
           : createDefaultPaymentBankSettings().quickTopupAmounts;
       } else if (section === "referral_config") {
-        this.referralConfigSettings = { ...createDefaultReferralConfigSettings(), ...value } as ReferralConfigSettings;
+        this.referralConfigSettings = {
+          ...createDefaultReferralConfigSettings(),
+          ...value,
+        } as ReferralConfigSettings;
         this.referralConfigSettings.rules = Array.isArray(value["rules"])
           ? value["rules"].filter((item): item is string => typeof item === "string")
           : createDefaultReferralConfigSettings().rules;
       } else if (section === "group_config") {
-        this.groupConfigSettings = { ...createDefaultGroupConfigSettings(), ...value } as GroupConfigSettings;
+        this.groupConfigSettings = {
+          ...createDefaultGroupConfigSettings(),
+          ...value,
+        } as GroupConfigSettings;
       } else if (section === "download_maintenance") {
         this.downloadMaintenanceSettings = {
           ...createDefaultDownloadMaintenanceSettings(),
           ...value,
         } as DownloadMaintenanceSettings;
       } else if (section === "content_pages") {
-        this.contentPagesSettings = { ...createDefaultContentPagesSettings(), ...value } as ContentPagesSettings;
+        this.contentPagesSettings = {
+          ...createDefaultContentPagesSettings(),
+          ...value,
+        } as ContentPagesSettings;
       } else {
         this.notificationConfigSettings = {
           ...createDefaultNotificationConfigSettings(),
