@@ -164,7 +164,9 @@ describe("persistent website settings", () => {
     expect(result.data.config.branding.appName).toBe("Persisted GirlLoop");
     expect(result.data.config.branding.tagline).toBe("A durable configuration");
     expect(result.data.config.versions.branding).toBe(7);
-    expect(secureAdmin.getPersistentWebsiteSettings).toHaveBeenCalled();
+    expect(secureAdmin.getPersistentWebsiteSettings).toHaveBeenCalledWith({
+      includeHistory: false,
+    });
   });
 
   it("persists an admin settings update with optimistic versioning", async () => {
@@ -281,6 +283,9 @@ describe("persistent website settings", () => {
 
     expect(result.status).toBe(200);
     expect(result.data.websiteConfig.paymentBank.bankAccountNumber).toBe("");
+    expect(secureAdmin.getPersistentWebsiteSettings).toHaveBeenCalledWith({
+      includeHistory: true,
+    });
     const paymentHistory = result.data.websiteConfig.history.find(
       (entry) => entry.section === "payments_bank",
     );
