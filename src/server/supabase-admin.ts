@@ -524,6 +524,9 @@ export async function checkPersistentAuthStorage(): Promise<void> {
     "girlloop_notifications",
     "girlloop_notification_outbox",
     "girlloop_api_rate_limits",
+    "girlloop_referrals",
+    "girlloop_website_settings",
+    "girlloop_website_settings_history",
   ];
   // Bound the readiness probe so an unreachable Supabase endpoint cannot
   // leave the platform health check hanging until the deployment times out.
