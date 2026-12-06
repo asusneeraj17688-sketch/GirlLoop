@@ -48,7 +48,8 @@ describe("persistent website settings", () => {
     vi.mocked(secureAdmin.getPersistentWebsiteSettings).mockImplementation(async () =>
       structuredClone(persisted),
     );
-    vi.mocked(secureAdmin.updatePersistentWebsiteSettings).mockImplementation(async (input) => {
+    vi.mocked(secureAdmin.updatePersistentWebsiteSettings).mockImplementation(
+      async (input) => {
       const current = persisted.settings.find((row) => row.section === input.section);
       const currentVersion = current?.version ?? 1;
       if (currentVersion !== input.expectedVersion) {
@@ -104,13 +105,14 @@ describe("persistent website settings", () => {
         createdAt: now,
       });
 
-      return {
-        section: input.section,
-        version: nextVersion,
-        value: structuredClone(input.value),
-        updatedAt: now,
-      };
-    });
+        return {
+          section: input.section,
+          version: nextVersion,
+          value: structuredClone(input.value),
+          updatedAt: now,
+        };
+      },
+    );
     serverStore.hydratePersistentWebsiteSettings(emptySettings());
   });
 
@@ -134,7 +136,10 @@ describe("persistent website settings", () => {
     ];
 
     const result = await apiJson<{
-      config: { branding: { appName: string; tagline: string }; versions: { branding: number } };
+      config: {
+        branding: { appName: string; tagline: string };
+        versions: { branding: number };
+      };
     }>("/api/site-config");
 
     expect(result.status).toBe(200);
@@ -212,7 +217,9 @@ describe("persistent website settings", () => {
 
     expect(result.status).toBe(409);
     expect(result.data.code).toBe("SETTINGS_VERSION_CONFLICT");
-    const publicConfig = await apiJson<{ config: { branding: { appName: string; tagline: string } } }>(
+    const publicConfig = await apiJson<{
+      config: { branding: { appName: string; tagline: string } };
+    }>(
       "/api/site-config",
     );
     expect(publicConfig.data.config.branding.appName).toBe("Saved Brand");
