@@ -217,7 +217,8 @@ export function AgeGateScreen({ onVerified }: { onVerified?: () => void }) {
                 className="mt-0.5 h-4 w-4 accent-[#1d4ed8]"
               />
               <span>
-                I confirm the age I entered is accurate. This sets my declared age space only; it does not verify my age.
+                I confirm the age I entered is accurate. This sets my declared age space only;
+                it does not verify my age.
               </span>
             </label>
 
@@ -238,7 +239,8 @@ export function AgeGateScreen({ onVerified }: { onVerified?: () => void }) {
                 <Lock className="h-3.5 w-3.5 text-[#60a5fa]" /> Privacy first
               </p>
               <p className="mt-1 leading-relaxed">
-                Your exact age is not shown publicly. Your declared age group may be used for community separation, but it is not independent age assurance.
+                Your exact age is not shown publicly. Your declared age group may be used for
+                community separation, but it is not independent age assurance.
               </p>
             </div>
             <div className="rounded-xl border border-white/8 bg-background/50 p-3">
@@ -246,7 +248,8 @@ export function AgeGateScreen({ onVerified }: { onVerified?: () => void }) {
                 <Video className="h-3.5 w-3.5 text-[#a78bfa]" /> Age eligibility
               </p>
               <p className="mt-1 leading-relaxed">
-                Must be {minAge}+ to continue. Some features remain unavailable until provider-backed age assurance is in place.
+                Must be {minAge}+ to continue. Some features remain unavailable until
+                provider-backed age assurance is in place.
               </p>
             </div>
           </div>
