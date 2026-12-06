@@ -362,4 +362,111 @@ describe("durable friend, block and direct-message routes", () => {
     expect(response.data.code).toBe("INVALID_NOTIFICATION_LIMIT");
     expect(secureAdmin.listPersistentNotificationsPage).not.toHaveBeenCalled();
   });
+  it("delivers a friend message to the second user's SSE stream during the production launch hold", async () => {
+    const originalNodeEnv = process.env["NODE_ENV"];
+    process.env["NODE_ENV"] = "production";
+    let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
+
+    try {
+      const sender = createAccount("HoldSender", 24);
+      const recipient = createAccount("HoldRecipient", 24);
+      const sessions = new Map<
+        string,
+        {
+          app_user_id: string;
+          expires_at: string;
+          account: ReturnType<typeof savedAccount>;
+        }
+      >();
+
+      for (const account of [sender, recipient]) {
+        const expiresAt = serverStore.getSessionExpiry(account.token);
+        if (!expiresAt) throw new Error("Session expiry missing");
+        sessions.set(account.token, {
+          app_user_id: account.user.id,
+          expires_at: new Date(expiresAt).toISOString(),
+          account: savedAccount(account.user.id),
+        });
+      }
+
+      vi.mocked(secureAdmin.findPersistentAppSession).mockImplementation(
+        async (token) => sessions.get(token) ?? null,
+      );
+      vi.mocked(secureAdmin.resolvePersistentAppAccount).mockResolvedValue(
+        savedAccount(recipient.user.id),
+      );
+
+      const streamResponse = await handleApiRequest(
+        new Request("https://girlloop.example/api/realtime/stream", {
+          headers: { authorization: `Bearer ${recipient.token}` },
+        }),
+      );
+      if (!streamResponse?.body) throw new Error("Recipient SSE stream did not open");
+      expect(streamResponse.status).toBe(200);
+      expect(streamResponse.headers.get("content-type")).toContain("text/event-stream");
+
+      reader = streamResponse.body.getReader();
+      const decoder = new TextDecoder();
+      const connected = await reader.read();
+      expect(decoder.decode(connected.value)).toContain('"type":"connected"');
+      const presence = await reader.read();
+      expect(decoder.decode(presence.value)).toContain('"type":"presence:count"');
+
+      const friends = await apiJson<{ friends: unknown[] }>("/api/friends", {
+        token: sender.token,
+      });
+      expect(friends.status).toBe(200);
+
+      const message = {
+        id: "launch-hold-sse-message",
+        senderId: sender.user.id,
+        recipientId: recipient.user.id,
+        body: "Live friend message",
+        createdAt: new Date().toISOString(),
+      };
+      vi.mocked(secureAdmin.sendPersistentDirectMessage).mockResolvedValue(message);
+
+      const sent = await apiJson<{ message: typeof message }>(
+        `/api/messages/${recipient.user.id}`,
+        {
+          method: "POST",
+          token: sender.token,
+          body: { body: message.body },
+        },
+      );
+
+      expect(sent.status).toBe(201);
+      expect(sent.data.message).toEqual(message);
+      expect(secureAdmin.sendPersistentDirectMessage).toHaveBeenCalledWith({
+        senderUserId: sender.user.id,
+        recipientUserId: recipient.user.id,
+        body: message.body,
+      });
+
+      let recipientEvent = "";
+      for (let attempt = 0; attempt < 4 && !recipientEvent.includes('"type":"dm:new"'); attempt += 1) {
+        const next = await reader.read();
+        if (next.done) break;
+        recipientEvent += decoder.decode(next.value);
+      }
+      expect(recipientEvent).toContain('"type":"dm:new"');
+      expect(recipientEvent).toContain(message.id);
+
+      const randomChat = await handleApiRequest(
+        new Request("https://girlloop.example/api/random-chat/join", {
+          method: "POST",
+          headers: { authorization: `Bearer ${sender.token}` },
+        }),
+      );
+      expect(randomChat?.status).toBe(410);
+    } finally {
+      await reader?.cancel().catch(() => undefined);
+      if (originalNodeEnv === undefined) {
+        delete process.env["NODE_ENV"];
+      } else {
+        process.env["NODE_ENV"] = originalNodeEnv;
+      }
+    }
+  });
+
 });
