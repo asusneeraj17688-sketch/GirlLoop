@@ -1,6 +1,18 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { Bell, Check, Crown, Download, FileText, LifeBuoy, Moon, ShieldCheck, Sparkles, Sun, Trash2 } from "lucide-react";
+import {
+  Bell,
+  Check,
+  Crown,
+  Download,
+  FileText,
+  LifeBuoy,
+  Moon,
+  ShieldCheck,
+  Sparkles,
+  Sun,
+  Trash2,
+} from "lucide-react";
 import { toast } from "sonner";
 import { AppShell, Panel } from "@/components/gl/AppShell";
 import { useAuth } from "@/context/AuthContext";
@@ -122,7 +134,6 @@ function Settings() {
       }
     } else {
       setPrivacyRequests([]);
-    }
     }
   }, [user]);
 
@@ -612,7 +623,10 @@ function Settings() {
               ) : (
                 <ul className="divide-y divide-border">
                   {privacyRequests.map((item) => (
-                    <li key={item.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-xs">
+                    <li
+                      key={item.id}
+                      className="flex flex-wrap items-center justify-between gap-2 py-2 text-xs"
+                    >
                       <span>
                         {item.requestType === "deletion" ? "Account deletion review" : "Full data access"}
                         <span className="ml-2 text-muted-foreground">
