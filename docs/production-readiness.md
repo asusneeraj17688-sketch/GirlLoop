@@ -232,6 +232,16 @@ The hard-coded production launch blockers remain:
 The app currently uses self-declared age, which is not verified age assurance. A successful staging deployment does not establish that teen/adult spaces are reliably age-separated. Public launch also still requires operational recovery/restore, monitoring and alerting, abuse/moderation operations, remaining persistence and account-recovery work, device QA, and a documented rollback rehearsal. Do not remove the production launch hold until these gates have been independently completed and verified.
 
 
+## Stage 21 — backend persistence and release-gate audit (6 December 2026)
+
+A read-only inspection of the staging schema and current API routes found durable storage for app accounts, sessions, moderation bans, wallet accounts/credit requests/ledger, friendships, blocks, direct messages, age-separated groups/members/messages/reports, notifications/outbox and API rate limits.
+
+The following still rely on process-local state or are not yet backed by a matching durable application table: friend-call state/signalling/history and call reports; referral records/reward state; admin announcements; and admin/site settings such as calling, moderation, download and website configuration. Server-stream presence is transient by design, while the browser also uses Supabase Realtime Presence for connected-user snapshots. Random stranger chat/video remains a retained product requirement in the codebase but is disabled at the API boundary and has no production-approved release path.
+
+The current staging inventory has no copied real user accounts or session data; its application account/session, wallet and social tables are empty. The staging group seed is present. This is expected for a clean staging environment, but it does not demonstrate migration of real user data.
+
+The production launch gate now includes explicit blockers for backend persistence, account recovery, backup/restore/rollback, monitoring/incident response, multi-instance/client QA and production-host configuration. These remain hard-coded release blockers; environment variables cannot bypass them. Do not remove a blocker until its implementation and verification evidence are reviewed.
+
 ## Current engineering checkpoint — 5 December 2026 (Stages 13–16)
 
 This checkpoint supersedes the older PR/deployment snapshots above wherever they conflict.
