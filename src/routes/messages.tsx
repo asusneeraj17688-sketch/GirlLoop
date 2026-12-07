@@ -567,9 +567,7 @@ function Messages() {
                         {m.body}
                       </p>
                       {mine && (
-                        <span className="mt-1 px-1 text-[10px] text-muted-foreground">
-                          ✓ Sent
-                        </span>
+                        <span className="mt-1 px-1 text-[10px] text-muted-foreground">✓ Sent</span>
                       )}
                     </div>
                   );
