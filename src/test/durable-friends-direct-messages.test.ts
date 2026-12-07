@@ -825,6 +825,7 @@ describe("durable friend, block and direct-message routes", () => {
       caller.user.id,
       friend.user.id,
       "audio",
+      35,
     );
   });
 
