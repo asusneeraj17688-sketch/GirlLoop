@@ -356,8 +356,7 @@ async function restorePersistentSession(token: string | null): Promise<void> {
 function isConfiguredStagingSupabaseProject(): boolean {
   try {
     return (
-      new URL(process.env["SUPABASE_URL"] ?? "").hostname ===
-      "suciwzjforsnhklfwcvm.supabase.co"
+      new URL(process.env["SUPABASE_URL"] ?? "").hostname === "suciwzjforsnhklfwcvm.supabase.co"
     );
   } catch {
     return false;
@@ -519,8 +518,7 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     (await requestTargetsAllowlistedStagingLogin(request));
   const allowlistedStagingMemberReadDuringHold =
     isProductionLaunchHeld() &&
-    ((method === "GET" &&
-      (path === "/api/wallet" || path === "/api/discovery")) ||
+    ((method === "GET" && (path === "/api/wallet" || path === "/api/discovery")) ||
       (method === "POST" && path === "/api/wallet/credit-requests")) &&
     (await requestUsesAllowlistedStagingTestAccount(request));
 
@@ -1471,10 +1469,7 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         if (!peerAccount || peerAccount.profile_data["isStagingTestAccount"] !== true) {
           return jsonResponse({ users: [] });
         }
-        serverStore.hydratePersistentAccount(
-          peerAccount.profile_data,
-          peerAccount.password_hash,
-        );
+        serverStore.hydratePersistentAccount(peerAccount.profile_data, peerAccount.password_hash);
         return jsonResponse({
           users: [serverStore.getPublicUserSummary(currentUser, peerAccount.app_user_id)],
         });

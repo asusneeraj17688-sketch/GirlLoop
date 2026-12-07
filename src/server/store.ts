@@ -1335,11 +1335,7 @@ class GirlLoopStore {
       username: displayName,
       bio: "",
       avatarUrl: null,
-      ageGroup: input.stagingTestAccount
-        ? "teen"
-        : resolvedAgeGroup === "teen"
-          ? "teen"
-          : "adult",
+      ageGroup: input.stagingTestAccount ? "teen" : resolvedAgeGroup === "teen" ? "teen" : "adult",
       ageYears: input.stagingTestAccount ? null : resolvedAgeYears,
       gender,
       profileIdentity: null,
@@ -1351,7 +1347,7 @@ class GirlLoopStore {
         : resolvedAgeVerified || Boolean(resolvedAgeGroup),
       ageVerifiedAt: input.stagingTestAccount
         ? null
-        : resolvedAgeVerifiedAt ?? (resolvedAgeGroup ? nowIso : null),
+        : (resolvedAgeVerifiedAt ?? (resolvedAgeGroup ? nowIso : null)),
       isGuest: false,
       ...(input.stagingTestAccount ? { isStagingTestAccount: true } : {}),
       interests,
