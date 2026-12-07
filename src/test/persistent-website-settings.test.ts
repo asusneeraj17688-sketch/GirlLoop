@@ -234,6 +234,7 @@ describe("persistent website settings", () => {
           bankAccountNumber: "DO-NOT-STORE",
         },
         note: "First UPI draft",
+        confirmSecret: "LongAdminPassword123!",
       },
     });
 
@@ -269,6 +270,7 @@ describe("persistent website settings", () => {
       body: {
         patch: { upiId: "second-stage@upi", payeeName: "GirlLoop Draft Two" },
         note: "Second UPI draft",
+        confirmSecret: "LongAdminPassword123!",
       },
     });
 
