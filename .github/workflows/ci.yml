@@ -28,11 +28,6 @@ jobs:
       - name: Install locked dependencies
         run: bun install --frozen-lockfile
 
-      - name: Print Prettier suggestions for the staged changes
-        run: |
-          bunx prettier --write src/server/api-router.ts src/routes/friends.tsx
-          git --no-pager diff --unified=2 -- src/server/api-router.ts src/routes/friends.tsx
-
       - name: Check formatting
         run: >
           bunx prettier --check
