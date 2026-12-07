@@ -6438,7 +6438,11 @@ class GirlLoopStore {
       }
       if (p.announcementBarEnabled !== undefined) {
         if (typeof p.announcementBarEnabled !== "boolean") {
-          throw new AppError(400, "Announcement bar enabled must be true or false.", "INVALID_ANNOUNCEMENT");
+          throw new AppError(
+            400,
+            "Announcement bar enabled must be true or false.",
+            "INVALID_ANNOUNCEMENT",
+          );
         }
         this.brandingSettings.announcementBarEnabled = p.announcementBarEnabled;
       }
@@ -6464,7 +6468,11 @@ class GirlLoopStore {
             target.includes(String.fromCharCode(92)) ||
             /[\r\n]/.test(target))
         ) {
-          throw new AppError(400, "Announcement links must stay inside the app.", "INVALID_ANNOUNCEMENT_URL");
+          throw new AppError(
+            400,
+            "Announcement links must stay inside the app.",
+            "INVALID_ANNOUNCEMENT_URL",
+          );
         }
         this.brandingSettings.announcementBarUrl = target || "/support";
       }
