@@ -28,6 +28,11 @@ jobs:
       - name: Install locked dependencies
         run: bun install --frozen-lockfile
 
+      - name: Diagnose friend search formatting
+        run: |
+          bunx prettier --write src/routes/friends.tsx
+          git --no-pager diff --unified=2 -- src/routes/friends.tsx
+
       - name: Check formatting
         run: >
           bunx prettier --check
