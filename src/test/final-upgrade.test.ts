@@ -406,7 +406,10 @@ describe("GirlLoop Final Functional Upgrade, Super Admin RBAC, Legal Pages & Dyn
     }>("/api/admin/website-settings/payments_bank", {
       method: "PATCH",
       token: adminToken,
-      body: { patch: { upiId: "draft-only@upi", bankTransferEnabled: true } },
+      body: {
+        patch: { upiId: "draft-only@upi", bankTransferEnabled: true },
+        confirmSecret: "OwnerPassword123!",
+      },
     });
     expect(savedBankDraft.status).toBe(200);
     expect(savedBankDraft.data.websiteConfig.paymentBank).toMatchObject({
