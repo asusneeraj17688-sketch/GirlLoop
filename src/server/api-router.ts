@@ -1854,7 +1854,8 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         const call = await transitionPersistentFriendCall(
           currentUser.id,
           callId,
-          action as "ringing" | "accept" | "decline" | "end" | "heartbeat" | "reconnecting" | "connected",
+          action as
+            "ringing" | "accept" | "decline" | "end" | "heartbeat" | "reconnecting" | "connected",
           endReason,
         );
         const [enriched] = await hydratePersistentCallPeers(currentUser, [call]);
