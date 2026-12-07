@@ -4409,6 +4409,79 @@ function Admin() {
                   </form>
                 </Panel>
 
+                <Panel title="Homepage Announcement Bar">
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      void saveWebsiteSection(
+                        "branding",
+                        {
+                          announcementBarEnabled: brandingDraft.announcementBarEnabled,
+                          announcementBarText: brandingDraft.announcementBarText,
+                          announcementBarUrl: brandingDraft.announcementBarUrl,
+                        },
+                        "Updated homepage announcement bar",
+                      );
+                    }}
+                    className="space-y-3 text-sm"
+                  >
+                    <label className="flex items-center gap-2 text-xs font-medium">
+                      <input
+                        type="checkbox"
+                        checked={brandingDraft.announcementBarEnabled}
+                        onChange={(e) =>
+                          setBrandingDraft((prev) => ({
+                            ...prev,
+                            announcementBarEnabled: e.target.checked,
+                          }))
+                        }
+                        className="h-4 w-4 accent-primary"
+                      />
+                      Display a slim announcement bar on the homepage and app
+                    </label>
+                    <label className="block text-xs">
+                      Announcement text
+                      <input
+                        maxLength={180}
+                        value={brandingDraft.announcementBarText}
+                        onChange={(e) =>
+                          setBrandingDraft((prev) => ({
+                            ...prev,
+                            announcementBarText: e.target.value,
+                          }))
+                        }
+                        placeholder="A short update for visitors"
+                        className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2 text-xs"
+                      />
+                    </label>
+                    <label className="block text-xs">
+                      Internal link (optional)
+                      <input
+                        value={brandingDraft.announcementBarUrl}
+                        onChange={(e) =>
+                          setBrandingDraft((prev) => ({
+                            ...prev,
+                            announcementBarUrl: e.target.value,
+                          }))
+                        }
+                        placeholder="/support"
+                        className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2 font-mono text-xs"
+                      />
+                    </label>
+                    <p className="text-[11px] text-muted-foreground">
+                      Only internal app paths are accepted for this link. User notifications are still sent with the broadcast form above.
+                    </p>
+                    <button
+                      type="submit"
+                      disabled={savingSection === "branding"}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-brand px-5 py-2 text-xs font-semibold text-primary-foreground disabled:opacity-50"
+                    >
+                      <Save className="h-3.5 w-3.5" />
+                      {savingSection === "branding" ? "Saving…" : "Save Homepage Announcement"}
+                    </button>
+                  </form>
+                </Panel>
+
                 <Panel
                   title={`Global Notification System Settings (v${websiteConfig?.versions.notification_config ?? 1})`}
                 >
