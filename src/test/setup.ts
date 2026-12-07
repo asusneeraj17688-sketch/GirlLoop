@@ -84,6 +84,7 @@ vi.mock("@/server/supabase-admin", () => ({
   findWalletAccountByAppUserId: vi.fn(),
   getWalletOverviewData: vi.fn(),
   listAdminWalletData: vi.fn(),
+  listPersistentPremiumPaymentRequests: vi.fn(async () => []),
   requestWalletCredit: vi.fn(),
   reviewWalletCreditRequest: vi.fn(),
   setPersistentAccountBan: vi.fn(),
