@@ -70,6 +70,7 @@ import {
   reviewPersistentUserReport,
   resolvePersistentAppAccount,
   getPersistentAppAccountsByIds,
+  cleanupPersistentStaleFriendCalls,
   getPersistentActiveFriendCallForUser,
   getPersistentCallSignalCursor,
   getPersistentLatestFriendCallForUser,
@@ -1756,6 +1757,7 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
 
     if (method === "GET" && path === "/api/calls/active") {
       if (isPersistentAuthConfigured()) {
+        await cleanupPersistentStaleFriendCalls(currentUser.id);
         const call = await getPersistentActiveFriendCallForUser(currentUser.id);
         const [enriched] = call ? await hydratePersistentCallPeers(currentUser, [call]) : [];
         return jsonResponse({ call: enriched ?? null });
@@ -1813,6 +1815,7 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
           currentUser.id,
           account.app_user_id,
           body.callType,
+          settings.maxRingSeconds,
         );
         const [enriched] = await hydratePersistentCallPeers(currentUser, [call]);
         return jsonResponse({ call: enriched ?? call }, 201);

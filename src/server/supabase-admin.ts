@@ -596,6 +596,8 @@ export async function checkPersistentAuthStorage(): Promise<void> {
     "girlloop_notifications",
     "girlloop_notification_outbox",
     "girlloop_api_rate_limits",
+    "girlloop_call_sessions",
+    "girlloop_call_signals",
     "girlloop_referrals",
     "girlloop_website_settings",
     "girlloop_website_settings_history",
@@ -2454,6 +2456,7 @@ export async function startPersistentFriendCall(
   callerUserId: string,
   calleeUserId: string,
   callType: CallType,
+  ringTimeoutSeconds = 35,
 ): Promise<CallSession> {
   assertValidAppUserId(callerUserId, "caller");
   assertValidAppUserId(calleeUserId, "recipient");
@@ -2462,6 +2465,7 @@ export async function startPersistentFriendCall(
     p_caller_user_id: callerUserId,
     p_callee_user_id: calleeUserId,
     p_call_type: callType,
+    p_ring_timeout_seconds: Math.min(90, Math.max(15, Math.round(ringTimeoutSeconds))),
   });
   if (error) throwPersistentCallError(error, "The friend call could not be started.");
   if (!data || typeof data !== "object") {
@@ -2566,6 +2570,21 @@ export async function getPersistentLatestFriendCallForUser(
   if (!data) return null;
   const row = data as PersistentCallSessionRow;
   return { call: mapPersistentCall(row), updatedAt: row.updated_at };
+}
+
+export async function cleanupPersistentStaleFriendCalls(userId: string): Promise<number> {
+  assertValidAppUserId(userId, "user");
+  const client = getSupabaseAdminClient();
+  const { data, error } = await client.rpc("gl_call_cleanup_stale_sessions", {
+    p_user_id: userId,
+    p_limit: 100,
+  });
+  if (error) throwPersistentCallError(error, "Stale call sessions could not be cleaned up.");
+  const count = Number(data ?? 0);
+  if (!Number.isSafeInteger(count) || count < 0) {
+    throw new AppError(503, "The call cleanup result is invalid.", "INVALID_CALL_CLEANUP_RESULT");
+  }
+  return count;
 }
 
 export async function getPersistentActiveFriendCallForUser(

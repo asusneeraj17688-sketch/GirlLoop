@@ -69,6 +69,7 @@ describe("durable friend, block and direct-message routes", () => {
     vi.mocked(secureAdmin.persistPersistentAppAccount).mockResolvedValue(undefined);
     vi.mocked(secureAdmin.resolvePersistentAppAccount).mockResolvedValue(null);
     vi.mocked(secureAdmin.getPersistentAppAccountsByIds).mockResolvedValue([]);
+    vi.mocked(secureAdmin.cleanupPersistentStaleFriendCalls).mockResolvedValue(0);
     vi.mocked(secureAdmin.getPersistentActiveFriendCallForUser).mockResolvedValue(null);
     vi.mocked(secureAdmin.getPersistentLatestFriendCallForUser).mockResolvedValue(null);
     vi.mocked(secureAdmin.getPersistentCallSignalCursor).mockResolvedValue(0);
@@ -768,6 +769,7 @@ describe("durable friend, block and direct-message routes", () => {
       caller.user.id,
       friend.user.id,
       "video",
+      35,
     );
     expect(secureAdmin.listPersistentFriendshipsForUser).not.toHaveBeenCalled();
     expect(secureAdmin.listPersistentBlocksForUser).not.toHaveBeenCalled();
@@ -796,6 +798,7 @@ describe("durable friend, block and direct-message routes", () => {
       caller.user.id,
       friend.user.id,
       "audio",
+      35,
     );
   });
 
@@ -863,6 +866,21 @@ describe("durable friend, block and direct-message routes", () => {
     expect(response.status).toBe(400);
     expect(response.data.code).toBe("INVALID_CALL_TYPE");
     expect(secureAdmin.resolvePersistentAppAccount).not.toHaveBeenCalled();
+  });
+
+  it("cleans stale persistent calls before returning the active call", async () => {
+    const viewer = createAccount("CallSweepA");
+    enableStoredSession(viewer);
+    vi.mocked(secureAdmin.getPersistentActiveFriendCallForUser).mockResolvedValue(null);
+
+    const response = await apiJson<{ call: null }>("/api/calls/active", {
+      token: viewer.token,
+    });
+
+    expect(response.status).toBe(200);
+    expect(response.data.call).toBeNull();
+    expect(secureAdmin.cleanupPersistentStaleFriendCalls).toHaveBeenCalledWith(viewer.user.id);
+    expect(secureAdmin.getPersistentActiveFriendCallForUser).toHaveBeenCalledWith(viewer.user.id);
   });
 
   it("routes call transitions and WebRTC signals through persistent storage", async () => {
