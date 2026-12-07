@@ -25,9 +25,9 @@ export function sortFeaturedGroups<T extends Pick<CommunityGroup, "slug">>(group
   });
 }
 
-export function sortUserCreatedGroups<
-  T extends Pick<CommunityGroup, "memberCount" | "updatedAt">,
->(groups: T[]): T[] {
+export function sortUserCreatedGroups<T extends Pick<CommunityGroup, "memberCount" | "updatedAt">>(
+  groups: T[],
+): T[] {
   return [...groups].sort((a, b) => {
     const byMembers = b.memberCount - a.memberCount;
     if (byMembers !== 0) return byMembers;
