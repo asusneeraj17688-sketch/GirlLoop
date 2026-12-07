@@ -99,7 +99,11 @@ export function requestStagingTestWalletCredit(input: {
   const utrNumber = input.utrNumber.trim().toUpperCase().replace(/\s+/g, "");
 
   if (!Number.isSafeInteger(amount) || amount < 1 || amount > 50000) {
-    throw new AppError(400, "Enter a whole-number amount between ₹1 and ₹50,000.", "INVALID_AMOUNT");
+    throw new AppError(
+      400,
+      "Enter a whole-number amount between ₹1 and ₹50,000.",
+      "INVALID_AMOUNT",
+    );
   }
   if (!/^TEST[A-Z0-9]{6,20}$/.test(utrNumber)) {
     throw new AppError(
@@ -116,7 +120,11 @@ export function requestStagingTestWalletCredit(input: {
     );
   }
   if (usedTestReferences.has(utrNumber)) {
-    throw new AppError(409, "This staging test reference has already been submitted.", "DUPLICATE_UTR");
+    throw new AppError(
+      409,
+      "This staging test reference has already been submitted.",
+      "DUPLICATE_UTR",
+    );
   }
 
   const account = accountFor(input);
@@ -170,7 +178,11 @@ export function reviewStagingTestWalletCreditRequest(input: {
   const request = requests.get(input.requestId);
   if (!request) throw new AppError(404, "Staging test credit request not found.", "NOT_FOUND");
   if (request.status !== "pending") {
-    throw new AppError(400, "This staging test credit request was already reviewed.", "ALREADY_REVIEWED");
+    throw new AppError(
+      400,
+      "This staging test credit request was already reviewed.",
+      "ALREADY_REVIEWED",
+    );
   }
 
   const account = accounts.get(request.userEmail);
