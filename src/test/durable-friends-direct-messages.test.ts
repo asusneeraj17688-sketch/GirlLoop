@@ -469,4 +469,106 @@ describe("durable friend, block and direct-message routes", () => {
       }
     }
   });
+  it("normalizes profile interests and languages and rejects malformed list entries", async () => {
+    const viewer = createAccount("ProfileLists");
+    enableStoredSession(viewer);
+
+    const saved = await apiJson<{
+      user: { interests: string[]; preferredLanguages: string[] };
+    }>("/api/profile", {
+      method: "PATCH",
+      token: viewer.token,
+      body: {
+        interests: ["  Drawing ", "drawing", "Astronomy", ""],
+        preferredLanguages: [" Hindi ", "hindi", "English"],
+      },
+    });
+
+    expect(saved.status).toBe(200);
+    expect(saved.data.user.interests).toEqual(["Drawing", "Astronomy"]);
+    expect(saved.data.user.preferredLanguages).toEqual(["Hindi", "English"]);
+
+    const malformed = createAccount("ProfileMalformed");
+    enableStoredSession(malformed);
+    const rejected = await apiJson<{ code: string }>("/api/profile", {
+      method: "PATCH",
+      token: malformed.token,
+      body: { interests: ["Reading", 42] },
+    });
+
+    expect(rejected.status).toBe(400);
+    expect(rejected.data.code).toBe("INVALID_INTERESTS");
+    expect(serverStore.users.get(malformed.user.id)?.interests).toEqual([]);
+  });
+
+  it("rejects non-boolean privacy and notification preference values", async () => {
+    const viewer = createAccount("PreferenceValidation");
+    enableStoredSession(viewer);
+
+    const privacy = await apiJson<{ code: string }>("/api/settings/privacy", {
+      method: "PATCH",
+      token: viewer.token,
+      body: { online: "false" },
+    });
+    expect(privacy.status).toBe(400);
+    expect(privacy.data.code).toBe("INVALID_PRIVACY_SETTINGS");
+    expect(serverStore.users.get(viewer.user.id)?.privacySettings.online).toBe(true);
+
+    const notifications = await apiJson<{ code: string }>("/api/settings/notifications", {
+      method: "PATCH",
+      token: viewer.token,
+      body: { showMessagePreview: 1 },
+    });
+    expect(notifications.status).toBe(400);
+    expect(notifications.data.code).toBe("INVALID_NOTIFICATION_PREFERENCES");
+    expect(serverStore.users.get(viewer.user.id)?.notificationPreferences.showMessagePreview).toBe(
+      false,
+    );
+  });
+
+  it("keeps adult-only preference filters unavailable to teen profiles", async () => {
+    const teen = createAccount("TeenProfile", 16);
+    enableStoredSession(teen);
+
+    const response = await apiJson<{ code: string }>("/api/profile", {
+      method: "PATCH",
+      token: teen.token,
+      body: { preferredMatchGender: "female" },
+    });
+
+    expect(response.status).toBe(403);
+    expect(response.data.code).toBe("ADULT_ONLY_FEATURE");
+    expect(serverStore.users.get(teen.user.id)?.preferredMatchGender).toBe("any");
+  });
+
+  it("rejects self-block requests before contacting persistent storage", async () => {
+    const viewer = createAccount("SelfBlock");
+    enableStoredSession(viewer);
+
+    const response = await apiJson<{ code: string }>("/api/friends/block", {
+      method: "POST",
+      token: viewer.token,
+      body: { userId: viewer.user.id },
+    });
+
+    expect(response.status).toBe(400);
+    expect(response.data.code).toBe("INVALID_TARGET");
+    expect(secureAdmin.createPersistentUserBlock).not.toHaveBeenCalled();
+  });
+
+  it("rejects unknown friend-request response actions instead of silently declining", async () => {
+    const viewer = createAccount("InvalidFriendAction");
+    enableStoredSession(viewer);
+
+    const response = await apiJson<{ code: string }>("/api/friends/respond", {
+      method: "POST",
+      token: viewer.token,
+      body: { friendshipId: crypto.randomUUID(), action: "approve" },
+    });
+
+    expect(response.status).toBe(400);
+    expect(response.data.code).toBe("INVALID_ACTION");
+    expect(secureAdmin.respondPersistentFriendship).not.toHaveBeenCalled();
+  });
+
 });
