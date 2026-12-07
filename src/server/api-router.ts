@@ -167,10 +167,33 @@ async function requestTargetsAllowlistedAdmin(request: Request): Promise<boolean
   }
 }
 
+function isAllowlistedStagingLoginEmail(email: unknown): boolean {
+  return (
+    process.env["STAGING_LOGIN_ENABLED"] === "true" &&
+    emailMatchesAllowlist(normalizedEmail(email), process.env["STAGING_LOGIN_EMAILS"])
+  );
+}
+
+function isAllowlistedStagingSignupEmail(email: unknown): boolean {
+  return (
+    isAllowlistedStagingLoginEmail(email) &&
+    process.env["STAGING_TEST_SIGNUP_ENABLED"] === "true"
+  );
+}
+
 async function requestTargetsAllowlistedStagingLogin(request: Request): Promise<boolean> {
   try {
     const body = await readJson<{ email?: unknown }>(request.clone());
-    return emailMatchesAllowlist(normalizedEmail(body.email), process.env["STAGING_LOGIN_EMAILS"]);
+    return isAllowlistedStagingLoginEmail(body.email);
+  } catch {
+    return false;
+  }
+}
+
+async function requestTargetsAllowlistedStagingSignup(request: Request): Promise<boolean> {
+  try {
+    const body = await readJson<{ email?: unknown }>(request.clone());
+    return isAllowlistedStagingSignupEmail(body.email);
   } catch {
     return false;
   }
@@ -461,16 +484,21 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     (await requestTargetsAllowlistedAdmin(request));
   const allowlistedStagingLoginDuringHold =
     isProductionLaunchHeld() &&
-    process.env["STAGING_LOGIN_ENABLED"] === "true" &&
     method === "POST" &&
     path === "/api/auth/login" &&
     (await requestTargetsAllowlistedStagingLogin(request));
+  const allowlistedStagingSignupDuringHold =
+    isProductionLaunchHeld() &&
+    method === "POST" &&
+    path === "/api/auth/signup" &&
+    (await requestTargetsAllowlistedStagingSignup(request));
 
   if (
     isProductionLaunchHeld() &&
     !isSafeDuringProductionLaunchHold(method, path) &&
     !allowlistedAdminLoginDuringHold &&
-    !allowlistedStagingLoginDuringHold
+    !allowlistedStagingLoginDuringHold &&
+    !allowlistedStagingSignupDuringHold
   ) {
     return jsonResponse(
       {
@@ -852,6 +880,13 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         interests?: string[];
         referralCode?: string;
       }>(request);
+      if (isProductionLaunchHeld() && !isAllowlistedStagingSignupEmail(body.email)) {
+        throw new AppError(
+          403,
+          "Staging sign-up is limited to configured test email addresses.",
+          "STAGING_SIGNUP_NOT_ALLOWED",
+        );
+      }
       if (body.referralCode !== undefined && typeof body.referralCode !== "string") {
         throw new AppError(400, "The referral code must be text.", "INVALID_REFERRAL");
       }
@@ -923,7 +958,8 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       if (
         isProductionLaunchHeld() &&
         result.user.role !== "admin" &&
-        result.user.role !== "super_admin"
+        result.user.role !== "super_admin" &&
+        !isAllowlistedStagingLoginEmail(body.email)
       ) {
         serverStore.logout(result.token);
         throw new AppError(
