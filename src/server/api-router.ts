@@ -1411,12 +1411,16 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
 
     if (method === "POST" && path === "/api/friends/request") {
       const body = await readJson<{ target?: string }>(request);
+      const target = typeof body.target === "string" ? body.target.trim() : "";
+      if (!target) {
+        throw new AppError(400, "Choose a user to add.", "INVALID_TARGET");
+      }
       if (!isPersistentAuthConfigured()) {
-        const item = serverStore.sendFriendRequest(currentUser, body.target ?? "");
+        const item = serverStore.sendFriendRequest(currentUser, target);
         return jsonResponse({ request: item }, 201);
       }
 
-      const account = await resolvePersistentAppAccount(body.target ?? "");
+      const account = await resolvePersistentAppAccount(target);
       if (!account) throw new AppError(404, "User not found.", "USER_NOT_FOUND");
       serverStore.hydratePersistentAccount(account.profile_data, account.password_hash);
       const friendship = await requestPersistentFriendship(currentUser.id, account.app_user_id);
@@ -1438,7 +1442,10 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       const body = await readJson<{ friendshipId?: string; action?: "accept" | "decline" }>(
         request,
       );
-      const action = body.action === "accept" ? "accept" : "decline";
+      if (body.action !== "accept" && body.action !== "decline") {
+        throw new AppError(400, "Choose accept or decline.", "INVALID_ACTION");
+      }
+      const action = body.action;
       if (!isPersistentAuthConfigured()) {
         serverStore.respondFriendRequest(currentUser, body.friendshipId ?? "", action);
         return jsonResponse({ ok: true });
@@ -1459,12 +1466,16 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
 
     if (method === "POST" && path === "/api/friends/block") {
       const body = await readJson<{ userId?: string }>(request);
+      const targetId = typeof body.userId === "string" ? body.userId.trim() : "";
+      if (!targetId || targetId === currentUser.id) {
+        throw new AppError(400, "Choose another account to block.", "INVALID_TARGET");
+      }
       if (!isPersistentAuthConfigured()) {
-        serverStore.blockUser(currentUser, body.userId ?? "");
+        serverStore.blockUser(currentUser, targetId);
         return jsonResponse({ ok: true });
       }
 
-      const account = await resolvePersistentAppAccount(body.userId ?? "");
+      const account = await resolvePersistentAppAccount(targetId);
       if (!account) throw new AppError(404, "User not found.", "USER_NOT_FOUND");
       serverStore.hydratePersistentAccount(account.profile_data, account.password_hash);
       await createPersistentUserBlock(currentUser.id, account.app_user_id);
@@ -1474,12 +1485,16 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
 
     if (method === "POST" && path === "/api/friends/unblock") {
       const body = await readJson<{ userId?: string }>(request);
+      const targetId = typeof body.userId === "string" ? body.userId.trim() : "";
+      if (!targetId || targetId === currentUser.id) {
+        throw new AppError(400, "Choose another account to unblock.", "INVALID_TARGET");
+      }
       if (!isPersistentAuthConfigured()) {
-        serverStore.unblockUser(currentUser, body.userId ?? "");
+        serverStore.unblockUser(currentUser, targetId);
         return jsonResponse({ ok: true });
       }
 
-      const account = await resolvePersistentAppAccount(body.userId ?? "");
+      const account = await resolvePersistentAppAccount(targetId);
       if (!account) throw new AppError(404, "User not found.", "USER_NOT_FOUND");
       await removePersistentUserBlock(currentUser.id, account.app_user_id);
       serverStore.unblockUser(currentUser, account.app_user_id);
@@ -2111,13 +2126,46 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         reason?: string;
         details?: string;
       }>(request);
+      const source = body.source ?? "friend_call";
+      if (!["friend_call", "random_video", "profile"].includes(source)) {
+        throw new AppError(400, "Invalid report source.", "INVALID_SOURCE");
+      }
+      if (typeof body.reportedUserId !== "string" || !body.reportedUserId.trim()) {
+        throw new AppError(400, "Choose a user to report.", "INVALID_TARGET");
+      }
+      if (body.reportedUserId.trim() === currentUser.id) {
+        throw new AppError(400, "You cannot report yourself.", "INVALID_TARGET");
+      }
+      if (typeof body.reason !== "string" || !body.reason.trim() || body.reason.trim().length > 120) {
+        throw new AppError(400, "Please provide a short report reason.", "INVALID_REASON");
+      }
+      if (body.details !== undefined && typeof body.details !== "string") {
+        throw new AppError(400, "Report details must be text.", "INVALID_DETAILS");
+      }
+      if (typeof body.details === "string" && body.details.trim().length > 1000) {
+        throw new AppError(400, "Report details must be 1000 characters or fewer.", "INVALID_DETAILS");
+      }
+      if (
+        body.callId !== undefined &&
+        body.callId !== null &&
+        (typeof body.callId !== "string" || body.callId.length > 120)
+      ) {
+        throw new AppError(400, "Invalid call reference.", "INVALID_CALL_REFERENCE");
+      }
+      if (
+        body.callType !== undefined &&
+        body.callType !== null &&
+        !["audio", "video", "random_video"].includes(body.callType)
+      ) {
+        throw new AppError(400, "Invalid call type.", "INVALID_CALL_TYPE");
+      }
       const reportInput = {
-        source: body.source ?? "friend_call",
-        reportedUserId: body.reportedUserId ?? "",
+        source,
+        reportedUserId: body.reportedUserId.trim(),
         callId: body.callId ?? null,
         callType: body.callType ?? null,
-        reason: body.reason ?? "",
-        details: body.details ?? "",
+        reason: body.reason.trim(),
+        details: (body.details ?? "").trim(),
       };
       const report = isPersistentAuthConfigured()
         ? await createPersistentUserReport(currentUser, reportInput)
@@ -2343,6 +2391,14 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         restrictRandomVideo?: boolean;
         banUser?: boolean;
       }>(request);
+      for (const flag of [body.restrictCalls, body.restrictRandomVideo, body.banUser]) {
+        if (flag !== undefined && typeof flag !== "boolean") {
+          throw new AppError(400, "Moderation actions must be true or false.", "INVALID_ACTION");
+        }
+      }
+      if (body.adminNotes !== undefined && typeof body.adminNotes !== "string") {
+        throw new AppError(400, "Moderator notes must be text.", "INVALID_ADMIN_NOTES");
+      }
       const reviewInput = {
         admin: currentUser,
         reportId,
@@ -2438,6 +2494,10 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         action?: "activate" | "extend" | "revoke";
         days?: number;
       }>(request);
+      const premiumAction = body.action ?? "activate";
+      if (!["activate", "extend", "revoke"].includes(premiumAction)) {
+        throw new AppError(400, "Invalid Premium action.", "INVALID_ACTION");
+      }
       await hydratePersistentAccountIfMissing(targetId);
       const target = serverStore.users.get(targetId);
       if (isStagingTesterModeEnabled()) {
@@ -2449,16 +2509,14 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
           );
         }
         const user = serverStore.adminManageStagingTestPremium(currentUser, targetId, {
-          action:
-            body.action === "revoke" ? "revoke" : body.action === "extend" ? "extend" : "activate",
+          action: premiumAction,
           ...(body.days !== undefined ? { days: body.days } : {}),
         });
         if (isPersistentAuthConfigured()) persistenceUserIds.add(targetId);
         return jsonResponse({ user, stagingTestEntitlement: true });
       }
       const user = serverStore.adminManageUserPremium(currentUser, targetId, {
-        action:
-          body.action === "revoke" ? "revoke" : body.action === "extend" ? "extend" : "activate",
+        action: premiumAction,
         ...(body.days !== undefined ? { days: body.days } : {}),
       });
       if (isPersistentAuthConfigured()) persistenceUserIds.add(targetId);
