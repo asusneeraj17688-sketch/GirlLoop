@@ -298,6 +298,76 @@ describe("private initial Super Admin bootstrap", () => {
     disconnect();
   });
 
+  it("allows an allowlisted staging test account to sign up during the launch hold", async () => {
+    vi.mocked(secureAdmin.isPersistentAuthConfigured).mockReturnValue(false);
+    vi.stubEnv("STAGING_LOGIN_ENABLED", "true");
+    vi.stubEnv("STAGING_TEST_SIGNUP_ENABLED", "true");
+    const email = `staging-test-${crypto.randomUUID()}@example.test`;
+    vi.stubEnv("STAGING_LOGIN_EMAILS", email);
+    vi.mocked(secureAdmin.assertAccountNotBanned).mockResolvedValue(undefined);
+
+    const result = await apiJson<{
+      user: { email: string; role: string };
+      token: string;
+    }>("/api/auth/signup", {
+      method: "POST",
+      body: {
+        email,
+        password: "LongMemberPassword123!",
+        username: "StagingMember",
+        gender: "female",
+        age: 16,
+      },
+    });
+
+    expect(result.status).toBe(201);
+    expect(result.data.user).toMatchObject({ email, role: "user" });
+    expect(result.data.token).toBeTruthy();
+    expect(result.headers.get("set-cookie")).toContain("HttpOnly");
+  });
+
+  it("keeps staging sign-up closed for emails outside the staging allowlist", async () => {
+    vi.stubEnv("STAGING_LOGIN_ENABLED", "true");
+    vi.stubEnv("STAGING_TEST_SIGNUP_ENABLED", "true");
+    vi.stubEnv("STAGING_LOGIN_EMAILS", "approved-staging@example.test");
+
+    const result = await apiJson<{ code: string }>("/api/auth/signup", {
+      method: "POST",
+      body: {
+        email: "not-approved@example.test",
+        password: "LongMemberPassword123!",
+        username: "NotApproved",
+        gender: "female",
+        age: 16,
+      },
+    });
+
+    expect(result.status).toBe(503);
+    expect(result.data.code).toBe("PUBLIC_LAUNCH_HOLD");
+  });
+
+  it("allows an allowlisted staging member to sign in during the launch hold", async () => {
+    vi.mocked(secureAdmin.isPersistentAuthConfigured).mockReturnValue(false);
+    vi.stubEnv("STAGING_LOGIN_ENABLED", "true");
+    const email = `staging-login-${crypto.randomUUID()}@example.test`;
+    vi.stubEnv("STAGING_LOGIN_EMAILS", email);
+    const account = serverStore.signup({
+      email,
+      password: "LongMemberPassword123!",
+      username: "StagingLogin",
+      gender: "female",
+    });
+
+    const result = await apiJson<{ user: { email: string; role: string } }>("/api/auth/login", {
+      method: "POST",
+      body: { email, password: "LongMemberPassword123!" },
+    });
+
+    expect(account.user.role).toBe("user");
+    expect(result.status).toBe(200);
+    expect(result.data.user).toMatchObject({ email, role: "user" });
+  });
+
   it("does not let an allowlisted regular account sign in during the launch hold", async () => {
     vi.mocked(secureAdmin.isPersistentAuthConfigured).mockReturnValue(false);
     const email = "old-regular-account@example.test";
