@@ -342,6 +342,17 @@ export function AppShell({
             </div>
           </div>
         )}
+        {websiteConfig.branding.announcementBarEnabled &&
+          websiteConfig.branding.announcementBarText.trim() && (
+            <div className="border-b border-primary/20 bg-primary/10 px-4 py-2 text-center text-xs text-foreground md:px-8">
+              <a
+                href={websiteConfig.branding.announcementBarUrl || "/support"}
+                className="font-medium hover:underline"
+              >
+                {websiteConfig.branding.announcementBarText}
+              </a>
+            </div>
+          )}
         <main className="min-w-0 flex-1 px-4 py-6 md:px-8">{children}</main>
         <footer className="border-t border-border px-4 py-4 text-xs text-muted-foreground md:px-8">
           <div className="flex flex-wrap items-center justify-between gap-2">
