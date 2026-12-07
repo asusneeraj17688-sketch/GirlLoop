@@ -366,3 +366,52 @@ Branch: `stage-29-account-scoped-login-rate-limits`
 ## Limits and release decision
 
 Rate limiting is defense-in-depth, not account takeover prevention or production launch approval. The production launch hold, stranger chat/video disablement, and payment gateway removal must remain active. Provider-backed age assurance, independent teen-safety approval, and privacy/jurisdiction review remain outstanding. Staging and CI validation do not authorize public release.
+
+## 2026-12-07 continuation update — staging verification
+
+This addendum supersedes older branch-specific counts above where they differ. It records only work and observations verified on 7 December 2026.
+
+### Latest tested staging revision
+
+- Staging branch: `stage-29-account-scoped-login-rate-limits`
+- Tested commit: `86a957fe8b6cf25fc95c33dee8ad6106997c6b4b`
+- CI push run #983 and PR run #984 both passed:
+  - Formatting: passed.
+  - ESLint: passed (existing react-refresh warnings remain; no lint errors).
+  - Production build: passed.
+  - Production launch-hold smoke test: passed.
+  - Staging QA: 12 files, 146 tests passed.
+  - Unit suite: 25 files, 202 tests passed.
+- Render staging deployment `dep-dcbf4bl6e07s73e309kg` is confirmed live for commit `86a957f`. The instance log reports it listening on port 10000. External HTTP checks from this environment could not resolve the staging hostname, so the public health endpoint has not been independently verified here.
+
+### Additional application changes
+
+- Friend workflows now include request send, accept, reject, cancel and remove coverage. The latest staging QA suite passed these cases.
+- Profile-photo selection now accepts JPG, PNG and WebP, resizes to a maximum 320-pixel dimension, tries WebP compression qualities, targets approximately 10 KB where feasible, and falls back only up to the existing 300 KB stored-image limit. The UI reports the actual compressed size and supports removing the photo.
+- Profile photos are still stored as base64 in the existing profile record. This is **not** Supabase Storage integration; no Storage bucket exists in the staging project. A Storage implementation still needs a deliberate ownership/read-access design and end-to-end upload/retrieval testing.
+- Direct-message read receipts are not implemented. The direct-message table has no recipient-read timestamp; the UI must not display a fabricated “Seen” state.
+- Presence counters remain based on real presence records. No fabricated accounts or activity counts were inserted.
+
+### Staging Supabase observations
+
+- Staging project: `suciwzjforsnhklfwcvm`. Production project `bobrhaixjifhxjsxeabj` was not modified.
+- Staging migration history contains 27 recorded migrations through `20261207145531_friend_username_prefix_search`.
+- The Storage bucket query returned zero buckets. Profile-picture Storage work is therefore incomplete.
+- Supabase security advisors report:
+  - 26 informational `RLS Enabled No Policy` findings on private server-side tables. These tables are intended to be accessed by the trusted server using the service-role client, not directly by browser roles; do not add broad public policies just to silence the advisory.
+  - Leaked Password Protection is disabled (warning).
+- Performance advisors report four foreign keys without covering indexes: two on `girlloop_call_signals`, one on `girlloop_premium_utr_requests`, and one on `girlloop_user_reports`. Review and apply through a reviewed staging migration before production; unused-index notices should not trigger automatic deletion.
+- No Storage bucket, production migration, or production data change was made during this continuation.
+
+### Production launch decision
+
+**Still not approved for public production launch.** The automated launch-hold smoke test confirms the production-mode server keeps launch readiness closed until all three blockers are resolved: age-assurance provider integration, teen-safety review sign-off, and privacy/jurisdiction review sign-off. Random stranger chat/video and online checkout/UPI/QR funding remain disabled. This application should continue as a moderated, accepted-friend community until the safety and legal review is complete.
+
+### Remaining technical verification
+
+- Independently verify staging `/api/health` and `/api/ready` from a normal browser/network; this execution environment could not resolve the staging hostname.
+- Configure and test Supabase Storage with a documented profile-image access model.
+- Add message read receipts only with a recipient-authorized database field/API and multi-user integration tests.
+- Review the four missing FK indexes and leaked-password protection setting.
+- Exercise admin operations with an authorized staging admin account and verify all audit-log paths.
+- Complete migration/rollback rehearsal, production environment review, backup verification, and operational monitoring before any production release.
