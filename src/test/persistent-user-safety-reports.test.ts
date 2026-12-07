@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CallReport } from "@/lib/types";
 import { handleApiRequest } from "@/server/api-router";
 import * as secureAdmin from "@/server/supabase-admin";
-import { serverStore } from "@/server/store";
+import { AppError, serverStore } from "@/server/store";
 
 function createAccount(label: string) {
   const suffix = crypto.randomUUID().replace(/-/g, "").slice(0, 10);
@@ -189,4 +189,65 @@ describe("persistent user safety reports", () => {
       }),
     );
   });
+  it("rejects self-reports before writing to persistent storage", async () => {
+    const reporter = createAccount("SelfReporter");
+    enableStoredSession(reporter);
+
+    const response = await apiJson<{ code: string }>("/api/reports/call", {
+      method: "POST",
+      token: reporter.token,
+      body: {
+        source: "profile",
+        reportedUserId: reporter.user.id,
+        reason: "Testing self-report rejection",
+      },
+    });
+
+    expect(response.status).toBe(400);
+    expect(response.data.code).toBe("INVALID_TARGET");
+    expect(secureAdmin.createPersistentUserReport).not.toHaveBeenCalled();
+  });
+
+  it("rejects string-valued moderation flags before a report can be reviewed", async () => {
+    const admin = createAccount("StrictReportAdmin");
+    const storedAdmin = serverStore.users.get(admin.user.id);
+    if (!storedAdmin) throw new Error("Test administrator account missing");
+    storedAdmin.role = "admin";
+    enableStoredSession(admin);
+    const report = makeReport({ reportedUserId: crypto.randomUUID() });
+
+    const response = await apiJson<{ code: string }>("/api/admin/reports/" + report.id, {
+      method: "PATCH",
+      token: admin.token,
+      body: { status: "action_taken", banUser: "false" },
+    });
+
+    expect(response.status).toBe(400);
+    expect(response.data.code).toBe("INVALID_ACTION");
+    expect(secureAdmin.reviewPersistentUserReport).not.toHaveBeenCalled();
+  });
+
+  it("fails closed when the in-memory moderator receives a non-boolean action", async () => {
+    vi.mocked(secureAdmin.isPersistentAuthConfigured).mockReturnValue(false);
+    const admin = createAccount("MemoryReportAdmin");
+    const target = createAccount("MemoryReportTarget");
+    const storedAdmin = serverStore.users.get(admin.user.id);
+    const storedReporter = serverStore.users.get(target.user.id);
+    if (!storedAdmin || !storedReporter) throw new Error("Test accounts were not initialized");
+    storedAdmin.role = "admin";
+    const report = serverStore.submitCallReport(storedReporter, {
+      source: "profile",
+      reportedUserId: storedAdmin.id,
+      reason: "Validation test",
+    });
+
+    expect(() =>
+      serverStore.reviewCallReport(storedAdmin, report.id, {
+        status: "action_taken",
+        banUser: "false" as unknown as boolean,
+      }),
+    ).toThrowError(AppError);
+    expect(storedAdmin.isBanned).toBe(false);
+  });
+
 });
