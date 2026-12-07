@@ -1579,10 +1579,7 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         friendshipId,
         requesterUserId: currentUser.id,
       });
-      serverStore.notifyPersistentFriendshipChanged(
-        currentUser.id,
-        friendship.addressee_user_id,
-      );
+      serverStore.notifyPersistentFriendshipChanged(currentUser.id, friendship.addressee_user_id);
       return jsonResponse({ ok: true });
     }
 
