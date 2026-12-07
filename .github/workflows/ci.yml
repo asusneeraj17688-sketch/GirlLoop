@@ -59,6 +59,8 @@ jobs:
           src/test/persistent-website-settings.test.ts
           src/test/durable-friends-direct-messages.test.ts
           src/test/calling-and-interests.test.ts
+          src/test/age-and-random-video.test.ts
+          src/test/premium-and-loop.test.ts
           src/test/persistent-groups.test.ts
           src/test/api-rate-limit.test.ts
           src/test/server-response-security.test.ts

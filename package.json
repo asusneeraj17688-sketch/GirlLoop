@@ -11,7 +11,7 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "test": "vitest run",
-    "qa:staging": "vitest run src/test/persistent-user-safety-reports.test.ts src/test/calling-and-interests.test.ts src/test/admin-bootstrap.test.ts src/test/admin-wallet-and-bans.test.ts src/test/durable-friends-direct-messages.test.ts src/test/final-upgrade.test.ts src/test/wallet-groups-referrals-ads.test.ts src/test/launch-gates.test.ts src/test/production-safety-gates.test.ts src/test/staging-tester-features.test.ts",
+    "qa:staging": "vitest run src/test/persistent-user-safety-reports.test.ts src/test/calling-and-interests.test.ts src/test/age-and-random-video.test.ts src/test/premium-and-loop.test.ts src/test/admin-bootstrap.test.ts src/test/admin-wallet-and-bans.test.ts src/test/durable-friends-direct-messages.test.ts src/test/final-upgrade.test.ts src/test/wallet-groups-referrals-ads.test.ts src/test/launch-gates.test.ts src/test/production-safety-gates.test.ts src/test/staging-tester-features.test.ts",
     "test:watch": "vitest",
     "start": "node .output/server/index.mjs",
     "worker:notifications": "node src/workers/notification-outbox-worker.mjs"

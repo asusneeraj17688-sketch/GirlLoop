@@ -111,57 +111,81 @@ describe("Age verification, non-unique Name + Age, guest access, live presence, 
     expect(adultGuest.user.username).toBe("Nova");
   });
 
-  it("blocks minors from Random Video Chat and matches two separate adult users with WebRTC signaling", () => {
-    const teenRes = serverStore.verifyAge({ age: 16, name: "Chloe", gender: "female" });
-    const teenUser = serverStore.requireUser(teenRes.token);
-
-    // Minor is strictly blocked from random video chat
-    const teenAvail = serverStore.getRandomVideoAvailability(teenUser);
-    expect(teenAvail.eligible).toBe(false);
-    expect(() => serverStore.joinRandomVideoQueue(teenUser)).toThrowError(
-      /restricted to verified adults/i,
-    );
-
-    // Two separate eligible adults (one guest + one registered)
-    const adult1Res = serverStore.verifyAge({ age: 24, name: "rv_guest_24", gender: "female" });
-    const adult2Res = serverStore.signup({
-      email: "rv_adult2@example.com",
+  it("blocks stranger matching at the service boundary for guest, registered, and Premium accounts", () => {
+    const guestRes = serverStore.verifyAge({ age: 24, name: "GuestGuard", gender: "female" });
+    const premiumRes = serverStore.signup({
+      email: "premium_guard@example.com",
       password: "password123",
-      username: "rv_adult2",
-      gender: "both",
+      username: "PremiumGuard",
+      gender: "male",
       age: 25,
-      interests: [],
     });
+    const guest = serverStore.requireUser(guestRes.token);
+    const premium = serverStore.requireUser(premiumRes.token);
 
-    const adult1 = serverStore.requireUser(adult1Res.token);
-    const adult2 = serverStore.requireUser(adult2Res.token);
+    vi.stubEnv("ADMIN_EMAILS", "premium_guard@example.com");
+    serverStore.claimAdmin(premium);
+    serverStore.adminManageUserPremium(premium, premium.id, { action: "activate" });
 
-    const join1 = serverStore.joinRandomVideoQueue(adult1);
-    expect(join1.status).toBe("searching");
-    expect(join1.session).toBeNull();
-
-    const join2 = serverStore.joinRandomVideoQueue(adult2);
-    expect(join2.status).toBe("matched");
-    expect(join2.session).not.toBeNull();
-    const session = join2.session!;
-
-    // Relay offer / answer / ice signals
-    expect(() =>
-      serverStore.relayRandomVideoSignal(adult1, session.id, "offer", {
-        type: "offer",
-        sdp: "fake-sdp-offer",
-      }),
-    ).not.toThrow();
-
-    const connected = serverStore.markRandomVideoConnected(adult2, session.id);
-    expect(connected.status).toBe("connected");
-
-    // Next skips current partner cleanly & puts caller back to searching
-    const afterNext = serverStore.nextRandomVideo(adult1, session.id);
-    expect(afterNext.status).toBe("searching");
-
-    // Clean up queue
-    serverStore.leaveRandomVideoQueue(adult1);
+    expect(serverStore.getRandomVideoAvailability(guest)).toMatchObject({
+      enabled: false,
+      eligible: false,
+      activeSessionsCount: 0,
+    });
+    for (const user of [guest, premium]) {
+      expect(() => serverStore.joinRandomVideoQueue(user)).toThrowError(
+        expect.objectContaining({ code: "SAFE_MODE_DISABLED" }),
+      );
+      expect(() => serverStore.leaveRandomVideoQueue(user)).toThrowError(
+        expect.objectContaining({ code: "SAFE_MODE_DISABLED" }),
+      );
+      expect(() => serverStore.heartbeatRandomVideoQueue(user)).toThrowError(
+        expect.objectContaining({ code: "SAFE_MODE_DISABLED" }),
+      );
+      expect(() => serverStore.nextRandomVideo(user)).toThrowError(
+        expect.objectContaining({ code: "SAFE_MODE_DISABLED" }),
+      );
+      expect(() => serverStore.endRandomVideoSession(user, "not-a-session")).toThrowError(
+        expect.objectContaining({ code: "SAFE_MODE_DISABLED" }),
+      );
+      expect(() => serverStore.markRandomVideoConnected(user, "not-a-session")).toThrowError(
+        expect.objectContaining({ code: "SAFE_MODE_DISABLED" }),
+      );
+      expect(() => serverStore.markRandomVideoReconnecting(user, "not-a-session")).toThrowError(
+        expect.objectContaining({ code: "SAFE_MODE_DISABLED" }),
+      );
+      expect(() => serverStore.heartbeatRandomVideoSession(user, "not-a-session")).toThrowError(
+        expect.objectContaining({ code: "SAFE_MODE_DISABLED" }),
+      );
+      expect(() =>
+        serverStore.relayRandomVideoSignal(user, "not-a-session", "offer", {}),
+      ).toThrowError(expect.objectContaining({ code: "SAFE_MODE_DISABLED" }));
+      expect(() => serverStore.joinRandomChatQueue(user)).toThrowError(
+        expect.objectContaining({ code: "SAFE_MODE_DISABLED" }),
+      );
+      expect(() => serverStore.leaveRandomChatQueue(user)).toThrowError(
+        expect.objectContaining({ code: "SAFE_MODE_DISABLED" }),
+      );
+      expect(() => serverStore.heartbeatRandomChatQueue(user)).toThrowError(
+        expect.objectContaining({ code: "SAFE_MODE_DISABLED" }),
+      );
+      expect(() => serverStore.nextRandomChat(user)).toThrowError(
+        expect.objectContaining({ code: "SAFE_MODE_DISABLED" }),
+      );
+      expect(() => serverStore.sendRandomChatMessage(user, "not-a-session", "hello")).toThrowError(
+        expect.objectContaining({ code: "SAFE_MODE_DISABLED" }),
+      );
+      expect(() => serverStore.endRandomChatSession(user, "not-a-session")).toThrowError(
+        expect.objectContaining({ code: "SAFE_MODE_DISABLED" }),
+      );
+    }
+    expect(serverStore.getActiveRandomChat(guest)).toBeNull();
+    expect(serverStore.getRandomVideoAvailability(null)).toMatchObject({
+      enabled: false,
+      eligible: false,
+      waitingCount: 0,
+      activeSessionsCount: 0,
+    });
   });
 
   it("supports admin age-request approval, moderation settings, active session termination, and toggling random video", () => {
@@ -201,10 +225,15 @@ describe("Age verification, non-unique Name + Age, guest access, live presence, 
       audioCallingEnabled: true,
     });
     expect(settings.randomVideoEnabled).toBe(false);
-    expect(() => serverStore.joinRandomVideoQueue(requester)).toThrowError(/disabled/i);
+    expect(() => serverStore.joinRandomVideoQueue(requester)).toThrowError(
+      expect.objectContaining({ code: "SAFE_MODE_DISABLED" }),
+    );
 
     // Re-enable for live overview stats
     serverStore.updateCallingSettings(admin, { randomVideoEnabled: true });
+    expect(() => serverStore.joinRandomVideoQueue(requester)).toThrowError(
+      expect.objectContaining({ code: "SAFE_MODE_DISABLED" }),
+    );
     const mod = serverStore.updateModerationSettings(admin, {
       autoRestrictThreshold: 2,
       filterOffensiveLanguage: true,

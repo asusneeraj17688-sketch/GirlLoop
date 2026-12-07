@@ -72,6 +72,75 @@ describe("production safety gates", () => {
     });
   });
 
+  it("rejects stranger entry points for anonymous, guest, authenticated, and Premium access", async () => {
+    const guest = serverStore.verifyAge({ age: 24, name: "RouteGuest", gender: "female" });
+    const member = serverStore.signup({
+      email: "route_member@example.com",
+      password: "password123",
+      username: "RouteMember",
+      gender: "male",
+      age: 24,
+    });
+    const adminAuth = serverStore.signup({
+      email: "route_admin@example.com",
+      password: "password123",
+      username: "RouteAdmin",
+      gender: "female",
+      age: 30,
+    });
+    const premium = serverStore.signup({
+      email: "route_premium@example.com",
+      password: "password123",
+      username: "RoutePremium",
+      gender: "female",
+      age: 27,
+    });
+    const admin = serverStore.requireUser(adminAuth.token);
+    const storedAdmin = serverStore.users.get(admin.id);
+    if (!storedAdmin) throw new Error("Test administrator account missing");
+    storedAdmin.role = "admin";
+    serverStore.adminManageUserPremium(admin, premium.user.id, { action: "activate" });
+
+    const tokens = [null, guest.token, member.token, premium.token];
+    const routes = [
+      ["GET", "/api/random-chat/active"],
+      ["POST", "/api/random-chat/join"],
+      ["POST", "/api/random-chat/next"],
+      ["GET", "/api/random-video/availability"],
+      ["POST", "/api/random-video/join"],
+    ] as const;
+    for (const token of tokens) {
+      for (const [method, path] of routes) {
+        const response = await handleApiRequest(
+          new Request(`https://girlloop.example${path}`, {
+            method,
+            ...(token ? { headers: { authorization: `Bearer ${token}` } } : {}),
+          }),
+        );
+        expect(response?.status).toBe(410);
+        await expect(response?.json()).resolves.toMatchObject({ code: "SAFE_MODE_DISABLED" });
+      }
+    }
+  });
+
+  it("keeps the existing realtime transport authenticated SSE, not a WebSocket matching path", async () => {
+    const member = serverStore.signup({
+      email: "sse_member@example.com",
+      password: "password123",
+      username: "SseMember",
+      gender: "female",
+      age: 24,
+    });
+    const response = await handleApiRequest(
+      new Request("https://girlloop.example/api/realtime/stream", {
+        headers: { authorization: `Bearer ${member.token}` },
+      }),
+    );
+    expect(response?.status).toBe(200);
+    expect(response?.headers.get("content-type")).toContain("text/event-stream");
+    await response?.body?.cancel();
+  });
+
   it.each([
     "/api/payments/webhook",
     "/api/wallet/topup/order",

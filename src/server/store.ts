@@ -2640,12 +2640,77 @@ class GirlLoopStore {
     return this.toPublicCall(user, call);
   }
 
+  private validateFriendCallSignal(
+    signalType: CallSignalType,
+    payload: Record<string, unknown>,
+  ): void {
+    const allowedTypes = new Set<CallSignalType>([
+      "offer",
+      "answer",
+      "ice-candidate",
+      "ringing",
+      "renegotiate",
+      "media-state",
+      "hangup",
+    ]);
+    if (!allowedTypes.has(signalType)) {
+      throw new AppError(400, "Unsupported call signal type.", "INVALID_SIGNAL_TYPE");
+    }
+    if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+      throw new AppError(400, "Call signal payload must be an object.", "INVALID_SIGNAL_PAYLOAD");
+    }
+
+    let serialized: string;
+    try {
+      const encoded = JSON.stringify(payload);
+      if (typeof encoded !== "string") {
+        throw new Error("Call signal payload did not serialize.");
+      }
+      serialized = encoded;
+    } catch {
+      throw new AppError(400, "Call signal payload is invalid.", "INVALID_SIGNAL_PAYLOAD");
+    }
+    if (new TextEncoder().encode(serialized).byteLength > 64 * 1024) {
+      throw new AppError(413, "Call signal payload exceeds 64 KB.", "SIGNAL_TOO_LARGE");
+    }
+
+    if (signalType === "offer" || signalType === "answer" || signalType === "renegotiate") {
+      const sdp = payload["sdp"];
+      if (
+        !sdp ||
+        typeof sdp !== "object" ||
+        Array.isArray(sdp) ||
+        !["offer", "answer", "pranswer", "rollback"].includes(
+          String((sdp as Record<string, unknown>)["type"]),
+        ) ||
+        typeof (sdp as Record<string, unknown>)["sdp"] !== "string" ||
+        ((sdp as Record<string, unknown>)["sdp"] as string).length > 48 * 1024
+      ) {
+        throw new AppError(400, "Call SDP payload is malformed.", "INVALID_SIGNAL_PAYLOAD");
+      }
+    }
+
+    if (signalType === "ice-candidate") {
+      const candidate = payload["candidate"];
+      if (
+        !candidate ||
+        typeof candidate !== "object" ||
+        Array.isArray(candidate) ||
+        typeof (candidate as Record<string, unknown>)["candidate"] !== "string" ||
+        ((candidate as Record<string, unknown>)["candidate"] as string).length > 8 * 1024
+      ) {
+        throw new AppError(400, "ICE candidate payload is malformed.", "INVALID_SIGNAL_PAYLOAD");
+      }
+    }
+  }
+
   relaySignal(
     user: StoredUser,
     callId: string,
     signalType: CallSignalType,
     payload: Record<string, unknown>,
   ): void {
+    this.validateFriendCallSignal(signalType, payload);
     const call = this.requireCallParticipant(user, callId);
     if (!ACTIVE_CALL_STATUSES.has(call.status) && signalType !== "hangup") {
       throw new AppError(409, "Call is no longer active.", "CALL_INACTIVE");
@@ -2743,101 +2808,29 @@ class GirlLoopStore {
     }
   }
 
+  private assertStrangerInteractionsDisabled(): never {
+    throw new AppError(
+      410,
+      "Random stranger chat and video are unavailable while the safety launch gate is active.",
+      "SAFE_MODE_DISABLED",
+    );
+  }
+
   // ==================== RANDOM VIDEO CHAT (ADULT-ONLY WEBRTC) ====================
 
   getRandomVideoAvailability(user: StoredUser | null): RandomVideoAvailability {
-    this.cleanupStaleRandomVideo();
-    let realActiveSessions = 0;
-    for (const s of this.randomVideoSessions.values()) {
-      if (ACTIVE_RANDOM_VIDEO_STATUSES.has(s.status)) realActiveSessions++;
-    }
-    const activeSessionsCount = this.callingSettings.randomVideoEnabled ? realActiveSessions : 0;
-
-    if (!this.callingSettings.randomVideoEnabled) {
-      return {
-        enabled: false,
-        eligible: false,
-        reasonIfBlocked: "Random Video Chat is currently disabled by an administrator.",
-        waitingCount: this.randomVideoQueue.length,
-        activeSessionsCount,
-      };
-    }
-
-    if (!user) {
-      return {
-        enabled: true,
-        eligible: false,
-        reasonIfBlocked: "Verify your age (18+) to start Random Video Chat.",
-        waitingCount: this.randomVideoQueue.length,
-        activeSessionsCount,
-      };
-    }
-
-    if (!user.ageVerified) {
-      return {
-        enabled: true,
-        eligible: false,
-        reasonIfBlocked: "Complete age verification to unlock Random Video Chat.",
-        waitingCount: this.randomVideoQueue.length,
-        activeSessionsCount,
-      };
-    }
-
-    if (this.moderationSettings.randomVideoAdultOnly && user.ageGroup !== "adult") {
-      return {
-        enabled: true,
-        eligible: false,
-        reasonIfBlocked:
-          "Random Video Chat is strictly 18+ only. Teen accounts use moderated text chats and community rooms for safety.",
-        waitingCount: this.randomVideoQueue.length,
-        activeSessionsCount,
-      };
-    }
-
-    if (user.isBanned || user.callRestricted || user.randomVideoRestricted) {
-      return {
-        enabled: true,
-        eligible: false,
-        reasonIfBlocked: "Video chat access is currently restricted on your account.",
-        waitingCount: this.randomVideoQueue.length,
-        activeSessionsCount,
-      };
-    }
-
     return {
-      enabled: true,
-      eligible: true,
-      reasonIfBlocked: null,
-      waitingCount: this.randomVideoQueue.length,
-      activeSessionsCount,
+      enabled: false,
+      eligible: false,
+      reasonIfBlocked:
+        "Random stranger video is disabled pending independent age-assurance and safety approval.",
+      waitingCount: 0,
+      activeSessionsCount: 0,
     };
   }
 
   private assertRandomVideoEligible(user: StoredUser) {
-    if (!this.callingSettings.randomVideoEnabled) {
-      throw new AppError(
-        403,
-        "Random Video Chat is currently disabled by an administrator.",
-        "RANDOM_VIDEO_DISABLED",
-      );
-    }
-    if (!user.ageVerified) {
-      throw new AppError(403, "Age verification is required.", "AGE_VERIFICATION_REQUIRED");
-    }
-    if (this.moderationSettings.randomVideoAdultOnly && user.ageGroup !== "adult") {
-      throw new AppError(
-        403,
-        "Random Video Chat is restricted to verified adults (18+) only. Minors are never matched into stranger video chat.",
-        "ADULT_ONLY_FEATURE",
-      );
-    }
-    if (user.isBanned || user.callRestricted || user.randomVideoRestricted) {
-      throw new AppError(
-        403,
-        "Your Random Video Chat access is restricted by moderation.",
-        "RANDOM_VIDEO_RESTRICTED",
-      );
-    }
+    return this.assertStrangerInteractionsDisabled();
   }
 
   private findActiveRandomVideoForUser(userId: string): StoredRandomVideoSession | undefined {
@@ -2972,7 +2965,9 @@ class GirlLoopStore {
       preferredGender?: PreferredMatchGender | string;
       preferredAgeRange?: PreferredAdultAgeRange | string;
     },
-  ): { status: "searching" | "matched"; session: RandomVideoSession | null } {
+  ): {
+    return this.assertStrangerInteractionsDisabled();
+  } {
     this.cleanupStaleRandomVideo();
     this.assertRandomVideoEligible(user);
     const { preferredGender, preferredAgeRange } = this.resolveMatchFilters(user, prefs);
@@ -3092,10 +3087,12 @@ class GirlLoopStore {
   }
 
   leaveRandomVideoQueue(user: StoredUser): void {
-    this.randomVideoQueue = this.randomVideoQueue.filter((q) => q.userId !== user.id);
+    return this.assertStrangerInteractionsDisabled();
   }
 
-  heartbeatRandomVideoQueue(user: StoredUser): { waiting: boolean; queueCount: number } {
+  heartbeatRandomVideoQueue(user: StoredUser): {
+    return this.assertStrangerInteractionsDisabled();
+  } {
     this.cleanupStaleRandomVideo();
     const entry = this.randomVideoQueue.find((q) => q.userId === user.id);
     if (entry) entry.lastSeenAt = Date.now();
@@ -3109,7 +3106,9 @@ class GirlLoopStore {
       preferredGender?: PreferredMatchGender | string;
       preferredAgeRange?: PreferredAdultAgeRange | string;
     },
-  ): { status: "searching" | "matched"; session: RandomVideoSession | null } {
+  ): {
+    return this.assertStrangerInteractionsDisabled();
+  } {
     let previousPeerId: string | undefined;
     if (sessionId) {
       const s = this.randomVideoSessions.get(sessionId);
@@ -3128,38 +3127,19 @@ class GirlLoopStore {
     sessionId: string,
     reason = "hangup",
   ): RandomVideoSession {
-    const s = this.requireRandomVideoParticipant(user, sessionId);
-    if (ACTIVE_RANDOM_VIDEO_STATUSES.has(s.status)) {
-      this.forceEndRandomVideo(s, "ended", reason);
-    }
-    return this.toPublicRandomVideo(user, s);
+    return this.assertStrangerInteractionsDisabled();
   }
 
   markRandomVideoConnected(user: StoredUser, sessionId: string): RandomVideoSession {
-    const s = this.requireRandomVideoParticipant(user, sessionId);
-    if (ACTIVE_RANDOM_VIDEO_STATUSES.has(s.status)) {
-      if (!s.connectedAt) s.connectedAt = new Date().toISOString();
-      s.status = "connected";
-      this.touchRandomVideoHeartbeat(user.id, s);
-      this.broadcastRandomVideoState(s);
-    }
-    return this.toPublicRandomVideo(user, s);
+    return this.assertStrangerInteractionsDisabled();
   }
 
   markRandomVideoReconnecting(user: StoredUser, sessionId: string): RandomVideoSession {
-    const s = this.requireRandomVideoParticipant(user, sessionId);
-    if (s.status === "connected" || s.status === "connecting") {
-      s.status = "reconnecting";
-      this.touchRandomVideoHeartbeat(user.id, s);
-      this.broadcastRandomVideoState(s);
-    }
-    return this.toPublicRandomVideo(user, s);
+    return this.assertStrangerInteractionsDisabled();
   }
 
   heartbeatRandomVideoSession(user: StoredUser, sessionId: string): RandomVideoSession {
-    const s = this.requireRandomVideoParticipant(user, sessionId);
-    this.touchRandomVideoHeartbeat(user.id, s);
-    return this.toPublicRandomVideo(user, s);
+    return this.assertStrangerInteractionsDisabled();
   }
 
   relayRandomVideoSignal(
@@ -3168,22 +3148,7 @@ class GirlLoopStore {
     signalType: Exclude<CallSignalType, "ringing">,
     payload: Record<string, unknown>,
   ): void {
-    const s = this.requireRandomVideoParticipant(user, sessionId);
-    if (!ACTIVE_RANDOM_VIDEO_STATUSES.has(s.status) && signalType !== "hangup") {
-      throw new AppError(409, "Video chat session has ended.", "SESSION_INACTIVE");
-    }
-    const recipientId = s.callerId === user.id ? s.calleeId : s.callerId;
-    this.touchRandomVideoHeartbeat(user.id, s);
-
-    const signal: RandomVideoSignalPayload = {
-      sessionId,
-      senderId: user.id,
-      recipientId,
-      signalType,
-      payload,
-      createdAt: new Date().toISOString(),
-    };
-    this.emit(recipientId, { type: "random-video:signal", signal });
+    return this.assertStrangerInteractionsDisabled();
   }
 
   private requireRandomVideoParticipant(
@@ -4574,9 +4539,7 @@ class GirlLoopStore {
   }
 
   getActiveRandomChat(user: StoredUser): RandomChatSession | null {
-    this.cleanupStaleRandomChat();
-    const s = this.findActiveRandomChatForUser(user.id);
-    return s ? this.toPublicRandomChat(user, s) : null;
+    return null;
   }
 
   joinRandomChatQueue(
@@ -4586,7 +4549,9 @@ class GirlLoopStore {
       preferredGender?: PreferredMatchGender | string;
       preferredAgeRange?: PreferredAdultAgeRange | string;
     },
-  ): { status: "searching" | "matched"; session: RandomChatSession | null } {
+  ): {
+    return this.assertStrangerInteractionsDisabled();
+  } {
     this.cleanupStaleRandomChat();
     if (user.chatRestricted) {
       throw new AppError(403, "Your chat access is restricted by moderation.", "CHAT_RESTRICTED");
@@ -4699,13 +4664,11 @@ class GirlLoopStore {
   }
 
   leaveRandomChatQueue(user: StoredUser) {
-    this.randomChatQueue = this.randomChatQueue.filter((q) => q.userId !== user.id);
+    return this.assertStrangerInteractionsDisabled();
   }
 
   heartbeatRandomChatQueue(user: StoredUser): {
-    waiting: boolean;
-    queueCount: number;
-    session: RandomChatSession | null;
+    return this.assertStrangerInteractionsDisabled();
   } {
     this.cleanupStaleRandomChat();
     const active = this.findActiveRandomChatForUser(user.id);
@@ -4725,51 +4688,11 @@ class GirlLoopStore {
   }
 
   sendRandomChatMessage(user: StoredUser, sessionId: string, body: string): RandomChatMessage {
-    const s = this.randomChatSessions.get(sessionId);
-    if (!s || (s.userAId !== user.id && s.userBId !== user.id)) {
-      throw new AppError(404, "Chat session not found.", "SESSION_NOT_FOUND");
-    }
-    if (s.status !== "connected") {
-      throw new AppError(409, "Chat session has ended.", "SESSION_ENDED");
-    }
-    const clean = body.trim();
-    if (!clean || clean.length > 2000) {
-      throw new AppError(400, "Message must be 1–2000 characters.", "INVALID_MESSAGE");
-    }
-    if (this.moderationSettings.blockStrangersLinks && /https?:\/\/|www\./i.test(clean)) {
-      throw new AppError(
-        400,
-        "Links are disabled in stranger chat for your safety.",
-        "LINKS_BLOCKED",
-      );
-    }
-    const now = Date.now();
-    if (s.userAId === user.id) s.userALastSeenAt = now;
-    if (s.userBId === user.id) s.userBLastSeenAt = now;
-
-    const msg: RandomChatMessage = {
-      id: crypto.randomUUID(),
-      sessionId: s.id,
-      senderId: user.id,
-      body: clean,
-      createdAt: new Date(now).toISOString(),
-    };
-    s.messages.push(msg);
-    this.emit(s.userAId, { type: "random-chat:message", message: msg });
-    this.emit(s.userBId, { type: "random-chat:message", message: msg });
-    return msg;
+    return this.assertStrangerInteractionsDisabled();
   }
 
   endRandomChatSession(user: StoredUser, sessionId: string, reason = "ended") {
-    const s = this.randomChatSessions.get(sessionId);
-    if (!s || (s.userAId !== user.id && s.userBId !== user.id)) return;
-    if (s.status !== "ended") {
-      s.status = "ended";
-      s.endedAt = new Date().toISOString();
-      s.endReason = reason;
-      this.emit(s.userAId, { type: "random-chat:ended", sessionId: s.id, reason });
-      this.emit(s.userBId, { type: "random-chat:ended", sessionId: s.id, reason });
-    }
+    return this.assertStrangerInteractionsDisabled();
   }
 
   private pickSkipTransitionMessage(): { skipMessage: string | null; skipDurationMs: number } {
@@ -4796,51 +4719,7 @@ class GirlLoopStore {
       countSkip?: boolean;
     },
   ): RandomChatSkipResult {
-    let previousPeerId: string | undefined;
-    let counted = false;
-    if (sessionId) {
-      const s = this.randomChatSessions.get(sessionId);
-      if (s && (s.userAId === user.id || s.userBId === user.id)) {
-        previousPeerId = s.userAId === user.id ? s.userBId : s.userAId;
-        if (s.status === "connected") {
-          counted = true;
-        }
-        this.endRandomChatSession(user, sessionId, "next_skipped");
-      }
-    }
-    if (!counted && prefs?.countSkip) {
-      counted = true;
-    }
-
-    if (counted) {
-      user.chatSkipCount = (user.chatSkipCount ?? 0) + 1;
-    }
-
-    const everyN = Math.max(1, this.chatExperienceSettings.promoEveryNSkips || 5);
-    const isFreeUser = !this.isUserPremiumActive(user);
-    const lastPromoAt = this.lastSkipPromoAtCount.get(user.id) ?? 0;
-    const showPremiumPromo =
-      counted &&
-      isFreeUser &&
-      this.chatExperienceSettings.promoEnabled &&
-      user.chatSkipCount > 0 &&
-      user.chatSkipCount % everyN === 0 &&
-      lastPromoAt !== user.chatSkipCount;
-
-    if (showPremiumPromo) {
-      this.lastSkipPromoAtCount.set(user.id, user.chatSkipCount);
-    }
-
-    const joinRes = this.joinRandomChatQueue(user, previousPeerId, prefs);
-    const transition = this.pickSkipTransitionMessage();
-
-    return {
-      ...joinRes,
-      chatSkipCount: user.chatSkipCount,
-      showPremiumPromo,
-      skipMessage: transition.skipMessage,
-      skipDurationMs: transition.skipDurationMs,
-    };
+    return this.assertStrangerInteractionsDisabled();
   }
 
   cleanupStaleRandomChat() {
