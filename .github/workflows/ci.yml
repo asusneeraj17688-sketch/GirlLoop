@@ -73,6 +73,7 @@ jobs:
           src/test/presence-count.test.ts
           src/components/gl/AppShell.tsx
           src/components/gl/CallOverlay.tsx
+          src/routes/__root.tsx
           src/routes/friends.tsx
           src/routes/messages.tsx
           src/styles.css
