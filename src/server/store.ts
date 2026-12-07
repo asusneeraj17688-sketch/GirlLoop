@@ -6403,7 +6403,38 @@ class GirlLoopStore {
       if (p.footerText !== undefined)
         this.brandingSettings.footerText = p.footerText.trim().slice(0, 180);
       if (p.contactEmail !== undefined) {
-        this.brandingSettings.contactEmail = p.contactEmail.trim().slice(0, 120);
+        const email = p.contactEmail.trim().slice(0, 120);
+        if (email && !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) {
+          throw new AppError(400, "Enter a valid support email address.", "INVALID_SUPPORT_EMAIL");
+        }
+        this.brandingSettings.contactEmail = email;
+      }
+      if (p.supportPhone !== undefined) {
+        const phone = p.supportPhone.trim().replace(/[^\\d+().\\-\\s]/g, "").slice(0, 32);
+        const digits = phone.replace(/\\D/g, "").length;
+        if (phone && (!/^\\+?[\\d\\s().-]{7,32}$/.test(phone) || digits < 7 || digits > 15)) {
+          throw new AppError(400, "Enter a valid support phone number.", "INVALID_SUPPORT_PHONE");
+        }
+        this.brandingSettings.supportPhone = phone;
+      }
+      if (p.telegramUrl !== undefined) {
+        this.brandingSettings.telegramUrl = this.validateOptionalUrl(p.telegramUrl, "Telegram URL");
+      }
+      if (p.redditUrl !== undefined) {
+        this.brandingSettings.redditUrl = this.validateOptionalUrl(p.redditUrl, "Reddit URL");
+      }
+      if (p.announcementBarEnabled !== undefined) {
+        this.brandingSettings.announcementBarEnabled = Boolean(p.announcementBarEnabled);
+      }
+      if (p.announcementBarText !== undefined) {
+        this.brandingSettings.announcementBarText = p.announcementBarText.trim().slice(0, 180);
+      }
+      if (p.announcementBarUrl !== undefined) {
+        const target = p.announcementBarUrl.trim().slice(0, 180);
+        if (target && (!target.startsWith("/") || target.startsWith("//"))) {
+          throw new AppError(400, "Announcement links must stay inside the app.", "INVALID_ANNOUNCEMENT_URL");
+        }
+        this.brandingSettings.announcementBarUrl = target || "/support";
       }
       if (p.supportUrl !== undefined) {
         this.brandingSettings.supportUrl = this.validateOptionalUrl(p.supportUrl, "Support URL");
