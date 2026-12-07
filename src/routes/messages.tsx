@@ -553,7 +553,7 @@ function Messages() {
                 messages.map((m) => {
                   const mine = m.senderId === user.id;
                   return (
-                    <div key={m.id} className={`flex ${mine ? "justify-end" : "justify-start"}`}>
+                    <div key={m.id} className={`flex flex-col ${mine ? "items-end" : "items-start"}`}>
                       <p
                         className={`max-w-[75%] rounded-2xl px-4 py-2 text-sm ${
                           mine
@@ -563,6 +563,9 @@ function Messages() {
                       >
                         {m.body}
                       </p>
+                      {mine && (
+                        <span className="mt-1 px-1 text-[10px] text-muted-foreground">✓ Sent</span>
+                      )}
                     </div>
                   );
                 })
