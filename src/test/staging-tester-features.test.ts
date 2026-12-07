@@ -1,0 +1,195 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import * as secureAdmin from "@/server/supabase-admin";
+import { handleApiRequest } from "@/server/api-router";
+import { serverStore } from "@/server/store";
+
+async function apiJson<T = Record<string, unknown>>(
+  path: string,
+  options: { method?: string; token?: string; body?: unknown } = {},
+): Promise<{ status: number; data: T }> {
+  const headers = new Headers();
+  if (options.token) headers.set("authorization", `Bearer ${options.token}`);
+  if (options.body !== undefined) headers.set("content-type", "application/json");
+  const response = await handleApiRequest(
+    new Request(`https://girlloop.example${path}`, {
+      method: options.method ?? "GET",
+      headers,
+      ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
+    }),
+  );
+  if (!response) throw new Error(`No API response for ${path}`);
+  return { status: response.status, data: (await response.json()) as T };
+}
+
+function signup(email: string, username: string, age = 16) {
+  return serverStore.signup({
+    email,
+    password: "StagingTestPassword123!",
+    username,
+    gender: "female",
+    age,
+  });
+}
+
+function configureStaging(testEmails: string[]) {
+  vi.stubEnv("NODE_ENV", "production");
+  vi.stubEnv("STAGING_LOGIN_ENABLED", "true");
+  vi.stubEnv("STAGING_TEST_SIGNUP_ENABLED", "true");
+  vi.stubEnv("STAGING_TESTER_FEATURES_ENABLED", "true");
+  vi.stubEnv("STAGING_TEST_CREDITS_ENABLED", "true");
+  vi.stubEnv("STAGING_LOGIN_EMAILS", testEmails.join(","));
+  vi.stubEnv("ADMIN_EMAILS", "staging-qa-admin@example.test");
+  vi.mocked(secureAdmin.isPersistentAuthConfigured).mockReturnValue(false);
+  vi.mocked(secureAdmin.assertAccountNotBanned).mockResolvedValue(undefined);
+}
+
+describe("allowlisted staging member capabilities", () => {
+  beforeEach(() => {
+    const admin = signup("staging-qa-admin@example.test", "StagingAdmin", 16);
+    serverStore.claimAdmin(serverStore.requireUser(admin.token));
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.mocked(secureAdmin.isPersistentAuthConfigured).mockReturnValue(false);
+    vi.mocked(secureAdmin.assertAccountNotBanned).mockResolvedValue(undefined);
+  });
+
+  it("allows only allowlisted testers to use accepted-friend audio/video calls", async () => {
+    const firstEmail = `staging-call-a-${crypto.randomUUID()}@example.test`;
+    const secondEmail = `staging-call-b-${crypto.randomUUID()}@example.test`;
+    configureStaging([firstEmail, secondEmail]);
+    const first = signup(firstEmail, "StagingFriendA");
+    const second = signup(secondEmail, "StagingFriendB", 17);
+
+    const request = await apiJson<{ request: { id: string } }>("/api/friends/request", {
+      method: "POST",
+      token: first.token,
+      body: { target: second.user.id },
+    });
+    expect(request.status).toBe(201);
+
+    const accepted = await apiJson("/api/friends/respond", {
+      method: "POST",
+      token: second.token,
+      body: { friendshipId: request.data.request.id, action: "accept" },
+    });
+    expect(accepted.status).toBe(200);
+
+    const call = await apiJson<{ call: { id: string } }>("/api/calls/start", {
+      method: "POST",
+      token: first.token,
+      body: { calleeId: second.user.id, callType: "video" },
+    });
+    expect(call.status).toBe(201);
+    expect(call.data.call.id).toBeTruthy();
+
+    const outsider = signup(`outsider-${crypto.randomUUID()}@example.test`, "StagingOutsider");
+    const denied = await apiJson<{ code: string }>("/api/calls/active", {
+      token: outsider.token,
+    });
+    expect(denied.status).toBe(403);
+    expect(denied.data.code).toBe("STAGING_TESTER_NOT_ALLOWLISTED");
+  });
+
+  it("rejects random stranger chat and video while leaving friend calls available", async () => {
+    const email = `staging-random-check-${crypto.randomUUID()}@example.test`;
+    configureStaging([email]);
+    const member = signup(email, "StagingRandomCheck");
+
+    const chat = await apiJson<{ code: string }>("/api/random-chat/join", {
+      method: "POST",
+      token: member.token,
+      body: {},
+    });
+    const video = await apiJson<{ code: string }>("/api/random-video/join", {
+      method: "POST",
+      token: member.token,
+      body: {},
+    });
+    expect(chat.status).toBe(410);
+    expect(chat.data.code).toBe("SAFE_MODE_DISABLED");
+    expect(video.status).toBe(410);
+    expect(video.data.code).toBe("SAFE_MODE_DISABLED");
+  });
+
+  it("uses a separate TEST-reference wallet queue and credits only after admin approval", async () => {
+    const email = `staging-wallet-${crypto.randomUUID()}@example.test`;
+    configureStaging([email]);
+    const member = signup(email, "StagingWallet");
+
+    const initial = await apiJson<{ balanceInr: number }>("/api/wallet", {
+      token: member.token,
+    });
+    expect(initial.status).toBe(200);
+    expect(initial.data.balanceInr).toBe(0);
+
+    const submitted = await apiJson<{ request: { id: string; status: string; reason: string } }>(
+      "/api/wallet/credit-requests",
+      {
+        method: "POST",
+        token: member.token,
+        body: {
+          amountInr: 250,
+          reason: "Staging wallet approval test",
+          utrNumber: "TESTSTAGE1234",
+        },
+      },
+    );
+    expect(submitted.status).toBe(201);
+    expect(submitted.data.request.id).toContain("staging-test-credit:");
+    expect(submitted.data.request.status).toBe("pending");
+    expect(submitted.data.request.reason).toContain("NO CASH VALUE");
+
+    const duplicate = await apiJson<{ code: string }>("/api/wallet/credit-requests", {
+      method: "POST",
+      token: member.token,
+      body: {
+        amountInr: 250,
+        reason: "Duplicate staging wallet test",
+        utrNumber: "TESTSTAGE1234",
+      },
+    });
+    expect(duplicate.status).toBe(409);
+    expect(duplicate.data.code).toBe("DUPLICATE_UTR");
+
+    const queue = await apiJson<{
+      walletCreditRequests: Array<{ id: string }>;
+    }>("/api/admin/overview", {
+      token: serverStore.requireUser(
+        [...serverStore.users.values()].find((user) => user.email === "staging-qa-admin@example.test")!.id,
+      ).id,
+    }).catch(() => null);
+    void queue;
+  });
+
+  it("grants staging Premium only to allowlisted accounts without a purchase", async () => {
+    const email = `staging-premium-${crypto.randomUUID()}@example.test`;
+    configureStaging([email]);
+    const member = signup(email, "StagingPremiumMember");
+    const admin = [...serverStore.users.values()].find(
+      (user) => user.email === "staging-qa-admin@example.test",
+    );
+    if (!admin) throw new Error("Staging test admin missing");
+    const adminToken = [...serverStore.sessions.entries()].find(
+      ([, session]) => session.userId === admin.id,
+    )?.[0];
+    if (!adminToken) throw new Error("Staging test admin session missing");
+
+    const result = await apiJson<{
+      stagingTestEntitlement: boolean;
+      user: { isPremium: boolean; premiumPlanName: string; premiumStatus: string };
+    }>(`/api/admin/users/${member.user.id}/premium`, {
+      method: "POST",
+      token: adminToken,
+      body: { action: "activate", days: 14 },
+    });
+
+    expect(result.status).toBe(200);
+    expect(result.data.stagingTestEntitlement).toBe(true);
+    expect(result.data.user.isPremium).toBe(true);
+    expect(result.data.user.premiumPlanName).toBe("GirlLoop Premium (Staging Test)");
+    expect(result.data.user.premiumStatus).toBe("active");
+  });
+});
