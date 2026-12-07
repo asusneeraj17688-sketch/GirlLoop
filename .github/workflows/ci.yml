@@ -47,6 +47,9 @@ jobs:
           src/server/ice-config.ts
           src/server/supabase-admin.ts
           src/server/store.ts
+          src/server/staging-features.ts
+          src/server/staging-test-wallet.ts
+          src/test/staging-tester-features.test.ts
           src/workers/notification-outbox-worker.mjs
           src/workers/notification-outbox-core.mjs
           src/test/setup.ts
