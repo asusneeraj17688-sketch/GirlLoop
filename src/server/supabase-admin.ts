@@ -744,37 +744,6 @@ export async function getPersistentReferralRecordsForUser(
   return ((data ?? []) as DbReferral[]).map(mapPersistentReferral);
 }
 
-export async function reversePersistentReferralReward(input: {
-  referralId: string;
-  reason: string;
-  adminEmail: string;
-}): Promise<ReferralRecord> {
-  if (!UUID_PATTERN.test(input.referralId)) {
-    throw new AppError(400, "Invalid referral identifier.", "INVALID_ID");
-  }
-  const reason = input.reason.trim().slice(0, 200);
-  if (reason.length < 3) {
-    throw new AppError(400, "A reversal reason of at least 3 characters is required.", "INVALID_REASON");
-  }
-  const adminEmail = normalizeEmail(input.adminEmail);
-  if (!adminEmail || adminEmail.length > 254) {
-    throw new AppError(400, "A valid administrator identity is required.", "INVALID_ADMIN");
-  }
-
-  const { data, error } = await getSupabaseAdminClient().rpc("gl_referral_reverse", {
-    p_referral_id: input.referralId,
-    p_reason: reason,
-    p_admin_email: adminEmail,
-  });
-  if (error) throwDatabaseError(error, "The referral reversal could not be saved.");
-
-  const result = data as { referral?: DbReferral } | null;
-  if (!result?.referral || typeof result.referral !== "object") {
-    throw new AppError(503, "The referral reversal was not confirmed.", "REFERRAL_WRITE_UNCONFIRMED");
-  }
-  return mapPersistentReferral(result.referral);
-}
-
 export async function getPersistentWebsiteSettings(
   options: { includeHistory?: boolean } = {},
   client: SupabaseClient = getSupabaseAdminClient(),
