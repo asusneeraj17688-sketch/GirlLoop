@@ -20,7 +20,12 @@ function SupportPage() {
       icon: Phone,
     },
     { label: "Telegram", value: support.telegramUrl, href: support.telegramUrl, icon: Send },
-    { label: "Instagram", value: support.instagramUrl, href: support.instagramUrl, icon: Instagram },
+    {
+      label: "Instagram",
+      value: support.instagramUrl,
+      href: support.instagramUrl,
+      icon: Instagram,
+    },
     { label: "X / Twitter", value: support.twitterUrl, href: support.twitterUrl, icon: AtSign },
     { label: "Reddit", value: support.redditUrl, href: support.redditUrl, icon: MessageCircle },
     {
@@ -36,8 +41,8 @@ function SupportPage() {
       <div className="mx-auto max-w-3xl space-y-4">
         <Panel>
           <p className="text-sm text-muted-foreground">
-            Use an official channel below for account, accessibility, or safety support. Never
-            share your password, login codes, or payment credentials with anyone.
+            Use an official channel below for account, accessibility, or safety support. Never share
+            your password, login codes, or payment credentials with anyone.
           </p>
         </Panel>
         {contacts.length === 0 ? (
