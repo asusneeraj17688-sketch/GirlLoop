@@ -1230,6 +1230,18 @@ export async function getPersistentAppAccountsByIds(
   return (data ?? []) as PersistentAppAccountRow[];
 }
 
+export async function listPersistentAppAccountsForAdmin(): Promise<PersistentAppAccountRow[]> {
+  const client = getSupabaseAdminClient();
+  const { data, error } = await client
+    .from("girlloop_app_accounts")
+    .select("app_user_id,email,username,password_hash,is_guest,profile_data,created_at,updated_at")
+    .order("created_at", { ascending: false })
+    .limit(500);
+
+  if (error) throwDatabaseError(error, "Administrator account records could not be loaded.");
+  return (data ?? []) as PersistentAppAccountRow[];
+}
+
 export async function listPersistentFriendshipsForUser(
   userId: string,
 ): Promise<PersistentFriendshipRow[]> {
