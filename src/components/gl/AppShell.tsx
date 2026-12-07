@@ -210,7 +210,7 @@ export function AppShell({
   if (
     requireAgeGate &&
     !loading &&
-    (!user || (!user.ageVerified && !user.isStagingTestAccount && !isOperationsOnlyAccount))
+    (!user || (!user.ageVerified && !isOperationsOnlyAccount))
   ) {
     return <AgeGateScreen />;
   }

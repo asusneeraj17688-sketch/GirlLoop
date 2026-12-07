@@ -21,8 +21,6 @@ const SAFE_DURING_LAUNCH_HOLD = new Set([
   "POST /api/auth/logout-all",
   "POST /api/reports/call",
   "POST /api/admin/bootstrap",
-  // This endpoint has a fixed staging-project, private-token, and exact-email guard.
-  "POST /api/staging/test-accounts",
   // Existing friend-only social features. Their database RPCs enforce
   // same-age relationships, accepted requests, account status, and blocks.
   "GET /api/friends",

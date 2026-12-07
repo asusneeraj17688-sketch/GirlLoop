@@ -353,83 +353,6 @@ async function restorePersistentSession(token: string | null): Promise<void> {
   serverStore.restorePersistentSession(token, saved.app_user_id, Date.parse(saved.expires_at));
 }
 
-function isConfiguredStagingSupabaseProject(): boolean {
-  try {
-    return (
-      new URL(process.env["SUPABASE_URL"] ?? "").hostname === "suciwzjforsnhklfwcvm.supabase.co"
-    );
-  } catch {
-    return false;
-  }
-}
-
-function getStagingTestAccountEmails(): string[] {
-  return Array.from(
-    new Set(
-      (process.env["STAGING_TEST_ACCOUNT_EMAILS"] ?? "")
-        .split(",")
-        .map((entry) => normalizedEmail(entry))
-        .filter(Boolean),
-    ),
-  );
-}
-
-function isConfiguredStagingTestAccountEmail(email: string): boolean {
-  const emails = getStagingTestAccountEmails();
-  return (
-    emails.length === 2 &&
-    emails.includes(normalizedEmail(email)) &&
-    emails.every((entry) => emailMatchesAllowlist(entry, process.env["STAGING_LOGIN_EMAILS"]))
-  );
-}
-
-function isConfiguredStagingTestEnvironment(): boolean {
-  return (
-    process.env["STAGING_LOGIN_ENABLED"] === "true" &&
-    isPersistentAuthConfigured() &&
-    isConfiguredStagingSupabaseProject() &&
-    getStagingTestAccountEmails().length === 2
-  );
-}
-
-function isStagingTestAccountProvisioningEnabled(): boolean {
-  return (
-    process.env["STAGING_TEST_ACCOUNT_PROVISIONING_ENABLED"] === "true" &&
-    isConfiguredStagingTestEnvironment()
-  );
-}
-
-async function requestUsesAllowlistedStagingTestAccount(request: Request): Promise<boolean> {
-  if (!isConfiguredStagingTestEnvironment()) return false;
-  const token = getAuthToken(request).token;
-  if (!token) return false;
-  try {
-    const saved = await findPersistentAppSession(token);
-    const profile = saved?.account?.profile_data as Record<string, unknown> | undefined;
-    return (
-      profile?.["isStagingTestAccount"] === true &&
-      isConfiguredStagingTestAccountEmail(normalizedEmail(profile["email"]))
-    );
-  } catch {
-    return false;
-  }
-}
-
-function assertStagingTestAccountPeer(
-  currentUser: { isStagingTestAccount?: boolean },
-  targetProfile: Record<string, unknown>,
-): void {
-  const currentIsTest = currentUser.isStagingTestAccount === true;
-  const targetIsTest = targetProfile["isStagingTestAccount"] === true;
-  if (currentIsTest !== targetIsTest) {
-    throw new AppError(
-      403,
-      "Staging QA accounts can connect only to the other allowlisted QA account.",
-      "STAGING_TEST_ACCOUNT_SCOPE",
-    );
-  }
-}
-
 async function persistUserAndSession(userId: string, token: string): Promise<void> {
   if (!isPersistentAuthConfigured()) return;
   const snapshot = serverStore.getPersistentAccountSnapshot(userId);
@@ -516,18 +439,12 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     method === "POST" &&
     path === "/api/auth/login" &&
     (await requestTargetsAllowlistedStagingLogin(request));
-  const allowlistedStagingMemberReadDuringHold =
-    isProductionLaunchHeld() &&
-    ((method === "GET" && (path === "/api/wallet" || path === "/api/discovery")) ||
-      (method === "POST" && path === "/api/wallet/credit-requests")) &&
-    (await requestUsesAllowlistedStagingTestAccount(request));
 
   if (
     isProductionLaunchHeld() &&
     !isSafeDuringProductionLaunchHold(method, path) &&
     !allowlistedAdminLoginDuringHold &&
-    !allowlistedStagingLoginDuringHold &&
-    !allowlistedStagingMemberReadDuringHold
+    !allowlistedStagingLoginDuringHold
   ) {
     return jsonResponse(
       {
@@ -565,9 +482,7 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
               ? { scope: "age-verify-ip", limit: 10, windowSeconds: 60 * 60 }
               : method === "POST" && path === "/api/admin/bootstrap"
                 ? { scope: "admin-bootstrap-ip", limit: 3, windowSeconds: 60 * 60 }
-                : method === "POST" && path === "/api/staging/test-accounts"
-                  ? { scope: "staging-test-account-provision", limit: 3, windowSeconds: 60 * 60 }
-                  : null;
+                : null;
       if (authPolicy) {
         const forwarded = request.headers.get("x-forwarded-for");
         const clientIp =
@@ -626,7 +541,6 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       "/api/auth/signup",
       "/api/auth/login",
       "/api/admin/bootstrap",
-      "/api/staging/test-accounts",
     ]);
     if (token || persistentAuthRoutes.has(path)) {
       requirePersistentAuthConfiguration();
@@ -667,149 +581,6 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         );
       }
       return jsonResponse(readiness, readiness.ready ? 200 : 503);
-    }
-
-    if (method === "POST" && path === "/api/staging/test-accounts") {
-      if (!isStagingTestAccountProvisioningEnabled()) {
-        throw new AppError(
-          404,
-          "Staging test-account provisioning is not enabled for this database.",
-          "STAGING_TEST_ACCOUNT_PROVISIONING_DISABLED",
-        );
-      }
-      if (!isHttpsRequest(request)) {
-        throw new AppError(
-          400,
-          "Staging test-account provisioning requires HTTPS.",
-          "HTTPS_REQUIRED",
-        );
-      }
-
-      const expectedToken = process.env["STAGING_TEST_ACCOUNT_TOKEN"]?.trim() ?? "";
-      const suppliedToken =
-        request.headers.get("x-girlloop-staging-test-account-token")?.trim() ?? "";
-      if (expectedToken.length < 32) {
-        throw new AppError(
-          503,
-          "Staging test-account provisioning is not configured.",
-          "STAGING_TEST_ACCOUNT_NOT_CONFIGURED",
-        );
-      }
-      if (!constantTimeStringEquals(suppliedToken, expectedToken)) {
-        throw new AppError(
-          403,
-          "Staging test-account authorization failed.",
-          "STAGING_TEST_ACCOUNT_FORBIDDEN",
-        );
-      }
-
-      const emails = getStagingTestAccountEmails();
-      if (
-        emails.length !== 2 ||
-        emails.some((entry) => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(entry))
-      ) {
-        throw new AppError(
-          503,
-          "Configure exactly two valid staging test-account emails.",
-          "STAGING_TEST_ACCOUNT_ALLOWLIST_INVALID",
-        );
-      }
-
-      const body = await readJson<{
-        email?: string;
-        username?: string;
-        password?: string;
-        age?: unknown;
-        dob?: unknown;
-      }>(request);
-      const email = normalizedEmail(body.email);
-      if (!isConfiguredStagingTestAccountEmail(email) || isConfiguredAdminEmail(email)) {
-        throw new AppError(
-          403,
-          "This email is not configured as a staging QA member.",
-          "STAGING_TEST_ACCOUNT_NOT_ALLOWLISTED",
-        );
-      }
-      if (body.age !== undefined || body.dob !== undefined) {
-        throw new AppError(
-          400,
-          "Staging QA accounts do not accept a self-declared age or date of birth.",
-          "AGE_INPUT_NOT_ALLOWED",
-        );
-      }
-      if (
-        typeof body.password !== "string" ||
-        body.password.length < 12 ||
-        body.password.length > 128
-      ) {
-        throw new AppError(
-          400,
-          "Test-account password must be between 12 and 128 characters.",
-          "INVALID_PASSWORD",
-        );
-      }
-      if (
-        typeof body.username !== "string" ||
-        body.username.trim().length < 2 ||
-        body.username.trim().length > 24
-      ) {
-        throw new AppError(
-          400,
-          "Test-account username must be between 2 and 24 characters.",
-          "INVALID_NAME",
-        );
-      }
-
-      await assertAccountNotBanned(email);
-      const existingAccount = await findPersistentAppAccountByEmail(email);
-      if (existingAccount) {
-        throw new AppError(
-          409,
-          "A staging test account already exists for this email.",
-          "EMAIL_TAKEN",
-        );
-      }
-
-      const result = serverStore.signup({
-        email,
-        password: body.password,
-        username: body.username.trim(),
-        ageGroup: "teen",
-        stagingTestAccount: true,
-      });
-      const snapshot = serverStore.getPersistentAccountSnapshot(result.user.id);
-      if (!snapshot?.passwordHash || result.user.role !== "user" || result.user.ageVerified) {
-        serverStore.discardStagingTestAccount(result.user.id, result.token);
-        throw new AppError(
-          503,
-          "The staging QA account could not be prepared safely.",
-          "STAGING_TEST_ACCOUNT_FAILED",
-        );
-      }
-
-      try {
-        await persistPersistentAppAccount(snapshot);
-      } catch (error) {
-        serverStore.discardStagingTestAccount(result.user.id, result.token);
-        throw error;
-      }
-      serverStore.logout(result.token);
-
-      return jsonResponse(
-        {
-          account: {
-            id: result.user.id,
-            email: result.user.email,
-            username: result.user.username,
-            role: result.user.role,
-            ageGroup: result.user.ageGroup,
-            ageVerified: result.user.ageVerified,
-            isStagingTestAccount: true,
-          },
-          provisioningComplete: true,
-        },
-        201,
-      );
     }
 
     if (method === "POST" && path === "/api/admin/bootstrap") {
@@ -1124,8 +895,7 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       if (
         isProductionLaunchHeld() &&
         result.user.role !== "admin" &&
-        result.user.role !== "super_admin" &&
-        !allowlistedStagingLoginDuringHold
+        result.user.role !== "super_admin"
       ) {
         serverStore.logout(result.token);
         throw new AppError(
@@ -1460,20 +1230,6 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
 
     // ==================== DISCOVERY & FRIENDS ====================
     if (method === "GET" && path === "/api/discovery") {
-      if (currentUser.isStagingTestAccount === true) {
-        const peerEmail = getStagingTestAccountEmails().find(
-          (email) => email !== normalizedEmail(currentUser.email),
-        );
-        if (!peerEmail) return jsonResponse({ users: [] });
-        const peerAccount = await findPersistentAppAccountByEmail(peerEmail);
-        if (!peerAccount || peerAccount.profile_data["isStagingTestAccount"] !== true) {
-          return jsonResponse({ users: [] });
-        }
-        serverStore.hydratePersistentAccount(peerAccount.profile_data, peerAccount.password_hash);
-        return jsonResponse({
-          users: [serverStore.getPublicUserSummary(currentUser, peerAccount.app_user_id)],
-        });
-      }
       const interest = url.searchParams.get("interest") ?? "";
       const language = url.searchParams.get("language") ?? "";
       const onlineOnly = url.searchParams.get("onlineOnly") === "true";
@@ -1534,18 +1290,11 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
 
       const friends = [];
       const requests = [];
-      const accountById = new Map(accounts.map((account) => [account.app_user_id, account]));
       for (const friendship of friendships) {
         const otherId =
           friendship.requester_user_id === currentUser.id
             ? friendship.addressee_user_id
             : friendship.requester_user_id;
-        const otherAccount = accountById.get(otherId);
-        const otherIsStagingTestAccount =
-          otherAccount?.profile_data["isStagingTestAccount"] === true;
-        if ((currentUser.isStagingTestAccount === true) !== otherIsStagingTestAccount) {
-          continue;
-        }
         if (blockedIds.has(otherId) || bannedIds.has(otherId)) continue;
         if (!serverStore.users.has(otherId)) continue;
         const summary = serverStore.getPublicUserSummary(currentUser, otherId);
@@ -1581,7 +1330,6 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
 
       const account = await resolvePersistentAppAccount(body.target ?? "");
       if (!account) throw new AppError(404, "User not found.", "USER_NOT_FOUND");
-      assertStagingTestAccountPeer(currentUser, account.profile_data);
       serverStore.hydratePersistentAccount(account.profile_data, account.password_hash);
       const friendship = await requestPersistentFriendship(currentUser.id, account.app_user_id);
       serverStore.notifyPersistentFriendshipChanged(currentUser.id, account.app_user_id);
@@ -1607,17 +1355,6 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         serverStore.respondFriendRequest(currentUser, body.friendshipId ?? "", action);
         return jsonResponse({ ok: true });
       }
-
-      const relationships = await listPersistentFriendshipsForUser(currentUser.id);
-      const pending = relationships.find((item) => item.id === (body.friendshipId ?? ""));
-      if (!pending) throw new AppError(404, "Friend request not found.", "USER_NOT_FOUND");
-      const friendRequestPeerId =
-        pending.requester_user_id === currentUser.id
-          ? pending.addressee_user_id
-          : pending.requester_user_id;
-      const [otherAccount] = await getPersistentAppAccountsByIds([friendRequestPeerId]);
-      if (!otherAccount) throw new AppError(404, "Friend not found.", "USER_NOT_FOUND");
-      assertStagingTestAccountPeer(currentUser, otherAccount.profile_data);
 
       const friendship = await respondPersistentFriendship({
         friendshipId: body.friendshipId ?? "",
@@ -1666,13 +1403,9 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     if (dmMatch && dmMatch[1]) {
       const friendId = decodeURIComponent(dmMatch[1]);
       if (method === "GET") {
-        if (!isPersistentAuthConfigured()) {
-          return jsonResponse({ messages: serverStore.getDirectMessages(currentUser, friendId) });
-        }
-        const account = await resolvePersistentAppAccount(friendId);
-        if (!account) throw new AppError(404, "Friend not found.", "USER_NOT_FOUND");
-        assertStagingTestAccountPeer(currentUser, account.profile_data);
-        const messages = await listPersistentDirectMessages(currentUser.id, friendId);
+        const messages = isPersistentAuthConfigured()
+          ? await listPersistentDirectMessages(currentUser.id, friendId)
+          : serverStore.getDirectMessages(currentUser, friendId);
         return jsonResponse({ messages });
       }
       if (method === "POST") {
@@ -1684,7 +1417,6 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
 
         const account = await resolvePersistentAppAccount(friendId);
         if (!account) throw new AppError(404, "Friend not found.", "USER_NOT_FOUND");
-        assertStagingTestAccountPeer(currentUser, account.profile_data);
         let target = serverStore.users.get(account.app_user_id);
         if (!target) {
           serverStore.hydratePersistentAccount(account.profile_data, account.password_hash);
