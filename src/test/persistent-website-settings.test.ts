@@ -336,6 +336,57 @@ describe("persistent website settings", () => {
     expect(publicConfig.data.config.branding.tagline).toBe("Database source of truth");
   });
 
+  it("persists support channels and homepage announcement bar settings", async () => {
+    const admin = makeSettingsAdmin();
+    const patch = {
+      contactEmail: "help@example.test",
+      supportPhone: "+91 98765 43210",
+      telegramUrl: "https://t.me/girlloop_support",
+      instagramUrl: "https://instagram.com/girlloop",
+      twitterUrl: "https://x.com/girlloop",
+      redditUrl: "https://reddit.com/r/girlloop",
+      announcementBarEnabled: true,
+      announcementBarText: "Community update: read the latest safety notes.",
+      announcementBarUrl: "/support",
+    };
+
+    const result = await apiJson<{
+      websiteConfig: {
+        branding: typeof patch;
+      };
+    }>("/api/admin/website-settings/branding", {
+      method: "PATCH",
+      token: admin.token,
+      body: { patch, note: "Configure support channels and homepage announcement" },
+    });
+
+    expect(result.status).toBe(200);
+    expect(result.data.websiteConfig.branding).toMatchObject(patch);
+    expect(secureAdmin.updatePersistentWebsiteSettings).toHaveBeenCalledWith(
+      expect.objectContaining({
+        section: "branding",
+        value: expect.objectContaining(patch),
+      }),
+    );
+
+    const publicConfig = await apiJson<{
+      config: { branding: typeof patch };
+    }>("/api/site-config");
+    expect(publicConfig.data.config.branding).toMatchObject(patch);
+  });
+
+  it("rejects external redirect targets for the homepage announcement bar", async () => {
+    const admin = makeSettingsAdmin();
+    const result = await apiJson<{ code: string }>("/api/admin/website-settings/branding", {
+      method: "PATCH",
+      token: admin.token,
+      body: { patch: { announcementBarUrl: "https://example.test/outside" } },
+    });
+
+    expect(result.status).toBe(400);
+    expect(result.data.code).toBe("INVALID_ANNOUNCEMENT_URL");
+  });
+
   it("does not expose payment-account details through settings history", async () => {
     const admin = makeSettingsAdmin();
     const secretAccountNumber = "BANK-ACCOUNT-PRIVATE";
