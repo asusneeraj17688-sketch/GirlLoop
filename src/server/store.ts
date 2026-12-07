@@ -6404,15 +6404,15 @@ class GirlLoopStore {
         this.brandingSettings.footerText = p.footerText.trim().slice(0, 180);
       if (p.contactEmail !== undefined) {
         const email = p.contactEmail.trim().slice(0, 120);
-        if (email && !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) {
+        if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
           throw new AppError(400, "Enter a valid support email address.", "INVALID_SUPPORT_EMAIL");
         }
         this.brandingSettings.contactEmail = email;
       }
       if (p.supportPhone !== undefined) {
-        const phone = p.supportPhone.trim().replace(/[^\\d+().\\-\\s]/g, "").slice(0, 32);
-        const digits = phone.replace(/\\D/g, "").length;
-        if (phone && (!/^\\+?[\\d\\s().-]{7,32}$/.test(phone) || digits < 7 || digits > 15)) {
+        const phone = p.supportPhone.trim().replace(/[^\d+().\-\s]/g, "").slice(0, 32);
+        const digits = phone.replace(/\D/g, "").length;
+        if (phone && (!/^\+?[\d\s().-]{7,32}$/.test(phone) || digits < 7 || digits > 15)) {
           throw new AppError(400, "Enter a valid support phone number.", "INVALID_SUPPORT_PHONE");
         }
         this.brandingSettings.supportPhone = phone;
