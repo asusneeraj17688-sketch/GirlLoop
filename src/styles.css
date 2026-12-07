@@ -164,7 +164,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-
 /* Mobile viewport, safe-area, and keyboard ergonomics. */
 html {
   min-width: 320px;
