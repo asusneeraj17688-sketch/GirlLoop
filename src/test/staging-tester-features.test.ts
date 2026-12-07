@@ -164,6 +164,19 @@ describe("allowlisted staging member capabilities", () => {
       }),
     ]);
 
+    const cancelled = await apiJson("/api/friends/cancel", {
+      method: "POST",
+      token: requester.token,
+      body: { friendshipId: submitted.data.request.id },
+    });
+    expect(cancelled.status).toBe(200);
+
+    const recipientAfterCancel = await apiJson<{
+      requests: Array<{ id: string }>;
+    }>("/api/friends", { token: recipient.token });
+    expect(recipientAfterCancel.status).toBe(200);
+    expect(recipientAfterCancel.data.requests).toEqual([]);
+
     const discovery = await apiJson<{ code: string }>("/api/discovery", {
       token: recipient.token,
     });
