@@ -402,7 +402,8 @@ function Dashboard() {
             </div>
             <div className="flex items-center justify-between rounded-xl border border-border p-3 text-sm">
               <span className="flex items-center gap-2">
-                <Layers className="h-4 w-4 text-primary" /> Featured Free Communities &amp; User Groups
+                <Layers className="h-4 w-4 text-primary" /> Featured Free Communities &amp; User
+                Groups
               </span>
               <Link to="/groups" className="text-xs text-primary hover:underline">
                 Explore groups
