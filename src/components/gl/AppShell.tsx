@@ -221,7 +221,7 @@ export function AppShell({
   const isMaintenanceActive = websiteConfig.downloadMaintenance.maintenanceMode;
 
   return (
-    <div className="min-h-screen bg-background md:grid md:grid-cols-[248px_minmax(0,1fr)]">
+    <div className="min-h-screen min-h-dvh min-w-0 bg-background md:grid md:grid-cols-[248px_minmax(0,1fr)]">
       <aside className="sticky top-0 hidden h-screen flex-col border-r border-sidebar-border bg-sidebar p-4 md:flex">
         <div className="px-2 pb-4">
           <Logo />
@@ -310,7 +310,7 @@ export function AppShell({
           ) : null}
         </div>
       </aside>
-      <div className="flex min-h-screen flex-col pb-16 md:pb-0">
+      <div className="flex min-h-screen min-h-dvh min-w-0 flex-col pb-[calc(4.5rem+env(safe-area-inset-bottom))] md:pb-0">
         <header className="sticky top-0 z-10 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 border-b border-border bg-background/85 px-4 py-3 backdrop-blur md:px-8">
           <h1 className="truncate font-display text-xl font-semibold">{title}</h1>
           <div className="flex items-center gap-2">
@@ -341,7 +341,7 @@ export function AppShell({
             </div>
           </div>
         )}
-        <main className="flex-1 px-4 py-6 md:px-8">{children}</main>
+        <main className="min-w-0 flex-1 px-4 py-6 md:px-8">{children}</main>
         <footer className="border-t border-border px-4 py-4 text-xs text-muted-foreground md:px-8">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p>{websiteConfig.branding.footerText}</p>
@@ -370,12 +370,12 @@ export function AppShell({
           </div>
         </footer>
       </div>
-      <nav className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-5 border-t border-border bg-sidebar md:hidden">
+      <nav className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-3 border-t border-border bg-sidebar pb-[env(safe-area-inset-bottom)] md:hidden">
         {MOBILE.map(({ to, label, icon: Icon }) => (
           <Link
             key={to}
             to={to}
-            className="flex flex-col items-center gap-1 py-2 text-[11px] text-muted-foreground"
+            className="flex min-h-12 flex-col items-center justify-center gap-1 py-2 text-[11px] text-muted-foreground"
             activeProps={{ className: "!text-primary" }}
           >
             <Icon className="h-5 w-5" />
