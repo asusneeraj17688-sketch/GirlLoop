@@ -4222,9 +4222,8 @@ class GirlLoopStore {
         target.premiumStatus === "active" && target.premiumExpiresAt
           ? Date.parse(target.premiumExpiresAt)
           : 0;
-      const baseMs = Number.isFinite(existingExpiry) && existingExpiry > nowMs
-        ? existingExpiry
-        : nowMs;
+      const baseMs =
+        Number.isFinite(existingExpiry) && existingExpiry > nowMs ? existingExpiry : nowMs;
       target.premiumActivatedAt =
         target.premiumStatus === "active" && target.premiumActivatedAt
           ? target.premiumActivatedAt
