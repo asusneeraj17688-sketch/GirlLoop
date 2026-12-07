@@ -4168,6 +4168,74 @@ class GirlLoopStore {
     return { request: req, targetUser: null };
   }
 
+  /**
+   * Staging-only, no-payment Premium entitlement for allowlisted QA accounts.
+   * This never debits a wallet or creates a payment/revenue record.
+   */
+  adminManageStagingTestPremium(
+    admin: StoredUser,
+    targetUserId: string,
+    input: { action: "activate" | "extend" | "revoke"; days?: number },
+  ): UserProfile {
+    this.requireAdmin(admin);
+    const target = this.users.get(targetUserId);
+    if (!target) throw new AppError(404, "User not found.", "USER_NOT_FOUND");
+    if (target.isGuest) {
+      throw new AppError(
+        400,
+        "Guest sessions must create an account before receiving Premium.",
+        "ACCOUNT_REQUIRED",
+      );
+    }
+
+    const days = Math.max(1, Math.min(90, Math.round(input.days ?? 30)));
+    if (input.action === "revoke") {
+      target.premiumStatus = "revoked";
+      target.premiumExpiresAt = new Date().toISOString();
+      target.isPremium = false;
+      target.premiumAutoRenew = false;
+      target.chatTheme = "default";
+      target.profileTheme = "default";
+      this.pushNotification(target.id, {
+        type: "premium_expiring",
+        title: "Premium test access updated",
+        body: "Your staging Premium test access was revoked by an administrator.",
+        targetUrl: "/profile",
+      });
+    } else {
+      const nowMs = Date.now();
+      const existingExpiry =
+        target.premiumStatus === "active" && target.premiumExpiresAt
+          ? Date.parse(target.premiumExpiresAt)
+          : 0;
+      const baseMs = Number.isFinite(existingExpiry) && existingExpiry > nowMs
+        ? existingExpiry
+        : nowMs;
+      target.premiumActivatedAt =
+        target.premiumStatus === "active" && target.premiumActivatedAt
+          ? target.premiumActivatedAt
+          : new Date(nowMs).toISOString();
+      target.premiumStatus = "active";
+      target.premiumPlanName = "GirlLoop Premium (Staging Test)";
+      target.premiumExpiresAt = new Date(baseMs + days * 24 * 60 * 60 * 1000).toISOString();
+      target.premiumAutoRenew = false;
+      target.isPremium = !target.isBanned;
+      this.pushNotification(target.id, {
+        type: "premium_approved",
+        title: "Premium test access activated",
+        body: `Staging Premium test access is active through ${new Date(target.premiumExpiresAt).toLocaleDateString()}.`,
+        targetUrl: "/profile",
+      });
+    }
+
+    this.recordAuditLog(admin, `staging_test_premium_${input.action}`, "user", target.id, {
+      days,
+      noPayment: true,
+      stagingOnly: true,
+    });
+    return this.sanitizeUser(target, true);
+  }
+
   adminManageUserPremium(
     admin: StoredUser,
     targetUserId: string,
