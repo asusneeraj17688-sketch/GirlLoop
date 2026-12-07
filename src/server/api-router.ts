@@ -530,7 +530,8 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     path.startsWith("/api/admin/wallet/transactions/") ||
     (path.startsWith("/api/admin/users/") &&
       path.endsWith("/premium") &&
-      !isPersistentAuthConfigured()) ||
+      !isPersistentAuthConfigured() &&
+      !isStagingTesterModeEnabled()) ||
     (path.startsWith("/api/admin/referrals/") && path.endsWith("/reverse")) ||
     (!isPersistentAuthConfigured() &&
       ((method === "POST" && path === "/api/groups") ||
