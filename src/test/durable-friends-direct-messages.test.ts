@@ -68,6 +68,7 @@ describe("durable friend, block and direct-message routes", () => {
     vi.mocked(secureAdmin.findPersistentAppSession).mockResolvedValue(null);
     vi.mocked(secureAdmin.persistPersistentAppAccount).mockResolvedValue(undefined);
     vi.mocked(secureAdmin.resolvePersistentAppAccount).mockResolvedValue(null);
+    vi.mocked(secureAdmin.searchPersistentFriendAccounts).mockResolvedValue([]);
     vi.mocked(secureAdmin.getPersistentAppAccountsByIds).mockResolvedValue([]);
     vi.mocked(secureAdmin.cleanupPersistentStaleFriendCalls).mockResolvedValue(0);
     vi.mocked(secureAdmin.getPersistentActiveFriendCallForUser).mockResolvedValue(null);
@@ -192,6 +193,54 @@ describe("durable friend, block and direct-message routes", () => {
     expect(response.data.requests).toEqual([
       expect.objectContaining({ id: "friend-2", direction: "incoming" }),
     ]);
+  });
+
+  it("searches persisted usernames by prefix with bounded pagination and safe public summaries", async () => {
+    const viewer = createAccount("SearchViewer");
+    const match = createAccount("SearchTarget");
+    enableStoredSession(viewer);
+    vi.mocked(secureAdmin.searchPersistentFriendAccounts).mockResolvedValue([
+      savedAccount(match.user.id),
+    ]);
+
+    const response = await apiJson<{
+      users: Array<{ id: string; username: string; email?: string; passwordHash?: string }>;
+      hasMore: boolean;
+      nextOffset: number | null;
+    }>("/api/friends/search?q=  searchta&limit=20&offset=0", { token: viewer.token });
+
+    expect(response.status).toBe(200);
+    expect(response.data.users).toEqual([
+      expect.objectContaining({ id: match.user.id, username: match.user.username }),
+    ]);
+    expect(response.data.users[0]).not.toHaveProperty("email");
+    expect(response.data.users[0]).not.toHaveProperty("passwordHash");
+    expect(response.data.hasMore).toBe(false);
+    expect(response.data.nextOffset).toBeNull();
+    expect(secureAdmin.searchPersistentFriendAccounts).toHaveBeenCalledWith(
+      viewer.user.id,
+      "searchta",
+      21,
+      0,
+    );
+  });
+
+  it("rejects invalid friend search terms and page bounds before querying the database", async () => {
+    const viewer = createAccount("SearchValidation");
+    enableStoredSession(viewer);
+
+    const tooShort = await apiJson<{ code: string }>("/api/friends/search?q=a", {
+      token: viewer.token,
+    });
+    const invalidPage = await apiJson<{ code: string }>("/api/friends/search?q=ab&limit=100", {
+      token: viewer.token,
+    });
+
+    expect(tooShort.status).toBe(400);
+    expect(tooShort.data.code).toBe("INVALID_SEARCH_QUERY");
+    expect(invalidPage.status).toBe(400);
+    expect(invalidPage.data.code).toBe("INVALID_SEARCH_PAGE");
+    expect(secureAdmin.searchPersistentFriendAccounts).not.toHaveBeenCalled();
   });
 
   it("hides a friend with a persistent account ban", async () => {
