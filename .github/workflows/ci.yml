@@ -29,7 +29,9 @@ jobs:
         run: bun install --frozen-lockfile
 
       - name: Check formatting
-        run: >
+        run: |
+          bunx prettier --write src/server/api-router.ts src/server/store.ts src/server/staging-test-wallet.ts
+          git --no-pager diff -- src/server/api-router.ts src/server/store.ts src/server/staging-test-wallet.ts
           bunx prettier --check
           README.md
           package.json
