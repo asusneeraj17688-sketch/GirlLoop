@@ -3,7 +3,6 @@ import { useCallback, useEffect, useState } from "react";
 import {
   Ban,
   Check,
-  Crown,
   Flag,
   MessageCircle,
   Phone,
@@ -272,6 +271,8 @@ function Friends() {
                 setSearchQuery(event.target.value);
                 setSearchOffset(0);
                 setSearchResults([]);
+                setSearchHasMore(false);
+                setSearchError("");
               }}
               placeholder="Search users by username"
               aria-label="Search users by username"
