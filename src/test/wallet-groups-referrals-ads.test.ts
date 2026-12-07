@@ -132,6 +132,32 @@ describe("GirlLoop Wallet, Groups (₹15/₹10), Referrals (₹20), Ads, QR Uplo
     expect(webhook.data.code).toBe("PAYMENT_GATEWAY_REMOVED");
   });
 
+  it("requires a valid UTR before creating an administrator-reviewed wallet credit request", async () => {
+    const account = serverStore.signup({
+      email: "wallet_utr_validation@example.com",
+      password: "password123",
+      username: "WalletUtrValidation",
+      gender: "female",
+      age: 24,
+    });
+
+    const missingUtr = await apiJson<{ code: string }>("/api/wallet/credit-requests", {
+      method: "POST",
+      token: account.token,
+      body: { amountInr: 100, reason: "Wallet top-up" },
+    });
+    expect(missingUtr.status).toBe(400);
+    expect(missingUtr.data.code).toBe("INVALID_UTR");
+
+    const malformedUtr = await apiJson<{ code: string }>("/api/wallet/credit-requests", {
+      method: "POST",
+      token: account.token,
+      body: { amountInr: 100, reason: "Wallet top-up", utrNumber: "not-a-valid-utr" },
+    });
+    expect(malformedUtr.status).toBe(400);
+    expect(malformedUtr.data.code).toBe("INVALID_UTR");
+  });
+
   it("shows community groups but pauses paid group creation and entry", async () => {
     const groupsList = await apiJson<{
       groups: Array<{ id: string; isOfficial: boolean; entryFeeInr: number }>;

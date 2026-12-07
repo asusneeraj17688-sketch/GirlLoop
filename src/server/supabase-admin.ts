@@ -963,9 +963,12 @@ export async function requestWalletCredit(input: {
   username: string;
   amountInr: number;
   reason: string;
+  utrNumber: string;
 }): Promise<WalletCreditRequest> {
   const client = getSupabaseAdminClient();
   const amount = Number(input.amountInr);
+  const utrNumber = input.utrNumber.trim().toUpperCase().replace(/\s+/g, "");
+  const reason = input.reason.trim();
 
   if (!Number.isSafeInteger(amount) || amount < 1 || amount > 50000) {
     throw new AppError(
@@ -974,13 +977,56 @@ export async function requestWalletCredit(input: {
       "INVALID_AMOUNT",
     );
   }
+  if (!/^[A-Z0-9]{10,24}$/.test(utrNumber)) {
+    throw new AppError(
+      400,
+      "Please enter a valid 10–24 character UTR / UPI transaction reference.",
+      "INVALID_UTR",
+    );
+  }
+  if (reason.length < 3 || reason.length > 120) {
+    throw new AppError(
+      400,
+      "Please provide a reason between 3 and 120 characters.",
+      "INVALID_REASON",
+    );
+  }
 
+  const [walletDuplicate, premiumDuplicate] = await Promise.all([
+    client
+      .from("girlloop_wallet_credit_requests")
+      .select("id")
+      .ilike("reason", `UPI UTR: ${utrNumber} |%`)
+      .in("status", ["pending", "approved"])
+      .limit(1),
+    client
+      .from("girlloop_premium_utr_requests")
+      .select("id")
+      .eq("utr_number", utrNumber)
+      .in("status", ["pending", "approved"])
+      .limit(1),
+  ]);
+  if (walletDuplicate.error) {
+    throwDatabaseError(walletDuplicate.error, "Existing wallet references could not be checked.");
+  }
+  if (premiumDuplicate.error) {
+    throwDatabaseError(premiumDuplicate.error, "Existing payment references could not be checked.");
+  }
+  if ((walletDuplicate.data?.length ?? 0) > 0 || (premiumDuplicate.data?.length ?? 0) > 0) {
+    throw new AppError(
+      409,
+      "This UTR / transaction reference has already been submitted.",
+      "DUPLICATE_UTR",
+    );
+  }
+
+  const requestReason = `UPI UTR: ${utrNumber} | ${reason}`;
   const { data, error } = await client.rpc("gl_wallet_request_credit", {
     p_user_email: normalizeEmail(input.email),
     p_app_user_id: input.userId,
     p_username: input.username,
     p_amount_inr: amount,
-    p_reason: input.reason.trim(),
+    p_reason: requestReason,
   });
 
   if (error) throwDatabaseError(error, "Your wallet credit request could not be saved.");

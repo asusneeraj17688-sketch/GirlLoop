@@ -1797,13 +1797,26 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
           "REGISTRATION_REQUIRED",
         );
       }
-      const body = await readJson<{ amountInr?: number; reason?: string }>(request);
+      const body = await readJson<{
+        amountInr?: number;
+        reason?: string;
+        utrNumber?: string;
+      }>(request);
+      const cleanUtr = (body.utrNumber ?? "").trim().toUpperCase().replace(/\s+/g, "");
+      if (!/^[A-Z0-9]{10,24}$/.test(cleanUtr)) {
+        throw new AppError(
+          400,
+          "Please enter a valid 10–24 character UTR / UPI transaction reference.",
+          "INVALID_UTR",
+        );
+      }
       const creditRequest = await requestWalletCredit({
         email: currentUser.email,
         userId: currentUser.id,
         username: currentUser.username,
         amountInr: Number(body.amountInr ?? 0),
         reason: body.reason ?? "",
+        utrNumber: cleanUtr,
       });
       return jsonResponse({ request: creditRequest }, 201);
     }
