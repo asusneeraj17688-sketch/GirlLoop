@@ -2172,9 +2172,9 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         walletCreditRequests: [],
       };
       const persistentWalletData =
-        canSeeFinance && !isStagingTestCreditModeEnabled()
+        (canSeeFinance && !isStagingTestCreditModeEnabled()
           ? await listAdminWalletData()
-          : emptyWalletData;
+          : null) ?? emptyWalletData;
       const stagingWalletData =
         canSeeFinance && isStagingTestCreditModeEnabled()
           ? listStagingTestWalletAdminData()
