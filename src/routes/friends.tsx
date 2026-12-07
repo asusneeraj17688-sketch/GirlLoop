@@ -223,6 +223,43 @@ function Friends() {
     }
   };
 
+  const cancelRequest = async (request: FriendRequestItem) => {
+    setRequests((previous) => previous.filter((item) => item.id !== request.id));
+    try {
+      await apiRequest("/api/friends/cancel", {
+        method: "POST",
+        body: JSON.stringify({ friendshipId: request.id }),
+      });
+      toast.success(`Request to ${request.user.username} cancelled.`);
+      void loadData();
+    } catch (err) {
+      setRequests((previous) => [request, ...previous]);
+      toast.error(
+        err instanceof ApiRequestError ? err.message : "Could not cancel friend request.",
+      );
+    }
+  };
+
+  const removeFriend = async (friend: PublicUserSummary) => {
+    if (!window.confirm(`Remove ${friend.username} from your friends?`)) return;
+
+    setFriends((previous) => previous.filter((item) => item.id !== friend.id));
+    setSelectedFriend(null);
+    try {
+      await apiRequest("/api/friends/remove", {
+        method: "POST",
+        body: JSON.stringify({ userId: friend.id }),
+      });
+      toast.success(`${friend.username} was removed from your friends.`);
+      void loadData();
+    } catch (err) {
+      setFriends((previous) =>
+        previous.some((item) => item.id === friend.id) ? previous : [friend, ...previous],
+      );
+      toast.error(err instanceof ApiRequestError ? err.message : "Could not remove friend.");
+    }
+  };
+
   const submitReport = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!reportTarget) return;
@@ -623,20 +660,27 @@ function Friends() {
                     <MessageCircle className="h-4 w-4" /> Open Direct Messages
                   </button>
 
-                  <div className="flex gap-2 border-t border-border pt-3">
+                  <div className="grid grid-cols-3 gap-2 border-t border-border pt-3">
                     <button
                       type="button"
                       onClick={() => setReportTarget(selectedFriend)}
-                      className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-border py-1.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
+                      className="flex items-center justify-center gap-1 rounded-lg border border-border py-2 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
                     >
                       <Flag className="h-3.5 w-3.5" /> Report
                     </button>
                     <button
                       type="button"
                       onClick={() => void blockFriend(selectedFriend)}
-                      className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-destructive/40 py-1.5 text-xs text-destructive hover:bg-destructive/15"
+                      className="flex items-center justify-center gap-1 rounded-lg border border-destructive/40 py-2 text-xs text-destructive hover:bg-destructive/15"
                     >
                       <Ban className="h-3.5 w-3.5" /> Block
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void removeFriend(selectedFriend)}
+                      className="flex items-center justify-center gap-1 rounded-lg border border-border py-2 text-xs text-muted-foreground hover:bg-accent"
+                    >
+                      <X className="h-3.5 w-3.5" /> Remove
                     </button>
                   </div>
                 </div>
@@ -704,9 +748,21 @@ function Friends() {
                   ) : (
                     <ul className="divide-y divide-border">
                       {outgoingRequests.map((req) => (
-                        <li key={req.id} className="flex items-center justify-between py-3 text-sm">
-                          <span>{req.user.username}</span>
-                          <span className="text-xs text-muted-foreground">Pending</span>
+                        <li
+                          key={req.id}
+                          className="flex items-center justify-between gap-3 py-3 text-sm"
+                        >
+                          <div className="min-w-0">
+                            <p className="truncate">{req.user.username}</p>
+                            <p className="text-xs text-muted-foreground">Pending</p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => void cancelRequest(req)}
+                            className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-border px-2.5 py-1.5 text-xs text-muted-foreground hover:bg-accent"
+                          >
+                            <X className="h-3.5 w-3.5" /> Cancel
+                          </button>
                         </li>
                       ))}
                     </ul>
