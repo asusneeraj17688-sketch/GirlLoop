@@ -708,9 +708,9 @@ describe("durable friend, block and direct-message routes", () => {
       incoming: [],
     });
 
-    const response = await apiJson<{ call: { callerId: string; calleeId: string; callType: string } }>(
-      "/api/calls/start",
-      {
+    const response = await apiJson<{
+      call: { callerId: string; calleeId: string; callType: string };
+    }>("/api/calls/start", {
         method: "POST",
         token: caller.token,
         body: { calleeId: friend.user.id, callType: "video" },
@@ -811,5 +811,4 @@ describe("durable friend, block and direct-message routes", () => {
     expect(response.data.code).toBe("INVALID_CALL_TYPE");
     expect(secureAdmin.resolvePersistentAppAccount).not.toHaveBeenCalled();
   });
-
 });
