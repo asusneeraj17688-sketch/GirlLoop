@@ -2716,7 +2716,7 @@ class GirlLoopStore {
     return this.toPublicCall(user, call);
   }
 
-  private validateFriendCallSignal(
+  validateFriendCallSignal(
     signalType: CallSignalType,
     payload: Record<string, unknown>,
   ): void {

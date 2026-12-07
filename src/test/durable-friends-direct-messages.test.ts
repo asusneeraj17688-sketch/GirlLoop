@@ -69,6 +69,46 @@ describe("durable friend, block and direct-message routes", () => {
     vi.mocked(secureAdmin.persistPersistentAppAccount).mockResolvedValue(undefined);
     vi.mocked(secureAdmin.resolvePersistentAppAccount).mockResolvedValue(null);
     vi.mocked(secureAdmin.getPersistentAppAccountsByIds).mockResolvedValue([]);
+    vi.mocked(secureAdmin.getPersistentActiveFriendCallForUser).mockResolvedValue(null);
+    vi.mocked(secureAdmin.getPersistentLatestFriendCallForUser).mockResolvedValue(null);
+    vi.mocked(secureAdmin.getPersistentCallSignalCursor).mockResolvedValue(0);
+    vi.mocked(secureAdmin.listPersistentFriendCallSignalsAfter).mockResolvedValue([]);
+    vi.mocked(secureAdmin.listPersistentFriendCallHistory).mockResolvedValue([]);
+    vi.mocked(secureAdmin.startPersistentFriendCall).mockResolvedValue({
+      id: "00000000-0000-4000-8000-000000000010",
+      callerId: "00000000-0000-4000-8000-000000000001",
+      calleeId: "00000000-0000-4000-8000-000000000002",
+      callType: "audio",
+      status: "calling",
+      startedAt: new Date().toISOString(),
+      answeredAt: null,
+      endedAt: null,
+      durationSeconds: 0,
+      endReason: null,
+    });
+    vi.mocked(secureAdmin.transitionPersistentFriendCall).mockResolvedValue({
+      id: "00000000-0000-4000-8000-000000000010",
+      callerId: "00000000-0000-4000-8000-000000000001",
+      calleeId: "00000000-0000-4000-8000-000000000002",
+      callType: "audio",
+      status: "ringing",
+      startedAt: new Date().toISOString(),
+      answeredAt: null,
+      endedAt: null,
+      durationSeconds: 0,
+      endReason: null,
+    });
+    vi.mocked(secureAdmin.createPersistentFriendCallSignal).mockResolvedValue({
+      id: 1,
+      signal: {
+        callId: "00000000-0000-4000-8000-000000000010",
+        senderId: "00000000-0000-4000-8000-000000000001",
+        recipientId: "00000000-0000-4000-8000-000000000002",
+        signalType: "ringing",
+        payload: {},
+        createdAt: new Date().toISOString(),
+      },
+    });
     vi.mocked(secureAdmin.listPersistentFriendshipsForUser).mockResolvedValue([]);
     vi.mocked(secureAdmin.listPersistentBlocksForUser).mockResolvedValue({
       outgoing: [],
@@ -686,30 +726,31 @@ describe("durable friend, block and direct-message routes", () => {
     expect(serverStore.areAcceptedFriends(adult.user.id, teen.user.id)).toBe(false);
   });
 
-  it("starts a friend call using the persistent accepted friendship after a cold store", async () => {
+  it("starts a persistent friend call after a cold store and canonicalizes username targets", async () => {
     const caller = createAccount("PersistCallA");
     const friend = createAccount("PersistCallB");
     enableStoredSession(caller);
     vi.mocked(secureAdmin.resolvePersistentAppAccount).mockResolvedValue(
       savedAccount(friend.user.id),
     );
-    vi.mocked(secureAdmin.listPersistentFriendshipsForUser).mockResolvedValue([
-      {
-        id: "persisted-call-friendship",
-        requester_user_id: caller.user.id,
-        addressee_user_id: friend.user.id,
-        status: "accepted",
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      },
+    vi.mocked(secureAdmin.getPersistentAppAccountsByIds).mockResolvedValue([
+      savedAccount(friend.user.id),
     ]);
-    vi.mocked(secureAdmin.listPersistentBlocksForUser).mockResolvedValue({
-      outgoing: [],
-      incoming: [],
+    vi.mocked(secureAdmin.startPersistentFriendCall).mockResolvedValue({
+      id: "persistent-call-after-restart",
+      callerId: caller.user.id,
+      calleeId: friend.user.id,
+      callType: "video",
+      status: "calling",
+      startedAt: new Date().toISOString(),
+      answeredAt: null,
+      endedAt: null,
+      durationSeconds: 0,
+      endReason: null,
     });
 
     const response = await apiJson<{
-      call: { callerId: string; calleeId: string; callType: string };
+      call: { id: string; callerId: string; calleeId: string; callType: string };
     }>("/api/calls/start", {
       method: "POST",
       token: caller.token,
@@ -718,41 +759,30 @@ describe("durable friend, block and direct-message routes", () => {
 
     expect(response.status).toBe(201);
     expect(response.data.call).toMatchObject({
+      id: "persistent-call-after-restart",
       callerId: caller.user.id,
       calleeId: friend.user.id,
       callType: "video",
     });
-    expect(secureAdmin.listPersistentFriendshipsForUser).toHaveBeenCalledWith(caller.user.id);
-    expect(secureAdmin.listPersistentBlocksForUser).toHaveBeenCalledWith(caller.user.id);
+    expect(secureAdmin.startPersistentFriendCall).toHaveBeenCalledWith(
+      caller.user.id,
+      friend.user.id,
+      "video",
+    );
+    expect(secureAdmin.listPersistentFriendshipsForUser).not.toHaveBeenCalled();
+    expect(secureAdmin.listPersistentBlocksForUser).not.toHaveBeenCalled();
   });
 
-  it("rejects a persistent friendship when the caller has blocked the friend", async () => {
+  it("passes caller-side block decisions to the atomic persistent call guard", async () => {
     const caller = createAccount("PersistBlockA");
     const friend = createAccount("PersistBlockB");
     enableStoredSession(caller);
     vi.mocked(secureAdmin.resolvePersistentAppAccount).mockResolvedValue(
       savedAccount(friend.user.id),
     );
-    vi.mocked(secureAdmin.listPersistentFriendshipsForUser).mockResolvedValue([
-      {
-        id: "persisted-blocked-friendship",
-        requester_user_id: caller.user.id,
-        addressee_user_id: friend.user.id,
-        status: "accepted",
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      },
-    ]);
-    vi.mocked(secureAdmin.listPersistentBlocksForUser).mockResolvedValue({
-      outgoing: [
-        {
-          blocker_user_id: caller.user.id,
-          blocked_user_id: friend.user.id,
-          created_at: new Date().toISOString(),
-        },
-      ],
-      incoming: [],
-    });
+    vi.mocked(secureAdmin.startPersistentFriendCall).mockRejectedValue(
+      new AppError(403, "Calls are blocked between these accounts.", "USER_BLOCKED"),
+    );
 
     const response = await apiJson<{ code: string }>("/api/calls/start", {
       method: "POST",
@@ -762,35 +792,23 @@ describe("durable friend, block and direct-message routes", () => {
 
     expect(response.status).toBe(403);
     expect(response.data.code).toBe("USER_BLOCKED");
+    expect(secureAdmin.startPersistentFriendCall).toHaveBeenCalledWith(
+      caller.user.id,
+      friend.user.id,
+      "audio",
+    );
   });
 
-  it("rejects a persistent friendship when the friend has blocked the caller", async () => {
+  it("passes recipient-side block decisions to the atomic persistent call guard", async () => {
     const caller = createAccount("IncomingBlockA");
     const friend = createAccount("IncomingBlockB");
     enableStoredSession(caller);
     vi.mocked(secureAdmin.resolvePersistentAppAccount).mockResolvedValue(
       savedAccount(friend.user.id),
     );
-    vi.mocked(secureAdmin.listPersistentFriendshipsForUser).mockResolvedValue([
-      {
-        id: "persisted-incoming-block-friendship",
-        requester_user_id: caller.user.id,
-        addressee_user_id: friend.user.id,
-        status: "accepted",
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      },
-    ]);
-    vi.mocked(secureAdmin.listPersistentBlocksForUser).mockResolvedValue({
-      outgoing: [],
-      incoming: [
-        {
-          blocker_user_id: friend.user.id,
-          blocked_user_id: caller.user.id,
-          created_at: new Date().toISOString(),
-        },
-      ],
-    });
+    vi.mocked(secureAdmin.startPersistentFriendCall).mockRejectedValue(
+      new AppError(403, "Calls are blocked between these accounts.", "USER_BLOCKED"),
+    );
 
     const response = await apiJson<{ code: string }>("/api/calls/start", {
       method: "POST",
@@ -800,6 +818,11 @@ describe("durable friend, block and direct-message routes", () => {
 
     expect(response.status).toBe(403);
     expect(response.data.code).toBe("USER_BLOCKED");
+    expect(secureAdmin.startPersistentFriendCall).toHaveBeenCalledWith(
+      caller.user.id,
+      friend.user.id,
+      "audio",
+    );
   });
 
   it("rejects calls when the persistent friendship is no longer accepted", async () => {
@@ -809,20 +832,13 @@ describe("durable friend, block and direct-message routes", () => {
     vi.mocked(secureAdmin.resolvePersistentAppAccount).mockResolvedValue(
       savedAccount(formerFriend.user.id),
     );
-    vi.mocked(secureAdmin.listPersistentFriendshipsForUser).mockResolvedValue([
-      {
-        id: "persisted-declined-friendship",
-        requester_user_id: caller.user.id,
-        addressee_user_id: formerFriend.user.id,
-        status: "declined",
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      },
-    ]);
-    vi.mocked(secureAdmin.listPersistentBlocksForUser).mockResolvedValue({
-      outgoing: [],
-      incoming: [],
-    });
+    vi.mocked(secureAdmin.startPersistentFriendCall).mockRejectedValue(
+      new AppError(
+        403,
+        "Calls require an active, accepted friend in the same age group.",
+        "FRIENDS_ONLY",
+      ),
+    );
 
     const response = await apiJson<{ code: string }>("/api/calls/start", {
       method: "POST",
@@ -848,4 +864,138 @@ describe("durable friend, block and direct-message routes", () => {
     expect(response.data.code).toBe("INVALID_CALL_TYPE");
     expect(secureAdmin.resolvePersistentAppAccount).not.toHaveBeenCalled();
   });
+
+  it("routes call transitions and WebRTC signals through persistent storage", async () => {
+    const caller = createAccount("PersistentActionA");
+    const friend = createAccount("PersistentActionB");
+    enableStoredSession(caller);
+    const callId = crypto.randomUUID();
+    const persistedCall = {
+      id: callId,
+      callerId: caller.user.id,
+      calleeId: friend.user.id,
+      callType: "video" as const,
+      status: "connecting" as const,
+      startedAt: new Date().toISOString(),
+      answeredAt: new Date().toISOString(),
+      endedAt: null,
+      durationSeconds: 0,
+      endReason: null,
+    };
+    vi.mocked(secureAdmin.transitionPersistentFriendCall).mockResolvedValue(persistedCall);
+    vi.mocked(secureAdmin.createPersistentFriendCallSignal).mockResolvedValue({
+      id: 12,
+      signal: {
+        callId,
+        senderId: caller.user.id,
+        recipientId: friend.user.id,
+        signalType: "ringing",
+        payload: {},
+        createdAt: new Date().toISOString(),
+      },
+    });
+
+    const transition = await apiJson<{ call: { id: string; status: string } }>(
+      "/api/calls/" + callId + "/accept",
+      { method: "POST", token: caller.token },
+    );
+    expect(transition.status).toBe(200);
+    expect(transition.data.call).toMatchObject({ id: callId, status: "connecting" });
+    expect(secureAdmin.transitionPersistentFriendCall).toHaveBeenCalledWith(
+      caller.user.id,
+      callId,
+      "accept",
+      undefined,
+    );
+
+    const signal = await apiJson<{ ok: boolean }>("/api/calls/" + callId + "/signal", {
+      method: "POST",
+      token: caller.token,
+      body: { signalType: "ringing", payload: {} },
+    });
+    expect(signal.status).toBe(200);
+    expect(signal.data.ok).toBe(true);
+    expect(secureAdmin.createPersistentFriendCallSignal).toHaveBeenCalledWith(
+      callId,
+      caller.user.id,
+      "ringing",
+      {},
+    );
+  });
+
+  it("streams persisted incoming friend calls and recipient-scoped signals", async () => {
+    const caller = createAccount("StreamCaller");
+    const recipient = createAccount("StreamRecipient");
+    enableStoredSession(recipient);
+    const callId = crypto.randomUUID();
+    const startedAt = new Date().toISOString();
+    vi.mocked(secureAdmin.getPersistentLatestFriendCallForUser).mockResolvedValue({
+      call: {
+        id: callId,
+        callerId: caller.user.id,
+        calleeId: recipient.user.id,
+        callType: "audio",
+        status: "calling",
+        startedAt,
+        answeredAt: null,
+        endedAt: null,
+        durationSeconds: 0,
+        endReason: null,
+      },
+      updatedAt: startedAt,
+    });
+    vi.mocked(secureAdmin.getPersistentCallSignalCursor).mockResolvedValue(0);
+    vi.mocked(secureAdmin.getPersistentAppAccountsByIds).mockResolvedValue([
+      savedAccount(caller.user.id),
+    ]);
+    vi.mocked(secureAdmin.listPersistentFriendCallSignalsAfter)
+      .mockResolvedValueOnce([
+        {
+          id: 7,
+          signal: {
+            callId,
+            senderId: caller.user.id,
+            recipientId: recipient.user.id,
+            signalType: "ringing",
+            payload: {},
+            createdAt: startedAt,
+          },
+        },
+      ])
+      .mockResolvedValue([]);
+
+    let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
+    try {
+      const streamResponse = await handleApiRequest(
+        new Request("https://girlloop.example/api/realtime/stream", {
+          headers: { authorization: "Bearer " + recipient.token },
+        }),
+      );
+      if (!streamResponse?.body) throw new Error("Persistent SSE stream did not open");
+      expect(streamResponse.status).toBe(200);
+      reader = streamResponse.body.getReader();
+
+      const decoder = new TextDecoder();
+      let received = "";
+      for (let attempt = 0; attempt < 5; attempt += 1) {
+        const next = await reader.read();
+        if (next.done) break;
+        received += decoder.decode(next.value);
+        if (
+          received.includes('"type":"call:incoming"') &&
+          received.includes('"type":"call:signal"')
+        ) {
+          break;
+        }
+      }
+
+      expect(received).toContain('"type":"call:incoming"');
+      expect(received).toContain('"type":"call:signal"');
+      expect(received).toContain("id: 7");
+      expect(received).toContain(caller.user.username);
+    } finally {
+      await reader?.cancel().catch(() => undefined);
+    }
+  });
+
 });

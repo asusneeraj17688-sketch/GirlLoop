@@ -3,6 +3,11 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type {
   AgeGroup,
   AppNotification,
+  CallSession,
+  CallSignalPayload,
+  CallSignalType,
+  CallStatus,
+  CallType,
   AppNotificationType,
   CallReport,
   CallReportStatus,
@@ -2348,4 +2353,259 @@ export async function reviewPersistentPremiumPaymentRequest(input: {
   if (error) throwDatabaseError(error, "The premium payment request could not be reviewed.");
   const result = data as { request: DbPremiumUtrRequest; targetUser: UserProfile | null };
   return { request: mapPremiumUtrRequest(result.request), targetUser: result.targetUser };
+}
+
+
+type PersistentCallSessionRow = {
+  id: string;
+  caller_user_id: string;
+  callee_user_id: string;
+  call_type: CallType;
+  status: CallStatus;
+  started_at: string;
+  answered_at: string | null;
+  ended_at: string | null;
+  duration_seconds: number | string;
+  end_reason: string | null;
+  caller_last_seen_at: string;
+  callee_last_seen_at: string | null;
+  updated_at: string;
+};
+
+type PersistentCallSignalRow = {
+  id: number | string;
+  call_id: string;
+  sender_user_id: string;
+  recipient_user_id: string;
+  signal_type: CallSignalType;
+  payload: Record<string, unknown>;
+  created_at: string;
+};
+
+export type PersistentCallState = {
+  call: CallSession;
+  updatedAt: string;
+};
+
+export type PersistentCallSignal = {
+  id: number;
+  signal: CallSignalPayload;
+};
+
+const ACTIVE_PERSISTENT_CALL_STATUSES: CallStatus[] = [
+  "calling",
+  "ringing",
+  "connecting",
+  "connected",
+  "reconnecting",
+];
+
+function mapPersistentCall(row: PersistentCallSessionRow): CallSession {
+  return {
+    id: row.id,
+    callerId: row.caller_user_id,
+    calleeId: row.callee_user_id,
+    callType: row.call_type,
+    status: row.status,
+    startedAt: row.started_at,
+    answeredAt: row.answered_at,
+    endedAt: row.ended_at,
+    durationSeconds: Number(row.duration_seconds),
+    endReason: row.end_reason,
+  };
+}
+
+function mapPersistentCallSignal(row: PersistentCallSignalRow): PersistentCallSignal {
+  return {
+    id: Number(row.id),
+    signal: {
+      callId: row.call_id,
+      senderId: row.sender_user_id,
+      recipientId: row.recipient_user_id,
+      signalType: row.signal_type,
+      payload: row.payload,
+      createdAt: row.created_at,
+    },
+  };
+}
+
+function throwPersistentCallError(
+  error: { code?: string; message?: string },
+  fallback: string,
+): never {
+  if (error.code === "42501") {
+    throw new AppError(403, error.message || "This call is not permitted.", "FORBIDDEN");
+  }
+  if (error.code === "22023") {
+    throw new AppError(400, error.message || "Please check the call request.", "INVALID_CALL");
+  }
+  if (error.code === "55000") {
+    throw new AppError(409, error.message || "The call state has changed.", "CALL_CONFLICT");
+  }
+  if (error.code === "P0002") {
+    throw new AppError(404, error.message || "Call session not found.", "CALL_NOT_FOUND");
+  }
+  if (error.code === "23514") {
+    throw new AppError(409, error.message || "The call state is invalid.", "INVALID_CALL_STATE");
+  }
+  throw new AppError(503, fallback, "SECURE_BACKEND_ERROR");
+}
+
+export async function startPersistentFriendCall(
+  callerUserId: string,
+  calleeUserId: string,
+  callType: CallType,
+): Promise<CallSession> {
+  assertValidAppUserId(callerUserId, "caller");
+  assertValidAppUserId(calleeUserId, "recipient");
+  const client = getSupabaseAdminClient();
+  const { data, error } = await client.rpc("gl_call_start", {
+    p_caller_user_id: callerUserId,
+    p_callee_user_id: calleeUserId,
+    p_call_type: callType,
+  });
+  if (error) throwPersistentCallError(error, "The friend call could not be started.");
+  if (!data || typeof data !== "object") {
+    throw new AppError(503, "The saved call session is invalid.", "INVALID_PERSISTED_CALL");
+  }
+  return mapPersistentCall(data as PersistentCallSessionRow);
+}
+
+export async function transitionPersistentFriendCall(
+  actorUserId: string,
+  callId: string,
+  action: "ringing" | "accept" | "decline" | "end" | "heartbeat" | "reconnecting" | "connected",
+  endReason?: string,
+): Promise<CallSession> {
+  assertValidAppUserId(actorUserId, "participant");
+  assertValidAppUserId(callId, "call");
+  const client = getSupabaseAdminClient();
+  const { data, error } = await client.rpc("gl_call_transition", {
+    p_actor_user_id: actorUserId,
+    p_call_id: callId,
+    p_action: action,
+    p_end_reason: endReason ?? null,
+  });
+  if (error) throwPersistentCallError(error, "The call state could not be updated.");
+  if (!data || typeof data !== "object") {
+    throw new AppError(503, "The saved call state is invalid.", "INVALID_PERSISTED_CALL");
+  }
+  return mapPersistentCall(data as PersistentCallSessionRow);
+}
+
+export async function createPersistentFriendCallSignal(
+  callId: string,
+  senderUserId: string,
+  signalType: CallSignalType,
+  payload: Record<string, unknown>,
+): Promise<PersistentCallSignal> {
+  assertValidAppUserId(callId, "call");
+  assertValidAppUserId(senderUserId, "sender");
+  const client = getSupabaseAdminClient();
+  const { data, error } = await client.rpc("gl_call_signal_create", {
+    p_call_id: callId,
+    p_sender_user_id: senderUserId,
+    p_signal_type: signalType,
+    p_payload: payload,
+  });
+  if (error) throwPersistentCallError(error, "The call signal could not be saved.");
+  if (!data || typeof data !== "object") {
+    throw new AppError(503, "The saved call signal is invalid.", "INVALID_PERSISTED_CALL_SIGNAL");
+  }
+  return mapPersistentCallSignal(data as PersistentCallSignalRow);
+}
+
+export async function getPersistentCallSignalCursor(recipientUserId: string): Promise<number> {
+  assertValidAppUserId(recipientUserId, "recipient");
+  const client = getSupabaseAdminClient();
+  const { data, error } = await client
+    .from("girlloop_call_signals")
+    .select("id")
+    .eq("recipient_user_id", recipientUserId)
+    .order("id", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) throwPersistentCallError(error, "The call signal cursor could not be loaded.");
+  const cursor = data ? Number((data as { id: number | string }).id) : 0;
+  if (!Number.isSafeInteger(cursor) || cursor < 0) {
+    throw new AppError(503, "The call signal cursor is invalid.", "INVALID_CALL_CURSOR");
+  }
+  return cursor;
+}
+
+export async function listPersistentFriendCallSignalsAfter(
+  recipientUserId: string,
+  afterId: number,
+  limit = 50,
+): Promise<PersistentCallSignal[]> {
+  assertValidAppUserId(recipientUserId, "recipient");
+  const safeAfterId = Number.isSafeInteger(afterId) && afterId >= 0 ? afterId : 0;
+  const safeLimit = Number.isInteger(limit) ? Math.min(100, Math.max(1, limit)) : 50;
+  const client = getSupabaseAdminClient();
+  const { data, error } = await client.rpc("gl_call_signals_after", {
+    p_recipient_user_id: recipientUserId,
+    p_after_id: safeAfterId,
+    p_limit: safeLimit,
+  });
+  if (error) throwPersistentCallError(error, "Pending call signals could not be loaded.");
+  return ((data ?? []) as PersistentCallSignalRow[]).map(mapPersistentCallSignal);
+}
+
+export async function getPersistentLatestFriendCallForUser(
+  userId: string,
+): Promise<PersistentCallState | null> {
+  assertValidAppUserId(userId, "user");
+  const client = getSupabaseAdminClient();
+  const { data, error } = await client
+    .from("girlloop_call_sessions")
+    .select("*")
+    .or(\`caller_user_id.eq.\${userId},callee_user_id.eq.\${userId}\`)
+    .order("updated_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) throwPersistentCallError(error, "The latest call state could not be loaded.");
+  if (!data) return null;
+  const row = data as PersistentCallSessionRow;
+  return { call: mapPersistentCall(row), updatedAt: row.updated_at };
+}
+
+export async function getPersistentActiveFriendCallForUser(
+  userId: string,
+): Promise<CallSession | null> {
+  assertValidAppUserId(userId, "user");
+  const client = getSupabaseAdminClient();
+  const { data, error } = await client
+    .from("girlloop_call_sessions")
+    .select("*")
+    .or(\`caller_user_id.eq.\${userId},callee_user_id.eq.\${userId}\`)
+    .in("status", ACTIVE_PERSISTENT_CALL_STATUSES)
+    .order("updated_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) throwPersistentCallError(error, "The active call could not be loaded.");
+  return data ? mapPersistentCall(data as PersistentCallSessionRow) : null;
+}
+
+export async function listPersistentFriendCallHistory(
+  userId: string,
+  friendUserId?: string,
+): Promise<CallSession[]> {
+  assertValidAppUserId(userId, "user");
+  if (friendUserId) assertValidAppUserId(friendUserId, "friend");
+  const client = getSupabaseAdminClient();
+  let query = client
+    .from("girlloop_call_sessions")
+    .select("*")
+    .order("started_at", { ascending: false })
+    .limit(100);
+  if (friendUserId) {
+    query = query.or(
+      \`and(caller_user_id.eq.\${userId},callee_user_id.eq.\${friendUserId}),and(caller_user_id.eq.\${friendUserId},callee_user_id.eq.\${userId})\`,
+    );
+  } else {
+    query = query.or(\`caller_user_id.eq.\${userId},callee_user_id.eq.\${userId}\`);
+  }
+  const { data, error } = await query;
+  if (error) throwPersistentCallError(error, "Call history could not be loaded.");
+  return ((data ?? []) as PersistentCallSessionRow[]).map(mapPersistentCall);
 }

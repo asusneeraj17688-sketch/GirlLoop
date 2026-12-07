@@ -7,6 +7,7 @@ import type {
   CallingProviderMode,
   CallReport,
   CallReportStatus,
+  CallSession,
   CallSignalType,
   CallType,
   ChatTheme,
@@ -69,6 +70,14 @@ import {
   reviewPersistentUserReport,
   resolvePersistentAppAccount,
   getPersistentAppAccountsByIds,
+  getPersistentActiveFriendCallForUser,
+  getPersistentCallSignalCursor,
+  getPersistentLatestFriendCallForUser,
+  listPersistentFriendCallHistory,
+  listPersistentFriendCallSignalsAfter,
+  startPersistentFriendCall,
+  transitionPersistentFriendCall,
+  createPersistentFriendCallSignal,
   listPersistentAppAccountsForAdmin,
   listPersistentFriendshipsForUser,
   listPersistentBlocksForUser,
@@ -380,6 +389,30 @@ async function hydratePersistentAccountIfMissing(userId: string): Promise<void> 
   if (account) {
     serverStore.hydratePersistentAccount(account.profile_data, account.password_hash);
   }
+}
+
+async function hydratePersistentCallPeers(
+  viewer: ReturnType<typeof serverStore.requireUser>,
+  calls: CallSession[],
+): Promise<CallSession[]> {
+  if (calls.length === 0) return calls;
+  const peerIds = Array.from(
+    new Set(
+      calls.map((call) =>
+        call.callerId === viewer.id ? call.calleeId : call.callerId,
+      ),
+    ),
+  );
+  const accounts = await getPersistentAppAccountsByIds(peerIds);
+  const available = new Set(accounts.map((account) => account.app_user_id));
+  for (const account of accounts) {
+    serverStore.hydratePersistentAccount(account.profile_data, account.password_hash);
+  }
+  return calls.map((call) => {
+    const peerId = call.callerId === viewer.id ? call.calleeId : call.callerId;
+    if (!available.has(peerId)) return call;
+    return { ...call, peer: serverStore.getPublicUserSummary(viewer, peerId) };
+  });
 }
 
 function safePaymentBankDraft(value: Record<string, unknown>): Record<string, unknown> {
@@ -1593,12 +1626,23 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       const encoder = new TextEncoder();
       let unsubscribe: (() => void) | null = null;
       let pingTimer: ReturnType<typeof setInterval> | null = null;
+      let callPollTimer: ReturnType<typeof setInterval> | null = null;
+      let disposed = false;
+      let polling = false;
+      let lastCallSignature: string | null = null;
+      let lastSignalId = 0;
 
       const stream = new ReadableStream({
         start(controller) {
-          const send = (data: unknown) => {
+          const send = (data: unknown, eventId?: number) => {
             try {
-              controller.enqueue(encoder.encode(`data: ${JSON.stringify(data)}\n\n`));
+              const idLine =
+                eventId !== undefined && Number.isSafeInteger(eventId) && eventId > 0
+                  ? "id: " + eventId + "\n"
+                  : "";
+              controller.enqueue(
+                encoder.encode(idLine + "data: " + JSON.stringify(data) + "\n\n"),
+              );
             } catch {
               // ignore
             }
@@ -1612,10 +1656,93 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
               // ignore
             }
           }, 15000);
+
+          if (isPersistentAuthConfigured()) {
+            const pollPersistentEvents = async () => {
+              if (disposed || polling) return;
+              polling = true;
+              try {
+                const latest = await getPersistentLatestFriendCallForUser(currentUser.id);
+                if (latest) {
+                  const call = latest.call;
+                  const signature = [
+                    call.id,
+                    call.status,
+                    call.answeredAt ?? "",
+                    call.endedAt ?? "",
+                  ].join(":");
+                  if (signature !== lastCallSignature) {
+                    const [enriched] = await hydratePersistentCallPeers(currentUser, [call]);
+                    const isIncomingCall =
+                      call.calleeId === currentUser.id &&
+                      (call.status === "calling" || call.status === "ringing") &&
+                      (lastCallSignature === null || !lastCallSignature.startsWith(call.id + ":"));
+                    if (isIncomingCall && enriched.peer) {
+                      send({ type: "call:incoming", call: enriched, caller: enriched.peer });
+                    } else {
+                      send({ type: "call:state", call: enriched });
+                    }
+                    lastCallSignature = signature;
+                  }
+                } else {
+                  lastCallSignature = null;
+                }
+
+                const pendingSignals = await listPersistentFriendCallSignalsAfter(
+                  currentUser.id,
+                  lastSignalId,
+                  100,
+                );
+                for (const entry of pendingSignals) {
+                  if (entry.id <= lastSignalId) continue;
+                  send({ type: "call:signal", signal: entry.signal }, entry.id);
+                  lastSignalId = entry.id;
+                }
+              } catch (error) {
+                console.warn("[realtime] Persistent call event polling failed", {
+                  code: error instanceof AppError ? error.code : "UNKNOWN",
+                });
+              } finally {
+                polling = false;
+              }
+            };
+
+            const initializePersistentStream = async () => {
+              const requestedCursor =
+                request.headers.get("last-event-id") ?? url.searchParams.get("lastEventId");
+              const parsedCursor =
+                requestedCursor && /^\d+$/.test(requestedCursor)
+                  ? Number(requestedCursor)
+                  : null;
+              try {
+                lastSignalId =
+                  parsedCursor !== null && Number.isSafeInteger(parsedCursor)
+                    ? parsedCursor
+                    : await getPersistentCallSignalCursor(currentUser.id);
+              } catch (error) {
+                console.warn("[realtime] Call signal cursor could not be loaded", {
+                  code: error instanceof AppError ? error.code : "UNKNOWN",
+                });
+                lastSignalId = 0;
+              }
+
+              if (disposed) return;
+              await pollPersistentEvents();
+              if (!disposed) {
+                callPollTimer = setInterval(() => {
+                  void pollPersistentEvents();
+                }, 1200);
+              }
+            };
+
+            void initializePersistentStream();
+          }
         },
         cancel() {
+          disposed = true;
           if (unsubscribe) unsubscribe();
           if (pingTimer) clearInterval(pingTimer);
+          if (callPollTimer) clearInterval(callPollTimer);
         },
       });
 
@@ -1636,11 +1763,24 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     }
 
     if (method === "GET" && path === "/api/calls/active") {
+      if (isPersistentAuthConfigured()) {
+        const call = await getPersistentActiveFriendCallForUser(currentUser.id);
+        const [enriched] = call
+          ? await hydratePersistentCallPeers(currentUser, [call])
+          : [];
+        return jsonResponse({ call: enriched ?? null });
+      }
       return jsonResponse({ call: serverStore.getActiveCall(currentUser) });
     }
 
     if (method === "GET" && path === "/api/calls/history") {
       const friendId = url.searchParams.get("friendId") ?? undefined;
+      if (isPersistentAuthConfigured()) {
+        const calls = await listPersistentFriendCallHistory(currentUser.id, friendId);
+        return jsonResponse({
+          calls: await hydratePersistentCallPeers(currentUser, calls),
+        });
+      }
       return jsonResponse({ calls: serverStore.getCallHistory(currentUser, friendId) });
     }
 
@@ -1654,7 +1794,6 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         throw new AppError(400, "Call type must be audio or video.", "INVALID_CALL_TYPE");
       }
 
-      let resolvedCalleeId = calleeId;
       if (isPersistentAuthConfigured()) {
         const account = await resolvePersistentAppAccount(calleeId);
         if (!account) throw new AppError(404, "Friend not found.", "USER_NOT_FOUND");
@@ -1664,39 +1803,24 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
           throw new AppError(404, "Friend not found.", "USER_NOT_FOUND");
         }
 
-        const [friendships, blocks] = await Promise.all([
-          listPersistentFriendshipsForUser(currentUser.id),
-          listPersistentBlocksForUser(currentUser.id),
-        ]);
-        const friendship =
-          friendships.find(
-            (item) =>
-              (item.requester_user_id === currentUser.id &&
-                item.addressee_user_id === account.app_user_id) ||
-              (item.requester_user_id === account.app_user_id &&
-                item.addressee_user_id === currentUser.id),
-          ) ?? null;
-        const blockedByCaller = blocks.outgoing.some(
-          (item) => item.blocked_user_id === account.app_user_id,
-        );
-        const blockedByFriend = blocks.incoming.some(
-          (item) => item.blocker_user_id === account.app_user_id,
-        );
+        const settings = serverStore.getCallingSettings();
+        if (body.callType === "audio" && !settings.audioCallingEnabled) {
+          throw new AppError(403, "Audio calling is currently disabled by an admin.", "AUDIO_DISABLED");
+        }
+        if (body.callType === "video" && !settings.videoCallingEnabled) {
+          throw new AppError(403, "Video calling is currently disabled by an admin.", "VIDEO_DISABLED");
+        }
 
-        serverStore.hydratePersistentAccount(account.profile_data, account.password_hash);
-        serverStore.hydratePersistentFriendRelationship(
+        const call = await startPersistentFriendCall(
           currentUser.id,
           account.app_user_id,
-          friendship,
-          blockedByCaller,
-          blockedByFriend,
+          body.callType,
         );
-        // The account lookup accepts either a UUID or username. Store APIs use
-        // canonical user IDs, so never pass the untrusted display identifier on.
-        resolvedCalleeId = account.app_user_id;
+        const [enriched] = await hydratePersistentCallPeers(currentUser, [call]);
+        return jsonResponse({ call: enriched ?? call }, 201);
       }
 
-      const call = serverStore.startCall(currentUser, resolvedCalleeId, body.callType);
+      const call = serverStore.startCall(currentUser, calleeId, body.callType);
       return jsonResponse({ call }, 201);
     }
 
@@ -1706,6 +1830,50 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     if (method === "POST" && callActionMatch && callActionMatch[1] && callActionMatch[2]) {
       const callId = decodeURIComponent(callActionMatch[1]);
       const action = callActionMatch[2];
+
+      if (isPersistentAuthConfigured()) {
+        if (action === "signal") {
+          const body = await readJson<{
+            signalType?: CallSignalType;
+            payload?: Record<string, unknown>;
+          }>(request);
+          if (!body.signalType) {
+            throw new AppError(400, "signalType is required.", "MISSING_SIGNAL_TYPE");
+          }
+          const payload = body.payload ?? {};
+          serverStore.validateFriendCallSignal(body.signalType, payload);
+          await createPersistentFriendCallSignal(
+            callId,
+            currentUser.id,
+            body.signalType,
+            payload,
+          );
+          return jsonResponse({ ok: true });
+        }
+
+        let endReason: string | undefined;
+        if (action === "end") {
+          const body = await readJson<{ reason?: string }>(request).catch(() => ({
+            reason: "hangup",
+          }));
+          endReason = body.reason;
+        }
+        const call = await transitionPersistentFriendCall(
+          currentUser.id,
+          callId,
+          action as
+            | "ringing"
+            | "accept"
+            | "decline"
+            | "end"
+            | "heartbeat"
+            | "reconnecting"
+            | "connected",
+          endReason,
+        );
+        const [enriched] = await hydratePersistentCallPeers(currentUser, [call]);
+        return jsonResponse({ call: enriched ?? call });
+      }
 
       if (action === "ringing") {
         return jsonResponse({ call: serverStore.markRinging(currentUser, callId) });
