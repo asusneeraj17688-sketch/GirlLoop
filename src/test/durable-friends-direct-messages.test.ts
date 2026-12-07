@@ -226,7 +226,7 @@ describe("durable friend, block and direct-message routes", () => {
   });
 
   it("rejects invalid friend search terms and page bounds before querying the database", async () => {
-    const viewer = createAccount("SearchValidation");
+    const viewer = createAccount("SrchValid");
     enableStoredSession(viewer);
 
     const tooShort = await apiJson<{ code: string }>("/api/friends/search?q=a", {
