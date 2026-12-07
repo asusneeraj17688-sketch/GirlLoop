@@ -29,7 +29,7 @@ function adapters(
 describe("launch readiness provider contracts", () => {
   const now = new Date("2026-12-07T12:00:00.000Z");
 
-  it("fails closed when providers report pending evidence", async () => {
+  it("fails closed when age assurance is pending", async () => {
     const result = await collectLaunchReadiness(
       adapters({
         ageAssurance: {
@@ -43,7 +43,7 @@ describe("launch readiness provider contracts", () => {
     expect(result.checks.ageAssurance).toBe("pending");
   });
 
-  it("rejects expired or empty evidence references", async () => {
+  it("rejects expired and empty evidence references", async () => {
     const result = await collectLaunchReadiness(
       adapters({
         ageAssurance: {
@@ -70,11 +70,11 @@ describe("launch readiness provider contracts", () => {
     expect(result.blockers).toEqual([...PRODUCTION_LAUNCH_BLOCKERS]);
   });
 
-  it("treats provider exceptions as unavailable instead of opening a gate", async () => {
+  it("treats provider failures as unavailable", async () => {
     const result = await collectLaunchReadiness(
       adapters({
         ageAssurance: {
-          inspect: vi.fn().mockRejectedValue(new Error("provider offline")),
+          inspect: vi.fn().mockRejectedValue(new Error("provider unavailable")),
         },
       }),
       now,
@@ -84,7 +84,7 @@ describe("launch readiness provider contracts", () => {
     expect(result.blockers).toContain(PRODUCTION_LAUNCH_BLOCKERS[0]);
   });
 
-  it("reports complete current evidence without changing immutable launch blockers", async () => {
+  it("reports current evidence without opening public launch", async () => {
     const result = await collectLaunchReadiness(adapters(), now);
     expect(result).toEqual({
       eligible: true,

@@ -60,6 +60,84 @@ describe("allowlisted staging member capabilities", () => {
     vi.mocked(secureAdmin.assertAccountNotBanned).mockResolvedValue(undefined);
   });
 
+  it("allows an allowlisted tester to sign up and log in", async () => {
+    const email = `staging-login-${crypto.randomUUID()}@example.test`;
+    configureStaging([email]);
+
+    const created = await apiJson<{ user: { id: string } }>("/api/auth/signup", {
+      method: "POST",
+      body: {
+        email,
+        password: "StagingTestPassword123!",
+        username: `StageLogin${crypto.randomUUID().slice(0, 6)}`,
+        gender: "female",
+        age: 16,
+      },
+    });
+    expect(created.status).toBe(201);
+
+    const loggedIn = await apiJson<{ user: { id: string } }>("/api/auth/login", {
+      method: "POST",
+      body: { email, password: "StagingTestPassword123!" },
+    });
+    expect(loggedIn.status).toBe(200);
+    expect(loggedIn.data.user.id).toBe(created.data.user.id);
+  });
+
+  it("keeps signup and login closed for emails outside the tester allowlist", async () => {
+    const allowedEmail = `staging-allowed-${crypto.randomUUID()}@example.test`;
+    const outsiderEmail = `staging-outsider-${crypto.randomUUID()}@example.test`;
+    configureStaging([allowedEmail]);
+    signup(outsiderEmail, "StagingOutsider");
+
+    const created = await apiJson<{ code: string }>("/api/auth/signup", {
+      method: "POST",
+      body: {
+        email: outsiderEmail,
+        password: "StagingTestPassword123!",
+        username: `StageDenied${crypto.randomUUID().slice(0, 6)}`,
+        gender: "female",
+        age: 16,
+      },
+    });
+    expect(created.status).toBe(503);
+    expect(created.data.code).toBe("PUBLIC_LAUNCH_HOLD");
+
+    const loggedIn = await apiJson<{ code: string }>("/api/auth/login", {
+      method: "POST",
+      body: { email: outsiderEmail, password: "StagingTestPassword123!" },
+    });
+    expect(loggedIn.status).toBe(503);
+    expect(loggedIn.data.code).toBe("PUBLIC_LAUNCH_HOLD");
+  });
+
+  it("requires the separate staging signup switch but still permits tester login", async () => {
+    const email = `staging-login-only-${crypto.randomUUID()}@example.test`;
+    configureStaging([email]);
+    signup(email, "StagingLoginOnly");
+    vi.stubEnv("STAGING_TEST_SIGNUP_ENABLED", "false");
+
+    const signupAttempt = await apiJson<{ code: string }>("/api/auth/signup", {
+      method: "POST",
+      body: {
+        email: `new-${email}`,
+        password: "StagingTestPassword123!",
+        username: `StageNew${crypto.randomUUID().slice(0, 6)}`,
+        gender: "female",
+        age: 16,
+      },
+    });
+    expect(signupAttempt.status).toBe(503);
+    expect(signupAttempt.data.code).toBe("PUBLIC_LAUNCH_HOLD");
+
+    const loginAttempt = await apiJson<{ user: { email: string } }>("/api/auth/login", {
+      method: "POST",
+      body: { email, password: "StagingTestPassword123!" },
+    });
+    expect(loginAttempt.status).toBe(200);
+    expect(loginAttempt.data.user.email).toBe(email);
+  });
+
   it("allows only allowlisted testers to use accepted-friend audio/video calls", async () => {
     const firstEmail = `staging-call-a-${crypto.randomUUID()}@example.test`;
     const secondEmail = `staging-call-b-${crypto.randomUUID()}@example.test`;
