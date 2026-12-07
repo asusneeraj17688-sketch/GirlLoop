@@ -110,9 +110,7 @@ function Friends() {
           if (controller.signal.aborted) return;
           setSearchResults((previous) => {
             const combined = searchOffset === 0 ? result.users : [...previous, ...result.users];
-            return Array.from(
-              new Map(combined.map((person) => [person.id, person])).values(),
-            );
+            return Array.from(new Map(combined.map((person) => [person.id, person])).values());
           });
           setSearchHasMore(result.hasMore);
         })
