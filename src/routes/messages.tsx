@@ -274,7 +274,7 @@ function Messages() {
 
   return (
     <AppShell title="Messages">
-      <div className="mx-auto grid max-w-5xl gap-4 md:grid-cols-[280px_minmax(0,1fr)]">
+      <div className="mx-auto grid min-w-0 max-w-5xl gap-4 md:grid-cols-[280px_minmax(0,1fr)]">
         <div className="rounded-2xl border border-border bg-card p-3">
           <input
             value={search}
@@ -544,7 +544,7 @@ function Messages() {
               </div>
             )}
 
-            <div className="flex-1 space-y-2 overflow-y-auto p-4">
+            <div className="min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain p-4">
               {messages.length === 0 ? (
                 <p className="py-10 text-center text-sm text-muted-foreground">
                   Say hello to {activeFriend.username} or start an audio/video call above.
@@ -572,7 +572,7 @@ function Messages() {
 
             <form
               onSubmit={(e) => void sendMessage(e)}
-              className="flex gap-2 border-t border-border p-3"
+              className="flex gap-2 border-t border-border p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]"
             >
               <input
                 value={draft}
