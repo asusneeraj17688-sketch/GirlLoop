@@ -7,7 +7,7 @@ on:
     branches: [main, safe-production-hardening, admin-approved-wallet-and-bans, persistent-account-sessions, durable-friends-direct-messages, durable-age-separated-groups, release-gates-and-deployment-readiness, stage-7-durable-notifications-schema, stage-7d-notification-outbox-worker, stage-7e-notification-replay-cursors, stage-7g-api-rate-limits-abuse-controls, stage-8-production-safety-gates-and-request-hardening, stage-9-account-session-revocation, stage-10-render-staging-blueprint, stage-11-separate-readiness-from-launch, stage-12-admin-bootstrap-hardening, stage-13-private-admin-bootstrap, stage-14-operations-account-isolation, stage-15-operations-directory-exclusion, stage-16-presence-leave-ownership, stage-17-honest-community-first-homepage, stage-18-referral-schema-readiness, stage-19-persistent-referral-api, stage-20-referral-input-validation, stage-21-persistent-website-settings, stage-22-public-settings-read-optimization, stage-23-safe-announcement-delivery-guard, stage-24-truthful-presence-count, stage-25-public-safety-route-regression, stage-26-atomic-social-safety-guards, stage-27-persistent-user-safety-reports, stage-28-production-launch-hold-smoke-tests, stage-29-account-scoped-login-rate-limits]
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: girlloop-ci-${{ github.ref }}
@@ -36,6 +36,24 @@ jobs:
           src/test/staging-tester-features.test.ts
           src/test/durable-friends-direct-messages.test.ts
           src/test/persistent-user-safety-reports.test.ts
+      - name: Commit formatted backend QA source files
+        if: github.event_name == 'push'
+        run: |
+          git add \
+            src/server/api-router.ts \
+            src/server/store.ts \
+            src/test/staging-tester-features.test.ts \
+            src/test/durable-friends-direct-messages.test.ts \
+            src/test/persistent-user-safety-reports.test.ts
+          if git diff --cached --quiet; then
+            echo "No Prettier changes to commit."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Format backend QA hardening changes"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
+
 
       - name: Export formatted backend QA files
         uses: actions/upload-artifact@v4
