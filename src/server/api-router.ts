@@ -1416,7 +1416,12 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         });
       }
 
-      const matches = await searchPersistentFriendAccounts(currentUser.id, query, limit + 1, offset);
+      const matches = await searchPersistentFriendAccounts(
+        currentUser.id,
+        query,
+        limit + 1,
+        offset,
+      );
       const page = matches.slice(0, limit);
       const bannedIds = await listPersistentlyBannedAppAccountIds(
         page.map((account) => account.app_user_id),
