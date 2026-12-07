@@ -685,4 +685,131 @@ describe("durable friend, block and direct-message routes", () => {
     );
     expect(serverStore.areAcceptedFriends(adult.user.id, teen.user.id)).toBe(false);
   });
+
+  it("starts a friend call using the persistent accepted friendship after a cold store", async () => {
+    const caller = createAccount("PersistCallA");
+    const friend = createAccount("PersistCallB");
+    enableStoredSession(caller);
+    vi.mocked(secureAdmin.resolvePersistentAppAccount).mockResolvedValue(
+      savedAccount(friend.user.id),
+    );
+    vi.mocked(secureAdmin.listPersistentFriendshipsForUser).mockResolvedValue([
+      {
+        id: "persisted-call-friendship",
+        requester_user_id: caller.user.id,
+        addressee_user_id: friend.user.id,
+        status: "accepted",
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      },
+    ]);
+    vi.mocked(secureAdmin.listPersistentBlocksForUser).mockResolvedValue({
+      outgoing: [],
+      incoming: [],
+    });
+
+    const response = await apiJson<{ call: { callerId: string; calleeId: string; callType: string } }>(
+      "/api/calls/start",
+      {
+        method: "POST",
+        token: caller.token,
+        body: { calleeId: friend.user.id, callType: "video" },
+      },
+    );
+
+    expect(response.status).toBe(201);
+    expect(response.data.call).toMatchObject({
+      callerId: caller.user.id,
+      calleeId: friend.user.id,
+      callType: "video",
+    });
+    expect(secureAdmin.listPersistentFriendshipsForUser).toHaveBeenCalledWith(caller.user.id);
+    expect(secureAdmin.listPersistentBlocksForUser).toHaveBeenCalledWith(caller.user.id);
+  });
+
+  it("rejects a persistent friendship that is blocked in either direction", async () => {
+    const caller = createAccount("PersistBlockA");
+    const friend = createAccount("PersistBlockB");
+    enableStoredSession(caller);
+    vi.mocked(secureAdmin.resolvePersistentAppAccount).mockResolvedValue(
+      savedAccount(friend.user.id),
+    );
+    vi.mocked(secureAdmin.listPersistentFriendshipsForUser).mockResolvedValue([
+      {
+        id: "persisted-blocked-friendship",
+        requester_user_id: caller.user.id,
+        addressee_user_id: friend.user.id,
+        status: "accepted",
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      },
+    ]);
+    vi.mocked(secureAdmin.listPersistentBlocksForUser).mockResolvedValue({
+      outgoing: [
+        {
+          blocker_user_id: caller.user.id,
+          blocked_user_id: friend.user.id,
+          created_at: new Date().toISOString(),
+        },
+      ],
+      incoming: [],
+    });
+
+    const response = await apiJson<{ code: string }>("/api/calls/start", {
+      method: "POST",
+      token: caller.token,
+      body: { calleeId: friend.user.id, callType: "audio" },
+    });
+
+    expect(response.status).toBe(403);
+    expect(response.data.code).toBe("USER_BLOCKED");
+  });
+
+  it("rejects calls when the persistent friendship is no longer accepted", async () => {
+    const caller = createAccount("PersistNoFriendA");
+    const formerFriend = createAccount("PersistNoFriendB");
+    enableStoredSession(caller);
+    vi.mocked(secureAdmin.resolvePersistentAppAccount).mockResolvedValue(
+      savedAccount(formerFriend.user.id),
+    );
+    vi.mocked(secureAdmin.listPersistentFriendshipsForUser).mockResolvedValue([
+      {
+        id: "persisted-declined-friendship",
+        requester_user_id: caller.user.id,
+        addressee_user_id: formerFriend.user.id,
+        status: "declined",
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      },
+    ]);
+    vi.mocked(secureAdmin.listPersistentBlocksForUser).mockResolvedValue({
+      outgoing: [],
+      incoming: [],
+    });
+
+    const response = await apiJson<{ code: string }>("/api/calls/start", {
+      method: "POST",
+      token: caller.token,
+      body: { calleeId: formerFriend.user.id, callType: "audio" },
+    });
+
+    expect(response.status).toBe(403);
+    expect(response.data.code).toBe("FRIENDS_ONLY");
+  });
+
+  it("rejects malformed call types instead of silently treating them as audio", async () => {
+    const caller = createAccount("CallTypeGuard");
+    enableStoredSession(caller);
+
+    const response = await apiJson<{ code: string }>("/api/calls/start", {
+      method: "POST",
+      token: caller.token,
+      body: { calleeId: crypto.randomUUID(), callType: "random" },
+    });
+
+    expect(response.status).toBe(400);
+    expect(response.data.code).toBe("INVALID_CALL_TYPE");
+    expect(secureAdmin.resolvePersistentAppAccount).not.toHaveBeenCalled();
+  });
+
 });

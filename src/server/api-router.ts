@@ -1646,11 +1646,53 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
 
     if (method === "POST" && path === "/api/calls/start") {
       const body = await readJson<{ calleeId?: string; callType?: CallType }>(request);
-      const call = serverStore.startCall(
-        currentUser,
-        body.calleeId ?? "",
-        body.callType === "video" ? "video" : "audio",
-      );
+      const calleeId = typeof body.calleeId === "string" ? body.calleeId.trim() : "";
+      if (!calleeId || calleeId.length > 80) {
+        throw new AppError(400, "Choose a friend to call.", "INVALID_TARGET");
+      }
+      if (body.callType !== "audio" && body.callType !== "video") {
+        throw new AppError(400, "Call type must be audio or video.", "INVALID_CALL_TYPE");
+      }
+
+      if (isPersistentAuthConfigured()) {
+        const account = await resolvePersistentAppAccount(calleeId);
+        if (!account) throw new AppError(404, "Friend not found.", "USER_NOT_FOUND");
+
+        const bannedIds = await listPersistentlyBannedAppAccountIds([account.app_user_id]);
+        if (bannedIds.has(account.app_user_id)) {
+          throw new AppError(404, "Friend not found.", "USER_NOT_FOUND");
+        }
+
+        const [friendships, blocks] = await Promise.all([
+          listPersistentFriendshipsForUser(currentUser.id),
+          listPersistentBlocksForUser(currentUser.id),
+        ]);
+        const friendship =
+          friendships.find(
+            (item) =>
+              (item.requester_user_id === currentUser.id &&
+                item.addressee_user_id === account.app_user_id) ||
+              (item.requester_user_id === account.app_user_id &&
+                item.addressee_user_id === currentUser.id),
+          ) ?? null;
+        const blockedByCaller = blocks.outgoing.some(
+          (item) => item.blocked_user_id === account.app_user_id,
+        );
+        const blockedByFriend = blocks.incoming.some(
+          (item) => item.blocker_user_id === account.app_user_id,
+        );
+
+        serverStore.hydratePersistentAccount(account.profile_data, account.password_hash);
+        serverStore.hydratePersistentFriendRelationship(
+          currentUser.id,
+          account.app_user_id,
+          friendship,
+          blockedByCaller,
+          blockedByFriend,
+        );
+      }
+
+      const call = serverStore.startCall(currentUser, calleeId, body.callType);
       return jsonResponse({ call }, 201);
     }
 

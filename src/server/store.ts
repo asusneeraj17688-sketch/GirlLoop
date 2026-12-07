@@ -1865,6 +1865,80 @@ class GirlLoopStore {
     return undefined;
   }
 
+  hydratePersistentFriendRelationship(
+    firstUserId: string,
+    secondUserId: string,
+    friendship: {
+      id: string;
+      requester_user_id: string;
+      addressee_user_id: string;
+      status: "pending" | "accepted" | "declined";
+      created_at: string;
+      updated_at: string;
+    } | null,
+    blockedByFirst: boolean,
+    blockedBySecond: boolean,
+  ): void {
+    if (
+      !firstUserId ||
+      !secondUserId ||
+      firstUserId === secondUserId ||
+      typeof blockedByFirst !== "boolean" ||
+      typeof blockedBySecond !== "boolean"
+    ) {
+      throw new AppError(400, "The saved friend relationship is invalid.", "INVALID_RELATIONSHIP");
+    }
+
+    if (
+      friendship &&
+      (!friendship.id ||
+        !["pending", "accepted", "declined"].includes(friendship.status) ||
+        !(
+          (friendship.requester_user_id === firstUserId &&
+            friendship.addressee_user_id === secondUserId) ||
+          (friendship.requester_user_id === secondUserId &&
+            friendship.addressee_user_id === firstUserId)
+        ) ||
+        !Number.isFinite(Date.parse(friendship.created_at)) ||
+        !Number.isFinite(Date.parse(friendship.updated_at)))
+    ) {
+      throw new AppError(
+        503,
+        "The saved friend relationship could not be verified.",
+        "INVALID_PERSISTED_RELATIONSHIP",
+      );
+    }
+
+    for (const [id, existing] of this.friendships) {
+      const samePair =
+        (existing.requesterId === firstUserId && existing.addresseeId === secondUserId) ||
+        (existing.requesterId === secondUserId && existing.addresseeId === firstUserId);
+      if (samePair) this.friendships.delete(id);
+    }
+
+    if (friendship) {
+      this.friendships.set(friendship.id, {
+        id: friendship.id,
+        requesterId: friendship.requester_user_id,
+        addresseeId: friendship.addressee_user_id,
+        status: friendship.status,
+        createdAt: friendship.created_at,
+        updatedAt: friendship.updated_at,
+      });
+    }
+
+    // Replace both directions from the database snapshot so a stale in-memory
+    // block cannot incorrectly deny or permit a call after a block change.
+    this.blockedPairs.delete(this.blockKey(firstUserId, secondUserId));
+    this.blockedPairs.delete(this.blockKey(secondUserId, firstUserId));
+    if (blockedByFirst) {
+      this.blockedPairs.add(this.blockKey(firstUserId, secondUserId));
+    }
+    if (blockedBySecond) {
+      this.blockedPairs.add(this.blockKey(secondUserId, firstUserId));
+    }
+  }
+
   areAcceptedFriends(u1: string, u2: string): boolean {
     const f = this.findFriendship(u1, u2);
     return f?.status === "accepted";
@@ -2436,6 +2510,7 @@ class GirlLoopStore {
 
   startCall(caller: StoredUser, calleeId: string, callType: CallType): CallSession {
     this.cleanupStaleCalls();
+    this.assertAccountActive(caller);
 
     if (callType !== "audio" && callType !== "video") {
       throw new AppError(400, "Call type must be audio or video.", "INVALID_CALL_TYPE");
@@ -2458,6 +2533,7 @@ class GirlLoopStore {
     if (!callee || callee.isBanned) {
       throw new AppError(404, "Friend not found.", "USER_NOT_FOUND");
     }
+    this.assertAccountActive(callee);
     if (callee.id === caller.id) {
       throw new AppError(400, "You cannot call yourself.", "SELF_CALL");
     }
