@@ -324,6 +324,60 @@ export class AppError extends Error {
   }
 }
 
+function normalizeProfileTextList(
+  value: unknown,
+  label: string,
+  maxItems: number,
+  maxLength: number,
+  errorCode: string,
+): string[] {
+  if (!Array.isArray(value) || value.length > 100) {
+    throw new AppError(400, `${label} must be a list with no more than 100 entries.`, errorCode);
+  }
+
+  const normalized: string[] = [];
+  const seen = new Set<string>();
+  for (const item of value) {
+    if (typeof item !== "string") {
+      throw new AppError(400, `${label} entries must be text.`, errorCode);
+    }
+    const clean = item.trim();
+    if (!clean) continue;
+    if (clean.length > maxLength || /[\\u0000-\\u001f\\u007f]/u.test(clean)) {
+      throw new AppError(
+        400,
+        `${label} entries must be no more than ${maxLength} characters.`,
+        errorCode,
+      );
+    }
+    const key = clean.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      normalized.push(clean);
+    }
+  }
+  return normalized.slice(0, maxItems);
+}
+
+function mergeBooleanPreferences<T extends object>(
+  current: T,
+  patch: Partial<T>,
+  errorCode: string,
+  label: string,
+): T {
+  if (!patch || typeof patch !== "object" || Array.isArray(patch)) {
+    throw new AppError(400, `${label} must be an object.`, errorCode);
+  }
+
+  const allowedKeys = new Set(Object.keys(current));
+  for (const [key, value] of Object.entries(patch as Record<string, unknown>)) {
+    if (!allowedKeys.has(key) || typeof value !== "boolean") {
+      throw new AppError(400, `${label} contains an invalid setting.`, errorCode);
+    }
+  }
+  return { ...current, ...patch };
+}
+
 type EventListener = (event: RealtimeEvent) => void;
 
 class GirlLoopStore {
@@ -1530,12 +1584,18 @@ class GirlLoopStore {
     },
   ): UserProfile {
     if (patch.username !== undefined) {
+      if (typeof patch.username !== "string") {
+        throw new AppError(400, "Username must be text.", "INVALID_USERNAME");
+      }
       const clean = this.validateDisplayName(patch.username);
       user.username = clean;
       this.usernameToUserId.set(clean.toLowerCase(), user.id);
     }
 
     if (patch.gender !== undefined) {
+      if (typeof patch.gender !== "string") {
+        throw new AppError(400, "Invalid profile category.", "INVALID_GENDER");
+      }
       user.gender = parseGenderCategory(patch.gender);
     }
 
@@ -1554,6 +1614,9 @@ class GirlLoopStore {
     }
 
     if (patch.profileIdentityCustom !== undefined) {
+      if (typeof patch.profileIdentityCustom !== "string") {
+        throw new AppError(400, "Custom profile identity must be text.", "INVALID_IDENTITY");
+      }
       user.profileIdentityCustom =
         user.profileIdentity === "self_described"
           ? patch.profileIdentityCustom.trim().slice(0, 40)
@@ -1561,34 +1624,59 @@ class GirlLoopStore {
     }
 
     if (patch.showIdentityOnProfile !== undefined) {
-      user.showIdentityOnProfile = Boolean(patch.showIdentityOnProfile);
+      if (typeof patch.showIdentityOnProfile !== "boolean") {
+        throw new AppError(400, "Profile identity visibility must be a boolean.", "INVALID_IDENTITY");
+      }
+      user.showIdentityOnProfile = patch.showIdentityOnProfile;
     }
 
     if (patch.bio !== undefined) {
+      if (typeof patch.bio !== "string") {
+        throw new AppError(400, "Profile bio must be text.", "INVALID_BIO");
+      }
       user.bio = patch.bio.slice(0, 160);
     }
 
     if (patch.avatarUrl !== undefined) {
+      if (patch.avatarUrl !== null && typeof patch.avatarUrl !== "string") {
+        throw new AppError(400, "Profile image must be a URL or null.", "INVALID_AVATAR");
+      }
       user.avatarUrl = this.validateUploadedImageUrl(patch.avatarUrl, true);
     }
 
+    if (
+      patch.ageGroup !== undefined &&
+      patch.ageGroup !== "teen" &&
+      patch.ageGroup !== "adult"
+    ) {
+      throw new AppError(400, "Invalid age category.", "INVALID_AGE_GROUP");
+    }
+
     if (patch.ageGroup !== undefined && !user.ageLocked && !user.ageVerified) {
-      user.ageGroup = patch.ageGroup === "teen" ? "teen" : "adult";
+      user.ageGroup = patch.ageGroup;
       user.ageLocked = true;
       user.ageVerified = true;
       user.ageVerifiedAt = new Date().toISOString();
     }
 
     if (patch.interests !== undefined) {
-      user.interests = Array.from(
-        new Set(patch.interests.map((x) => x.trim()).filter(Boolean)),
-      ).slice(0, 20);
+      user.interests = normalizeProfileTextList(
+        patch.interests,
+        "Interests",
+        20,
+        64,
+        "INVALID_INTERESTS",
+      );
     }
 
     if (patch.preferredLanguages !== undefined) {
-      const langs = Array.from(
-        new Set(patch.preferredLanguages.map((x) => x.trim()).filter(Boolean)),
-      ).slice(0, 8);
+      const langs = normalizeProfileTextList(
+        patch.preferredLanguages,
+        "Preferred languages",
+        8,
+        48,
+        "INVALID_PREFERRED_LANGUAGES",
+      );
       user.preferredLanguages = langs.length > 0 ? langs : ["English"];
     }
 
@@ -1657,10 +1745,12 @@ class GirlLoopStore {
   }
 
   updatePrivacy(user: StoredUser, patch: Partial<PrivacySettings>): UserProfile {
-    user.privacySettings = {
-      ...user.privacySettings,
-      ...patch,
-    };
+    user.privacySettings = mergeBooleanPreferences(
+      user.privacySettings,
+      patch,
+      "INVALID_PRIVACY_SETTINGS",
+      "Privacy settings",
+    );
     return this.sanitizeUser(user);
   }
 
@@ -1668,10 +1758,12 @@ class GirlLoopStore {
     user: StoredUser,
     patch: Partial<NotificationPreferences>,
   ): UserProfile {
-    user.notificationPreferences = {
-      ...user.notificationPreferences,
-      ...patch,
-    };
+    user.notificationPreferences = mergeBooleanPreferences(
+      user.notificationPreferences,
+      patch,
+      "INVALID_NOTIFICATION_PREFERENCES",
+      "Notification preferences",
+    );
     return this.sanitizeUser(user);
   }
 
@@ -2044,6 +2136,25 @@ class GirlLoopStore {
     }
     if (f.status !== "pending") {
       throw new AppError(400, "This request was already handled.", "ALREADY_HANDLED");
+    }
+    if (action !== "accept" && action !== "decline") {
+      throw new AppError(400, "Choose accept or decline.", "INVALID_ACTION");
+    }
+    if (action === "accept") {
+      const requester = this.users.get(f.requesterId);
+      if (!requester || requester.isBanned) {
+        throw new AppError(404, "Friend request sender not found.", "USER_NOT_FOUND");
+      }
+      if (requester.ageGroup !== user.ageGroup) {
+        throw new AppError(
+          403,
+          "Teens and adults use separate spaces and cannot connect.",
+          "AGE_GROUP_MISMATCH",
+        );
+      }
+      if (this.areBlocked(user.id, requester.id)) {
+        throw new AppError(403, "Cannot accept a request from a blocked user.", "USER_BLOCKED");
+      }
     }
 
     f.status = action === "accept" ? "accepted" : "declined";
@@ -2730,8 +2841,13 @@ class GirlLoopStore {
       preferredAgeRange?: PreferredAdultAgeRange | string;
     },
   ): { preferredGender: PreferredMatchGender; preferredAgeRange: PreferredAdultAgeRange } {
-    const rawGender = (input?.preferredGender ?? "any").trim().toLowerCase();
-    const rawAgeRange = (input?.preferredAgeRange ?? "any").trim();
+    const genderValue = input?.preferredGender ?? "any";
+    const ageRangeValue = input?.preferredAgeRange ?? "any";
+    if (typeof genderValue !== "string" || typeof ageRangeValue !== "string") {
+      throw new AppError(400, "Invalid preference filter.", "INVALID_FILTER");
+    }
+    const rawGender = genderValue.trim().toLowerCase();
+    const rawAgeRange = ageRangeValue.trim();
     const validGenderSet = new Set<string>(["any", "male", "female", "gay", "lesbian", "both"]);
     const validAgeSet = new Set<string>(["any", "18-22", "23-27", "28-35", "36+"]);
 
@@ -3098,7 +3214,36 @@ class GirlLoopStore {
       details?: string;
     },
   ): CallReport {
-    const target = this.users.get(input.reportedUserId);
+    if (
+      input.source !== undefined &&
+      !["friend_call", "random_video", "profile"].includes(input.source)
+    ) {
+      throw new AppError(400, "Invalid report source.", "INVALID_SOURCE");
+    }
+    if (typeof input.reportedUserId !== "string" || !input.reportedUserId.trim()) {
+      throw new AppError(400, "Choose a user to report.", "INVALID_TARGET");
+    }
+    if (typeof input.reason !== "string") {
+      throw new AppError(400, "Please provide a short report reason.", "INVALID_REASON");
+    }
+    if (input.details !== undefined && typeof input.details !== "string") {
+      throw new AppError(400, "Report details must be text.", "INVALID_DETAILS");
+    }
+    if (
+      input.callId !== undefined &&
+      input.callId !== null &&
+      (typeof input.callId !== "string" || input.callId.length > 120)
+    ) {
+      throw new AppError(400, "Invalid call reference.", "INVALID_CALL_REFERENCE");
+    }
+    if (
+      input.callType !== undefined &&
+      input.callType !== null &&
+      !["audio", "video", "random_video"].includes(input.callType)
+    ) {
+      throw new AppError(400, "Invalid call type.", "INVALID_CALL_TYPE");
+    }
+    const target = this.users.get(input.reportedUserId.trim());
     if (!target) throw new AppError(404, "Reported user not found.", "USER_NOT_FOUND");
     if (target.id === reporter.id) {
       throw new AppError(400, "You cannot report yourself.", "INVALID_TARGET");
@@ -3106,6 +3251,10 @@ class GirlLoopStore {
     const reason = input.reason.trim();
     if (!reason || reason.length > 120) {
       throw new AppError(400, "Please provide a short report reason.", "INVALID_REASON");
+    }
+    const details = input.details ?? "";
+    if (details.trim().length > 1000) {
+      throw new AppError(400, "Report details must be 1000 characters or fewer.", "INVALID_DETAILS");
     }
 
     const report: CallReport = {
@@ -3118,7 +3267,7 @@ class GirlLoopStore {
       callId: input.callId ?? null,
       callType: input.callType ?? null,
       reason,
-      details: (input.details ?? "").trim().slice(0, 1000),
+      details: details.trim(),
       status: "open",
       adminNotes: "",
       createdAt: new Date().toISOString(),
@@ -3747,6 +3896,17 @@ class GirlLoopStore {
     },
   ): CallReport {
     this.requireModerator(admin);
+    if (!["open", "reviewed", "dismissed", "action_taken"].includes(input.status)) {
+      throw new AppError(400, "Invalid report status.", "INVALID_STATUS");
+    }
+    if (input.adminNotes !== undefined && typeof input.adminNotes !== "string") {
+      throw new AppError(400, "Moderator notes must be text.", "INVALID_ADMIN_NOTES");
+    }
+    for (const flag of [input.restrictCalls, input.restrictRandomVideo, input.banUser]) {
+      if (flag !== undefined && typeof flag !== "boolean") {
+        throw new AppError(400, "Moderation actions must be true or false.", "INVALID_ACTION");
+      }
+    }
     const report = this.reports.get(reportId);
     if (!report) throw new AppError(404, "Report not found.", "REPORT_NOT_FOUND");
 
