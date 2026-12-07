@@ -138,6 +138,39 @@ describe("allowlisted staging member capabilities", () => {
     expect(loginAttempt.data.user.email).toBe(email);
   });
 
+  it("keeps friend requests visible while general discovery remains held closed", async () => {
+    const requesterEmail = `staging-friend-requester-${crypto.randomUUID()}@example.test`;
+    const recipientEmail = `staging-friend-recipient-${crypto.randomUUID()}@example.test`;
+    configureStaging([requesterEmail, recipientEmail]);
+    const requester = signup(requesterEmail, "StagingRequester");
+    const recipient = signup(recipientEmail, "StagingRecipient");
+
+    const submitted = await apiJson<{ request: { id: string } }>("/api/friends/request", {
+      method: "POST",
+      token: requester.token,
+      body: { target: recipient.user.id },
+    });
+    expect(submitted.status).toBe(201);
+
+    const friends = await apiJson<{
+      requests: Array<{ id: string; direction: string; user: { id: string } }>;
+    }>("/api/friends", { token: recipient.token });
+    expect(friends.status).toBe(200);
+    expect(friends.data.requests).toEqual([
+      expect.objectContaining({
+        id: submitted.data.request.id,
+        direction: "incoming",
+        user: expect.objectContaining({ id: requester.user.id }),
+      }),
+    ]);
+
+    const discovery = await apiJson<{ code: string }>("/api/discovery", {
+      token: recipient.token,
+    });
+    expect(discovery.status).toBe(503);
+    expect(discovery.data.code).toBe("PUBLIC_LAUNCH_HOLD");
+  });
+
   it("allows the paginated friend search only to allowlisted staging testers", async () => {
     const allowedEmail = `staging-search-allowed-${crypto.randomUUID()}@example.test`;
     configureStaging([allowedEmail]);
