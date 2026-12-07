@@ -33,6 +33,19 @@ import {
   isSafeDuringProductionLaunchHold,
 } from "./launch-gates";
 import {
+  isStagingMemberFeatureRoute,
+  isStagingTestCreditModeEnabled,
+  isStagingTesterEmail,
+  isStagingTesterModeEnabled,
+} from "./staging-features";
+import {
+  getStagingTestWalletOverview,
+  isStagingTestWalletRequestId,
+  listStagingTestWalletAdminData,
+  requestStagingTestWalletCredit,
+  reviewStagingTestWalletCreditRequest,
+} from "./staging-test-wallet";
+import {
   adjustWalletBalance,
   assertAccountNotBanned,
   findWalletAccountByAppUserId,
@@ -488,13 +501,16 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     method === "POST" &&
     path === "/api/auth/signup" &&
     (await requestTargetsAllowlistedStagingSignup(request));
+  const stagingMemberFeatureDuringHold =
+    isProductionLaunchHeld() && isStagingMemberFeatureRoute(method, path);
 
   if (
     isProductionLaunchHeld() &&
     !isSafeDuringProductionLaunchHold(method, path) &&
     !allowlistedAdminLoginDuringHold &&
     !allowlistedStagingLoginDuringHold &&
-    !allowlistedStagingSignupDuringHold
+    !allowlistedStagingSignupDuringHold &&
+    !stagingMemberFeatureDuringHold
   ) {
     return jsonResponse(
       {
@@ -1075,6 +1091,17 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     const currentUser = serverStore.requireUser(token);
     persistenceUserIds.add(currentUser.id);
     await assertAccountNotBanned(currentUser.email);
+    if (
+      isProductionLaunchHeld() &&
+      isStagingMemberFeatureRoute(method, path) &&
+      !isStagingTesterEmail(currentUser.email)
+    ) {
+      throw new AppError(
+        403,
+        "This member feature is available only to allowlisted staging testers.",
+        "STAGING_TESTER_NOT_ALLOWLISTED",
+      );
+    }
     const isWebsiteSettingsAdminRoute =
       (method === "GET" && path === "/api/admin/website-settings") ||
       (method === "POST" && /^\/api\/admin\/website-settings\/restore\/[^/]+$/.test(path)) ||
@@ -1818,6 +1845,15 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       if (currentUser.isGuest) {
         throw new AppError(401, "Create an account to use the wallet.", "REGISTRATION_REQUIRED");
       }
+      if (isStagingTestCreditModeEnabled()) {
+        return jsonResponse(
+          getStagingTestWalletOverview({
+            email: currentUser.email,
+            userId: currentUser.id,
+            username: currentUser.username,
+          }),
+        );
+      }
       return jsonResponse(await getWalletOverviewData(currentUser.email));
     }
 
@@ -1841,6 +1877,17 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
           "Please enter a valid 10–24 character UTR / UPI transaction reference.",
           "INVALID_UTR",
         );
+      }
+      if (isStagingTestCreditModeEnabled()) {
+        const requestItem = requestStagingTestWalletCredit({
+          email: currentUser.email,
+          userId: currentUser.id,
+          username: currentUser.username,
+          amountInr: Number(body.amountInr ?? 0),
+          reason: body.reason ?? "",
+          utrNumber: cleanUtr,
+        });
+        return jsonResponse({ request: requestItem }, 201);
       }
       const creditRequest = await requestWalletCredit({
         email: currentUser.email,
@@ -2118,13 +2165,36 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
           }
         : {};
       const canSeeFinance = currentUser.role === "super_admin" || currentUser.role === "admin";
-      const walletData = canSeeFinance
-        ? await listAdminWalletData()
-        : { wallets: [], walletTransactions: [], walletCreditRequests: [] };
+      const emptyWalletData = {
+        wallets: [],
+        walletTransactions: [],
+        walletCreditRequests: [],
+      };
+      const persistentWalletData =
+        canSeeFinance && !isStagingTestCreditModeEnabled()
+          ? await listAdminWalletData()
+          : emptyWalletData;
+      const stagingWalletData =
+        canSeeFinance && isStagingTestCreditModeEnabled()
+          ? listStagingTestWalletAdminData()
+          : emptyWalletData;
+      const walletData = {
+        wallets: [...persistentWalletData.wallets, ...stagingWalletData.wallets],
+        walletTransactions: [
+          ...persistentWalletData.walletTransactions,
+          ...stagingWalletData.walletTransactions,
+        ],
+        walletCreditRequests: [
+          ...persistentWalletData.walletCreditRequests,
+          ...stagingWalletData.walletCreditRequests,
+        ],
+      };
       const durablePremiumRequests =
-        isPersistentAuthConfigured() && canSeeFinance
-          ? await listPersistentPremiumPaymentRequests()
-          : overview.premiumRequests;
+        isStagingTesterModeEnabled()
+          ? []
+          : isPersistentAuthConfigured() && canSeeFinance
+            ? await listPersistentPremiumPaymentRequests()
+            : overview.premiumRequests;
       const approvedPremiumRequests = durablePremiumRequests.filter(
         (item) => item.status === "approved",
       );
@@ -2336,6 +2406,13 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         adminNotes?: string;
         extendDays?: number;
       }>(request);
+      if (isStagingTesterModeEnabled()) {
+        throw new AppError(
+          403,
+          "Paid Premium payment review is disabled in staging tester mode. Use the admin test-entitlement control instead.",
+          "STAGING_PREMIUM_PAYMENT_DISABLED",
+        );
+      }
       if (isPersistentAuthConfigured()) {
         serverStore.requireAdmin(currentUser);
         const result = await reviewPersistentPremiumPaymentRequest({
@@ -2363,6 +2440,23 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         days?: number;
       }>(request);
       await hydratePersistentAccountIfMissing(targetId);
+      const target = serverStore.users.get(targetId);
+      if (isStagingTesterModeEnabled()) {
+        if (!target || !isStagingTesterEmail(target.email)) {
+          throw new AppError(
+            403,
+            "Staging Premium test access can only be granted to allowlisted tester accounts.",
+            "STAGING_PREMIUM_TESTER_ONLY",
+          );
+        }
+        const user = serverStore.adminManageStagingTestPremium(currentUser, targetId, {
+          action:
+            body.action === "revoke" ? "revoke" : body.action === "extend" ? "extend" : "activate",
+          ...(body.days !== undefined ? { days: body.days } : {}),
+        });
+        if (isPersistentAuthConfigured()) persistenceUserIds.add(targetId);
+        return jsonResponse({ user, stagingTestEntitlement: true });
+      }
       const user = serverStore.adminManageUserPremium(currentUser, targetId, {
         action:
           body.action === "revoke" ? "revoke" : body.action === "extend" ? "extend" : "activate",
@@ -2421,6 +2515,13 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
 
     if (method === "POST" && path === "/api/admin/wallet/adjust") {
       serverStore.requireAdmin(currentUser);
+      if (isStagingTestCreditModeEnabled()) {
+        throw new AppError(
+          403,
+          "Cash wallet adjustments are disabled in staging test-credit mode.",
+          "STAGING_TEST_WALLET_ISOLATED",
+        );
+      }
       const body = await readJson<{
         userId?: string;
         kind?: "credit" | "debit";
@@ -2461,8 +2562,29 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       const body = await readJson<{ status?: "approved" | "rejected"; adminNote?: string }>(
         request,
       );
+      const requestId = decodeURIComponent(creditReviewMatch[1]);
+      if (isStagingTestWalletRequestId(requestId)) {
+        if (!isStagingTestCreditModeEnabled()) {
+          throw new AppError(404, "Staging test credit request not found.", "NOT_FOUND");
+        }
+        return jsonResponse(
+          reviewStagingTestWalletCreditRequest({
+            requestId,
+            approve: body.status === "approved",
+            adminNote: body.adminNote,
+            adminEmail: currentUser.email,
+          }),
+        );
+      }
+      if (isStagingTestCreditModeEnabled()) {
+        throw new AppError(
+          403,
+          "Only isolated staging test-credit requests can be reviewed in this mode.",
+          "STAGING_TEST_WALLET_ISOLATED",
+        );
+      }
       const result = await reviewWalletCreditRequest({
-        requestId: decodeURIComponent(creditReviewMatch[1]),
+        requestId,
         approve: body.status === "approved",
         adminNote: body.adminNote,
         adminEmail: currentUser.email,
