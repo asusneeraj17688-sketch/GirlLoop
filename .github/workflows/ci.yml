@@ -44,6 +44,8 @@ jobs:
           src/context/AuthContext.tsx
           src/components/gl/LiveActiveUsersCounter.tsx
           src/lib/presence.ts
+          src/lib/image-compression.ts
+          src/test/image-compression.test.ts
           src/routes/profile.tsx
           src/server/ice-config.ts
           src/server/supabase-admin.ts
