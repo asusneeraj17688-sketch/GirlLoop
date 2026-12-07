@@ -267,7 +267,7 @@ function GroupsPage() {
       });
       toast.success(
         action === "decline_member"
-          ? "Request declined (any paid entry fee refunded automatically)."
+          ? "Request rejected. No group fee is charged."
           : "Moderation action applied.",
       );
       await loadGroupDetail(detail.group.id);
