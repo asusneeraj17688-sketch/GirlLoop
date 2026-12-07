@@ -866,8 +866,8 @@ describe("durable friend, block and direct-message routes", () => {
   });
 
   it("routes call transitions and WebRTC signals through persistent storage", async () => {
-    const caller = createAccount("PersistentActionA");
-    const friend = createAccount("PersistentActionB");
+    const caller = createAccount("CallActA");
+    const friend = createAccount("CallActB");
     enableStoredSession(caller);
     const callId = crypto.randomUUID();
     const persistedCall = {
@@ -924,8 +924,8 @@ describe("durable friend, block and direct-message routes", () => {
   });
 
   it("streams persisted incoming friend calls and recipient-scoped signals", async () => {
-    const caller = createAccount("StreamCaller");
-    const recipient = createAccount("StreamRecipient");
+    const caller = createAccount("StreamCallA");
+    const recipient = createAccount("StreamCallB");
     enableStoredSession(recipient);
     const callId = crypto.randomUUID();
     const startedAt = new Date().toISOString();
