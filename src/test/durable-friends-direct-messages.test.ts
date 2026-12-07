@@ -765,8 +765,8 @@ describe("durable friend, block and direct-message routes", () => {
   });
 
   it("rejects calls when the persistent friendship is no longer accepted", async () => {
-    const caller = createAccount("PersistNoFriendA");
-    const formerFriend = createAccount("PersistNoFriendB");
+    const caller = createAccount("NoFriendA");
+    const formerFriend = createAccount("NoFriendB");
     enableStoredSession(caller);
     vi.mocked(secureAdmin.resolvePersistentAppAccount).mockResolvedValue(
       savedAccount(formerFriend.user.id),
