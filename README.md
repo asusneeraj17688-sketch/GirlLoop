@@ -50,8 +50,22 @@ Regular test accounts use the existing `/auth` form and the app's persistent acc
 - `STAGING_LOGIN_ENABLED=true`
 - `STAGING_TEST_SIGNUP_ENABLED=true`
 - `STAGING_LOGIN_EMAILS=tester1@example.com,tester2@example.com` (comma-separated exact email allowlist)
+- `STAGING_TESTER_FEATURES_ENABLED=true` (enables the staging-only friend chat/call and test Premium path)
+- `STAGING_TEST_CREDITS_ENABLED=true` (enables the isolated, non-cash wallet test queue)
 
-Open `/auth?mode=signup` to create an account with an allowlisted email, then use `/auth` to sign in with the same email and password. Sign-up is limited to the allowlist; login is rate-limited. Leave both switches disabled on production.
+Open `/auth?mode=signup` to create an account with an allowlisted email, then use `/auth` to sign in with the same email and password. Sign-up is limited to the allowlist; login is rate-limited. Leave all five switches disabled on production.
+
+### Staging-only QA behavior
+
+The tester feature flags are effective only when `NODE_ENV=production`, `STAGING_LOGIN_ENABLED=true`, and the account email is present in `STAGING_LOGIN_EMAILS`.
+
+- Allowlisted tester accounts can use the existing friend request, same-age accepted-friend messaging, and WebRTC friend-call APIs. Random stranger chat/video remains unavailable.
+- The existing Admin user Premium controls grant a clearly marked `GirlLoop Premium (Staging Test)` entitlement to allowlisted tester accounts. This does not accept payment, create a paid UTR request, or record revenue. The Premium purchase page remains paused.
+- Wallet testing uses the existing wallet form and admin approval queue, but only UTR-like references beginning with `TEST` are accepted. These credits are kept in a separate in-memory staging test ledger, carry no cash value, never call the persistent Supabase wallet RPCs, and are cleared when the staging process restarts.
+- In this mode, paid UTR approvals and manual cash-wallet adjustments are blocked. The test wallet queue is shown in the existing Admin → Wallet & Orders panel; no frontend layout or copy is changed.
+- Friend video connectivity can still depend on network NAT behavior. Configure the server-side TURN variables if reliable relay connectivity is required; never expose TURN credentials to the browser.
+
+Do not copy these switches to production. They are test fixtures, not a payment or public-launch configuration.
 
 ### First Super Admin
 
