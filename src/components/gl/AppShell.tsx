@@ -38,6 +38,7 @@ const NAV = [
   { to: "/referrals", label: "Referrals", icon: Gift },
   { to: "/premium", label: "Premium", icon: Crown },
   { to: "/notifications", label: "Notifications", icon: Bell },
+  { to: "/support", label: "Contact Support", icon: MessageCircle },
   { to: "/download", label: "Get App", icon: Smartphone },
   { to: "/settings", label: "Privacy & safety", icon: Settings },
 ] as const;
