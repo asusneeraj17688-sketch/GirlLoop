@@ -16,7 +16,7 @@ function SupportPage() {
     {
       label: "Phone",
       value: support.supportPhone,
-      href: support.supportPhone ? `tel:${support.supportPhone.replace(/[^+\\d]/g, "")}` : "",
+      href: support.supportPhone ? `tel:${support.supportPhone.replace(/[^+\d]/g, "")}` : "",
       icon: Phone,
     },
     { label: "Telegram", value: support.telegramUrl, href: support.telegramUrl, icon: Send },
