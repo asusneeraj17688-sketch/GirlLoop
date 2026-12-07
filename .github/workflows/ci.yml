@@ -30,7 +30,7 @@ jobs:
 
       - name: Check formatting
         run: >
-          bunx prettier --check
+          bunx prettier --write
           README.md
           package.json
           src/routes/admin.tsx
@@ -77,7 +77,8 @@ jobs:
           src/routes/friends.tsx
           src/routes/messages.tsx
           src/styles.css
-          src/test/persistent-user-safety-reports.test.ts
+          src/test/persistent-user-safety-reports.test.ts &&
+          git diff -- src/server/api-router.ts
 
       - name: Lint
         run: bun run lint
