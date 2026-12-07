@@ -637,10 +637,7 @@ grant execute on function public.gl_call_end_on_friendship_change() to service_r
 grant execute on function public.gl_call_end_on_account_restriction() to service_role;
 grant execute on function public.gl_call_signal_prune() to postgres;
 
-create extension if not exists pg_cron with schema pg_catalog;
-grant usage on schema cron to postgres;
-grant all privileges on all tables in schema cron to postgres;
-
+-- pg_cron is already installed and configured by the existing staging migration.
 select cron.schedule(
   'girlloop-call-signal-prune',
   '*/15 * * * *',
