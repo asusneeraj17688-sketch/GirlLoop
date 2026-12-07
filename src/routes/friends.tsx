@@ -48,9 +48,14 @@ function Friends() {
   const [tab, setTab] = useState<"friends" | "requests">("friends");
   const [friends, setFriends] = useState<PublicUserSummary[]>([]);
   const [requests, setRequests] = useState<FriendRequestItem[]>([]);
-  const [discoverable, setDiscoverable] = useState<PublicUserSummary[]>([]);
   const [selectedFriend, setSelectedFriend] = useState<PublicUserSummary | null>(null);
-  const [targetUsername, setTargetUsername] = useState("");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchResults, setSearchResults] = useState<PublicUserSummary[]>([]);
+  const [searchOffset, setSearchOffset] = useState(0);
+  const [searchHasMore, setSearchHasMore] = useState(false);
+  const [searchLoading, setSearchLoading] = useState(false);
+  const [searchError, setSearchError] = useState("");
+  const [friendLoadError, setFriendLoadError] = useState("");
   const [busy, setBusy] = useState(false);
 
   const [reportTarget, setReportTarget] = useState<PublicUserSummary | null>(null);
@@ -60,22 +65,72 @@ function Friends() {
   const loadData = useCallback(async () => {
     if (!user) return;
     try {
-      const [fr, disc] = await Promise.all([
-        apiRequest<{ friends: PublicUserSummary[]; requests: FriendRequestItem[] }>("/api/friends"),
-        apiRequest<{ users: PublicUserSummary[] }>("/api/discovery"),
-      ]);
+      // Friend state must not depend on discovery/search availability. During the
+      // production launch hold, only the allowlisted friend routes are enabled.
+      const fr = await apiRequest<{
+        friends: PublicUserSummary[];
+        requests: FriendRequestItem[];
+      }>("/api/friends");
       setFriends(fr.friends);
       setRequests(fr.requests);
-      const friendIds = new Set(fr.friends.map((f) => f.id));
-      const pendingIds = new Set(fr.requests.map((r) => r.user.id));
-      setDiscoverable(disc.users.filter((u) => !friendIds.has(u.id) && !pendingIds.has(u.id)));
+      setFriendLoadError("");
       setSelectedFriend((prev) =>
         prev ? (fr.friends.find((f) => f.id === prev.id) ?? null) : null,
       );
     } catch {
-      // ignore
+      setFriendLoadError("Friends and requests could not be refreshed. Please retry.");
     }
   }, [user]);
+
+  useEffect(() => {
+    const query = searchQuery.trim();
+    if (query.length < 2) {
+      setSearchResults([]);
+      setSearchHasMore(false);
+      setSearchOffset(0);
+      setSearchError("");
+      setSearchLoading(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      setSearchLoading(true);
+      setSearchError("");
+      const params = new URLSearchParams({
+        q: query,
+        limit: "20",
+        offset: String(searchOffset),
+      });
+      void apiRequest<{
+        users: PublicUserSummary[];
+        nextOffset: number | null;
+        hasMore: boolean;
+      }>(`/api/friends/search?${params.toString()}`, { signal: controller.signal })
+        .then((result) => {
+          if (controller.signal.aborted) return;
+          setSearchResults((previous) => {
+            const combined = searchOffset === 0 ? result.users : [...previous, ...result.users];
+            return Array.from(new Map(combined.map((person) => [person.id, person])).values());
+          });
+          setSearchHasMore(result.hasMore);
+        })
+        .catch((error: unknown) => {
+          if (controller.signal.aborted) return;
+          setSearchError(
+            error instanceof ApiRequestError ? error.message : "Search is temporarily unavailable.",
+          );
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setSearchLoading(false);
+        });
+    }, 300);
+
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [searchQuery, searchOffset]);
 
   useEffect(() => {
     void loadData();
@@ -112,8 +167,7 @@ function Friends() {
         method: "POST",
         body: JSON.stringify({ target: target.trim() }),
       });
-      toast.success(`Friend request sent to ${target.trim()}.`);
-      setTargetUsername("");
+      toast.success("Friend request sent.");
       await loadData();
     } catch (err) {
       toast.error(err instanceof ApiRequestError ? err.message : "Could not send request.");
@@ -211,34 +265,97 @@ function Friends() {
             ))}
           </div>
 
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              void sendRequest(targetUsername);
-            }}
-            className="flex gap-2"
-          >
+          <div className="w-full sm:max-w-sm">
             <input
-              value={targetUsername}
-              onChange={(e) => setTargetUsername(e.target.value)}
-              placeholder="Add friend by username"
-              className="w-48 rounded-lg border border-input bg-card px-3 py-1.5 text-sm outline-hidden focus:border-primary sm:w-56"
+              value={searchQuery}
+              onChange={(event) => {
+                setSearchQuery(event.target.value);
+                setSearchOffset(0);
+                setSearchResults([]);
+              }}
+              placeholder="Search users by username"
+              aria-label="Search users by username"
+              autoComplete="off"
+              className="w-full min-w-0 rounded-lg border border-input bg-card px-3 py-2 text-sm outline-hidden focus:border-primary"
             />
-            <button
-              type="submit"
-              disabled={busy || !targetUsername.trim()}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-brand px-3.5 py-1.5 text-sm font-medium text-primary-foreground disabled:opacity-50"
-            >
-              <UserPlus className="h-4 w-4" /> Add
-            </button>
-          </form>
+          </div>
         </div>
+
+        {friendLoadError && (
+          <p role="status" className="rounded-xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-xs text-destructive">
+            {friendLoadError}
+          </p>
+        )}
 
         {user.callRestricted && (
           <p className="flex items-center gap-2 rounded-xl border border-destructive/40 bg-destructive/15 px-4 py-3 text-xs text-destructive">
             <ShieldAlert className="h-4 w-4 shrink-0" />
             Calling is currently restricted on your account by moderation.
           </p>
+        )}
+
+        {searchQuery.trim().length >= 2 && (
+          <Panel title="Search results">
+            {searchLoading && searchResults.length === 0 ? (
+              <p className="py-3 text-sm text-muted-foreground">Searching users…</p>
+            ) : searchError ? (
+              <p role="alert" className="py-3 text-sm text-destructive">{searchError}</p>
+            ) : searchResults.length === 0 ? (
+              <p className="py-3 text-sm text-muted-foreground">No matching users found.</p>
+            ) : (
+              <ul className="divide-y divide-border">
+                {searchResults.map((person) => {
+                  const isFriend = friends.some((friend) => friend.id === person.id);
+                  const request = requests.find((item) => item.user.id === person.id);
+                  return (
+                    <li key={person.id} className="flex min-w-0 flex-wrap items-center justify-between gap-3 py-3">
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-medium">{person.username}</p>
+                        <p className="truncate text-xs text-muted-foreground">
+                          {person.ageGroup === "teen" ? "13–17" : "18+"}
+                          {person.bio ? ` · ${person.bio}` : ""}
+                        </p>
+                      </div>
+                      {isFriend ? (
+                        <span className="shrink-0 text-xs text-muted-foreground">Friends</span>
+                      ) : request?.direction === "incoming" ? (
+                        <button
+                          type="button"
+                          onClick={() => void respondRequest(request.id, "accept")}
+                          className="min-h-10 shrink-0 rounded-lg bg-success px-3 py-2 text-xs font-medium text-background"
+                        >
+                          Accept request
+                        </button>
+                      ) : request?.direction === "outgoing" ? (
+                        <span className="shrink-0 text-xs text-muted-foreground">Request sent</span>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void sendRequest(person.id)}
+                          className="inline-flex min-h-10 shrink-0 items-center gap-1 rounded-lg bg-gradient-brand px-3 py-2 text-xs font-medium text-primary-foreground disabled:opacity-50"
+                        >
+                          <UserPlus className="h-3.5 w-3.5" /> Add friend
+                        </button>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+            {searchHasMore && (
+              <div className="pt-3">
+                <button
+                  type="button"
+                  disabled={searchLoading}
+                  onClick={() => setSearchOffset(searchResults.length)}
+                  className="min-h-10 w-full rounded-lg border border-border px-3 py-2 text-xs font-medium hover:bg-accent disabled:opacity-50"
+                >
+                  {searchLoading ? "Loading…" : "Load more"}
+                </button>
+              </div>
+            )}
+          </Panel>
         )}
 
         {tab === "friends" ? (
@@ -561,47 +678,6 @@ function Friends() {
               </div>
             )}
 
-            {discoverable.length > 0 && (
-              <Panel
-                title={
-                  user.interests.length > 0
-                    ? "Eligible members (ranked by shared interests)"
-                    : "Eligible members (general discovery)"
-                }
-              >
-                <ul className="divide-y divide-border">
-                  {discoverable.map((person) => (
-                    <li
-                      key={person.id}
-                      className="flex items-center justify-between gap-3 py-3 text-sm"
-                    >
-                      <div>
-                        <p className="flex items-center gap-1.5 font-medium">
-                          <span>{person.username}</span>
-                          {person.isPremium && (
-                            <span className="inline-flex items-center gap-0.5 rounded-full border border-amber-400/40 bg-amber-400/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
-                              <Crown className="h-2.5 w-2.5" /> PRO
-                            </span>
-                          )}
-                        </p>
-                        <p className="text-xs text-muted-foreground">
-                          {person.sharedInterests.length > 0
-                            ? `Shared: ${person.sharedInterests.join(", ")}`
-                            : person.bio || "Same age group"}
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => void sendRequest(person.username)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-border px-3 py-1.5 text-xs hover:bg-accent"
-                      >
-                        <UserPlus className="h-3.5 w-3.5" /> Add friend
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </Panel>
-            )}
           </div>
         )}
 
