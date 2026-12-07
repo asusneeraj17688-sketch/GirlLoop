@@ -206,4 +206,60 @@ describe("allowlisted staging member capabilities", () => {
     expect(result.data.user.premiumPlanName).toBe("GirlLoop Premium (Staging Test)");
     expect(result.data.user.premiumStatus).toBe("active");
   });
+  it("limits staging Premium grants to allowlisted testers and validates admin actions", async () => {
+    const allowedEmail = `staging-premium-allow-${crypto.randomUUID()}@example.test`;
+    const adminToken = configureStaging([allowedEmail]);
+    const allowed = signup(allowedEmail, "StagingAllowedPremium");
+    const outsider = signup(
+      `staging-premium-outsider-${crypto.randomUUID()}@example.test`,
+      "StagingOutsidePremium",
+    );
+
+    const deniedTarget = await apiJson<{ code: string }>(
+      `/api/admin/users/${outsider.user.id}/premium`,
+      {
+        method: "POST",
+        token: adminToken,
+        body: { action: "activate", days: 14 },
+      },
+    );
+    expect(deniedTarget.status).toBe(403);
+    expect(deniedTarget.data.code).toBe("STAGING_PREMIUM_TESTER_ONLY");
+
+    const invalidAction = await apiJson<{ code: string }>(
+      `/api/admin/users/${allowed.user.id}/premium`,
+      {
+        method: "POST",
+        token: adminToken,
+        body: { action: "grant" },
+      },
+    );
+    expect(invalidAction.status).toBe(400);
+    expect(invalidAction.data.code).toBe("INVALID_ACTION");
+    expect(serverStore.users.get(allowed.user.id)?.premiumStatus).not.toBe("active");
+
+    const invalidDuration = await apiJson<{ code: string }>(
+      `/api/admin/users/${allowed.user.id}/premium`,
+      {
+        method: "POST",
+        token: adminToken,
+        body: { action: "activate", days: 91 },
+      },
+    );
+    expect(invalidDuration.status).toBe(400);
+    expect(invalidDuration.data.code).toBe("INVALID_DURATION");
+    expect(serverStore.users.get(allowed.user.id)?.premiumStatus).not.toBe("active");
+
+    const nonAdmin = await apiJson<{ code: string }>(
+      `/api/admin/users/${allowed.user.id}/premium`,
+      {
+        method: "POST",
+        token: allowed.token,
+        body: { action: "activate", days: 14 },
+      },
+    );
+    expect(nonAdmin.status).toBe(403);
+    expect(serverStore.users.get(allowed.user.id)?.premiumStatus).not.toBe("active");
+  });
+
 });
