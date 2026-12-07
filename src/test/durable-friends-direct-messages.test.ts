@@ -133,6 +133,22 @@ describe("durable friend, block and direct-message routes", () => {
       created_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
     });
+    vi.mocked(secureAdmin.cancelPersistentFriendRequest).mockResolvedValue({
+      id: "00000000-0000-4000-8000-000000000101",
+      requester_user_id: "00000000-0000-4000-8000-000000000001",
+      addressee_user_id: "00000000-0000-4000-8000-000000000002",
+      status: "pending",
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    });
+    vi.mocked(secureAdmin.removePersistentFriendship).mockResolvedValue({
+      id: "00000000-0000-4000-8000-000000000102",
+      requester_user_id: "00000000-0000-4000-8000-000000000001",
+      addressee_user_id: "00000000-0000-4000-8000-000000000002",
+      status: "accepted",
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    });
     vi.mocked(secureAdmin.createPersistentUserBlock).mockResolvedValue(undefined);
     vi.mocked(secureAdmin.removePersistentUserBlock).mockResolvedValue(undefined);
     vi.mocked(secureAdmin.listPersistentDirectMessages).mockResolvedValue([]);
@@ -300,6 +316,67 @@ describe("durable friend, block and direct-message routes", () => {
       viewer.user.id,
       target.user.id,
     );
+  });
+
+  it("cancels only the authenticated sender's pending friend request", async () => {
+    const viewer = createAccount("CancelSender");
+    const recipient = createAccount("CancelRecipient");
+    enableStoredSession(viewer);
+    const friendshipId = "00000000-0000-4000-8000-000000000101";
+
+    const response = await apiJson("/api/friends/cancel", {
+      method: "POST",
+      token: viewer.token,
+      body: { friendshipId },
+    });
+
+    expect(response.status).toBe(200);
+    expect(secureAdmin.cancelPersistentFriendRequest).toHaveBeenCalledWith({
+      friendshipId,
+      requesterUserId: viewer.user.id,
+    });
+    expect(serverStore.notifyPersistentFriendshipChanged).toBeDefined();
+    expect(secureAdmin.removePersistentFriendship).not.toHaveBeenCalled();
+    expect(recipient.user.id).not.toBe(viewer.user.id);
+  });
+
+  it("removes an accepted friend using the authenticated account identity", async () => {
+    const viewer = createAccount("RemoveViewer");
+    const friend = createAccount("RemoveFriend");
+    enableStoredSession(viewer);
+
+    const response = await apiJson("/api/friends/remove", {
+      method: "POST",
+      token: viewer.token,
+      body: { userId: friend.user.id },
+    });
+
+    expect(response.status).toBe(200);
+    expect(secureAdmin.removePersistentFriendship).toHaveBeenCalledWith(
+      viewer.user.id,
+      friend.user.id,
+    );
+    expect(secureAdmin.cancelPersistentFriendRequest).not.toHaveBeenCalled();
+  });
+
+  it("supports cancellation and removal in the in-memory store without allowing another sender to cancel", () => {
+    const sender = createAccount("MemorySender");
+    const recipient = createAccount("MemoryRecipient");
+    const senderUser = serverStore.requireUser(sender.token);
+    const recipientUser = serverStore.requireUser(recipient.token);
+
+    const outgoing = serverStore.sendFriendRequest(senderUser, recipientUser.username);
+    expect(() => serverStore.cancelFriendRequest(recipientUser, outgoing.id)).toThrowError(
+      AppError,
+    );
+    serverStore.cancelFriendRequest(senderUser, outgoing.id);
+    expect(() => serverStore.cancelFriendRequest(senderUser, outgoing.id)).toThrowError(AppError);
+
+    const secondRequest = serverStore.sendFriendRequest(senderUser, recipientUser.username);
+    serverStore.respondFriendRequest(recipientUser, secondRequest.id, "accept");
+    expect(serverStore.areAcceptedFriends(senderUser.id, recipientUser.id)).toBe(true);
+    serverStore.removeFriend(senderUser, recipientUser.id);
+    expect(serverStore.areAcceptedFriends(senderUser.id, recipientUser.id)).toBe(false);
   });
 
   it("enforces blocks in both directions across friend requests, messages, and calls", () => {
