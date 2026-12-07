@@ -259,6 +259,40 @@ describe("admin-approved wallet credits and persistent moderation", () => {
     );
   });
 
+  it("loads the durable account directory into the administrator overview", async () => {
+    const admin = serverStore.requireUser(adminToken);
+    const expiry = serverStore.getSessionExpiry(adminToken);
+    if (!expiry) throw new Error("Admin session expiry missing");
+    const account = createUser("admin_directory_target@example.com", "AdminDirectoryTarget");
+
+    vi.mocked(secureAdmin.isPersistentAuthConfigured).mockReturnValue(true);
+    vi.mocked(secureAdmin.findPersistentAppSession).mockResolvedValue({
+      app_user_id: admin.id,
+      expires_at: new Date(expiry).toISOString(),
+      account: savedAccount(admin.id),
+    });
+    vi.mocked(secureAdmin.listPersistentAppAccountsForAdmin).mockResolvedValue([
+      savedAccount(admin.id),
+      savedAccount(account.user.id),
+    ]);
+
+    const response = await apiJson<{ users: Array<{ id: string; username: string }> }>(
+      "/api/admin/overview",
+      { token: adminToken },
+    );
+
+    expect(response.status).toBe(200);
+    expect(response.data.users).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: account.user.id,
+          username: account.user.username,
+        }),
+      ]),
+    );
+    expect(secureAdmin.listPersistentAppAccountsForAdmin).toHaveBeenCalledOnce();
+  });
+
   it("persists manual Premium grants against the saved staging account", async () => {
     const admin = serverStore.requireUser(adminToken);
     const expiry = serverStore.getSessionExpiry(adminToken);
