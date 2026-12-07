@@ -6040,7 +6040,11 @@ class GirlLoopStore {
   }
 
   private validateOptionalUrl(raw: string | null | undefined, field: string): string {
-    if (!raw || raw.trim() === "") return "";
+    if (raw === undefined || raw === null || raw === "") return "";
+    if (typeof raw !== "string") {
+      throw new AppError(400, `${field} must be an HTTPS URL.`, "INVALID_URL");
+    }
+    if (raw.trim() === "") return "";
     return this.validateHttpsUrl(raw, field) ?? "";
   }
 
@@ -6403,6 +6407,9 @@ class GirlLoopStore {
       if (p.footerText !== undefined)
         this.brandingSettings.footerText = p.footerText.trim().slice(0, 180);
       if (p.contactEmail !== undefined) {
+        if (typeof p.contactEmail !== "string") {
+          throw new AppError(400, "Enter a valid support email address.", "INVALID_SUPPORT_EMAIL");
+        }
         const email = p.contactEmail.trim().slice(0, 120);
         if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
           throw new AppError(400, "Enter a valid support email address.", "INVALID_SUPPORT_EMAIL");
@@ -6410,6 +6417,9 @@ class GirlLoopStore {
         this.brandingSettings.contactEmail = email;
       }
       if (p.supportPhone !== undefined) {
+        if (typeof p.supportPhone !== "string") {
+          throw new AppError(400, "Enter a valid support phone number.", "INVALID_SUPPORT_PHONE");
+        }
         const phone = p.supportPhone.trim().replace(/[^\d+().\-\s]/g, "").slice(0, 32);
         const digits = phone.replace(/\D/g, "").length;
         if (phone && (!/^\+?[\d\s().-]{7,32}$/.test(phone) || digits < 7 || digits > 15)) {
@@ -6424,12 +6434,21 @@ class GirlLoopStore {
         this.brandingSettings.redditUrl = this.validateOptionalUrl(p.redditUrl, "Reddit URL");
       }
       if (p.announcementBarEnabled !== undefined) {
-        this.brandingSettings.announcementBarEnabled = Boolean(p.announcementBarEnabled);
+        if (typeof p.announcementBarEnabled !== "boolean") {
+          throw new AppError(400, "Announcement bar enabled must be true or false.", "INVALID_ANNOUNCEMENT");
+        }
+        this.brandingSettings.announcementBarEnabled = p.announcementBarEnabled;
       }
       if (p.announcementBarText !== undefined) {
+        if (typeof p.announcementBarText !== "string") {
+          throw new AppError(400, "Announcement text must be plain text.", "INVALID_ANNOUNCEMENT");
+        }
         this.brandingSettings.announcementBarText = p.announcementBarText.trim().slice(0, 180);
       }
       if (p.announcementBarUrl !== undefined) {
+        if (typeof p.announcementBarUrl !== "string") {
+          throw new AppError(400, "Announcement links must stay inside the app.", "INVALID_ANNOUNCEMENT_URL");
+        }
         const target = p.announcementBarUrl.trim().slice(0, 180);
         if (target && (!target.startsWith("/") || target.startsWith("//"))) {
           throw new AppError(400, "Announcement links must stay inside the app.", "INVALID_ANNOUNCEMENT_URL");
