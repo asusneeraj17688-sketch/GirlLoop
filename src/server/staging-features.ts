@@ -3,6 +3,8 @@ const STAGING_FRIEND_ROUTE_METHODS = new Set([
   "GET /api/friends/search",
   "POST /api/friends/request",
   "POST /api/friends/respond",
+  "POST /api/friends/cancel",
+  "POST /api/friends/remove",
   "POST /api/friends/block",
   "POST /api/friends/unblock",
   "GET /api/realtime/stream",
