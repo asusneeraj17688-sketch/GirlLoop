@@ -209,7 +209,7 @@ describe("persistent user safety reports", () => {
   });
 
   it("rejects string-valued moderation flags before a report can be reviewed", async () => {
-    const admin = createAccount("StrictReportAdmin");
+    const admin = createAccount("RepAdmin");
     const storedAdmin = serverStore.users.get(admin.user.id);
     if (!storedAdmin) throw new Error("Test administrator account missing");
     storedAdmin.role = "admin";
@@ -229,8 +229,8 @@ describe("persistent user safety reports", () => {
 
   it("fails closed when the in-memory moderator receives a non-boolean action", async () => {
     vi.mocked(secureAdmin.isPersistentAuthConfigured).mockReturnValue(false);
-    const admin = createAccount("MemoryReportAdmin");
-    const target = createAccount("MemoryReportTarget");
+    const admin = createAccount("MemAdmin");
+    const target = createAccount("MemTarget");
     const storedAdmin = serverStore.users.get(admin.user.id);
     const storedReporter = serverStore.users.get(target.user.id);
     if (!storedAdmin || !storedReporter) throw new Error("Test accounts were not initialized");
