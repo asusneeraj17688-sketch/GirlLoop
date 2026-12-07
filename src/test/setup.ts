@@ -29,6 +29,7 @@ vi.mock("@/server/supabase-admin", () => ({
   revokePersistentAppSessions: vi.fn(async () => undefined),
   resolvePersistentAppAccount: vi.fn(async () => null),
   getPersistentAppAccountsByIds: vi.fn(async () => []),
+  listPersistentAppAccountsForAdmin: vi.fn(async () => []),
   listPersistentFriendshipsForUser: vi.fn(async () => []),
   listPersistentBlocksForUser: vi.fn(async () => ({ outgoing: [], incoming: [] })),
   listPersistentlyBannedAppAccountIds: vi.fn(async () => new Set()),
