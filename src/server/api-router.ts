@@ -2190,12 +2190,11 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
           ...stagingWalletData.walletCreditRequests,
         ],
       };
-      const durablePremiumRequests =
-        isStagingTesterModeEnabled()
-          ? []
-          : isPersistentAuthConfigured() && canSeeFinance
-            ? await listPersistentPremiumPaymentRequests()
-            : overview.premiumRequests;
+      const durablePremiumRequests = isStagingTesterModeEnabled()
+        ? []
+        : isPersistentAuthConfigured() && canSeeFinance
+          ? await listPersistentPremiumPaymentRequests()
+          : overview.premiumRequests;
       const approvedPremiumRequests = durablePremiumRequests.filter(
         (item) => item.status === "approved",
       );
