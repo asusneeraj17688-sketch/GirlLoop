@@ -12,9 +12,7 @@ const currentEvidence = {
   expiresAt: "2027-01-01T00:00:00.000Z",
 };
 
-function adapters(
-  overrides: Partial<LaunchReadinessAdapters> = {},
-): LaunchReadinessAdapters {
+function adapters(overrides: Partial<LaunchReadinessAdapters> = {}): LaunchReadinessAdapters {
   return {
     ageAssurance: {
       inspect: vi.fn().mockResolvedValue(currentEvidence),
