@@ -2965,138 +2965,16 @@ class GirlLoopStore {
       preferredGender?: PreferredMatchGender | string;
       preferredAgeRange?: PreferredAdultAgeRange | string;
     },
-  ): {
+  ): { status: "searching" | "matched"; session: RandomVideoSession | null } {
     return this.assertStrangerInteractionsDisabled();
-  } {
-    this.cleanupStaleRandomVideo();
-    this.assertRandomVideoEligible(user);
-    const { preferredGender, preferredAgeRange } = this.resolveMatchFilters(user, prefs);
-
-    const existingActive = this.findActiveRandomVideoForUser(user.id);
-    if (existingActive) {
-      return { status: "matched", session: this.toPublicRandomVideo(user, existingActive) };
-    }
-
-    const now = Date.now();
-    this.randomVideoQueue = this.randomVideoQueue.filter((q) => q.userId !== user.id);
-
-    const myRecentSkips = new Map<string, number>();
-    if (excludePeerId) myRecentSkips.set(excludePeerId, now + 30_000);
-
-    let matchIdx = -1;
-    let bestScore = -1;
-    for (let i = 0; i < this.randomVideoQueue.length; i++) {
-      const candidate = this.randomVideoQueue[i];
-      if (!candidate || candidate.userId === user.id) continue;
-      const other = this.users.get(candidate.userId);
-      if (
-        !other ||
-        other.isBanned ||
-        other.callRestricted ||
-        other.randomVideoRestricted ||
-        !other.ageVerified ||
-        other.ageGroup !== "adult"
-      ) {
-        continue;
-      }
-      if (this.areBlocked(user.id, other.id)) continue;
-      if (this.findActiveRandomVideoForUser(other.id)) continue;
-
-      if (!this.matchesDirectionalPreference(user, preferredGender, preferredAgeRange, other)) {
-        continue;
-      }
-      if (
-        !this.matchesDirectionalPreference(
-          other,
-          candidate.preferredGender,
-          candidate.preferredAgeRange,
-          user,
-        )
-      ) {
-        continue;
-      }
-
-      const skipUntilMe = myRecentSkips.get(other.id) ?? 0;
-      const skipUntilOther = candidate.recentSkippedIds.get(user.id) ?? 0;
-      if (skipUntilMe > now || skipUntilOther > now) continue;
-
-      let score = 1;
-      if (preferredGender !== "any" || preferredAgeRange !== "any") score += 20;
-      if (this.isUserPremiumActive(other) && this.premiumSettings.features.priorityConnections) {
-        score += 10;
-      }
-      if (
-        this.premiumSettings.features.interestConnections &&
-        user.interests.length > 0 &&
-        other.interests.length > 0
-      ) {
-        const shared = other.interests.filter((x) => user.interests.includes(x)).length;
-        score += shared * 3;
-      }
-      if (score > bestScore) {
-        bestScore = score;
-        matchIdx = i;
-      }
-    }
-
-    if (matchIdx !== -1) {
-      const [partnerEntry] = this.randomVideoQueue.splice(matchIdx, 1);
-      const partner = partnerEntry ? this.users.get(partnerEntry.userId) : undefined;
-      if (partner) {
-        const nowIso = new Date(now).toISOString();
-        const session: StoredRandomVideoSession = {
-          id: crypto.randomUUID(),
-          callerId: partner.id,
-          calleeId: user.id,
-          status: "connecting",
-          startedAt: nowIso,
-          connectedAt: null,
-          endedAt: null,
-          durationSeconds: 0,
-          endReason: null,
-          callerLastSeenAt: now,
-          calleeLastSeenAt: now,
-        };
-        this.randomVideoSessions.set(session.id, session);
-
-        const callerView = this.toPublicRandomVideo(partner, session);
-        const calleeView = this.toPublicRandomVideo(user, session);
-
-        this.emit(partner.id, { type: "random-video:matched", session: callerView });
-        this.emit(user.id, { type: "random-video:matched", session: calleeView });
-
-        return { status: "matched", session: calleeView };
-      }
-    }
-
-    const queueEntry: QueueEntry = {
-      userId: user.id,
-      joinedAt: now,
-      lastSeenAt: now,
-      preferredGender,
-      preferredAgeRange,
-      recentSkippedIds: myRecentSkips,
-    };
-    if (this.isUserPremiumActive(user) && this.premiumSettings.features.priorityConnections) {
-      this.randomVideoQueue.unshift(queueEntry);
-    } else {
-      this.randomVideoQueue.push(queueEntry);
-    }
-
-    return { status: "searching", session: null };
   }
 
   leaveRandomVideoQueue(user: StoredUser): void {
     return this.assertStrangerInteractionsDisabled();
   }
 
-  heartbeatRandomVideoQueue(user: StoredUser): {
+  heartbeatRandomVideoQueue(user: StoredUser): { waiting: boolean; queueCount: number } {
     return this.assertStrangerInteractionsDisabled();
-  } {
-    this.cleanupStaleRandomVideo();
-    const entry = this.randomVideoQueue.find((q) => q.userId === user.id);
-    if (entry) entry.lastSeenAt = Date.now();
-    return { waiting: Boolean(entry), queueCount: this.randomVideoQueue.length };
   }
 
   nextRandomVideo(
@@ -3106,20 +2984,8 @@ class GirlLoopStore {
       preferredGender?: PreferredMatchGender | string;
       preferredAgeRange?: PreferredAdultAgeRange | string;
     },
-  ): {
+  ): { status: "searching" | "matched"; session: RandomVideoSession | null } {
     return this.assertStrangerInteractionsDisabled();
-  } {
-    let previousPeerId: string | undefined;
-    if (sessionId) {
-      const s = this.randomVideoSessions.get(sessionId);
-      if (s && (s.callerId === user.id || s.calleeId === user.id)) {
-        previousPeerId = s.callerId === user.id ? s.calleeId : s.callerId;
-        if (ACTIVE_RANDOM_VIDEO_STATUSES.has(s.status)) {
-          this.forceEndRandomVideo(s, "ended", "next_skipped");
-        }
-      }
-    }
-    return this.joinRandomVideoQueue(user, previousPeerId, prefs);
   }
 
   endRandomVideoSession(
@@ -4549,118 +4415,8 @@ class GirlLoopStore {
       preferredGender?: PreferredMatchGender | string;
       preferredAgeRange?: PreferredAdultAgeRange | string;
     },
-  ): {
+  ): { status: "searching" | "matched"; session: RandomChatSession | null } {
     return this.assertStrangerInteractionsDisabled();
-  } {
-    this.cleanupStaleRandomChat();
-    if (user.chatRestricted) {
-      throw new AppError(403, "Your chat access is restricted by moderation.", "CHAT_RESTRICTED");
-    }
-    if (!user.ageVerified) {
-      throw new AppError(403, "Age verification is required.", "AGE_VERIFICATION_REQUIRED");
-    }
-    const { preferredGender, preferredAgeRange } = this.resolveMatchFilters(user, prefs);
-
-    const existing = this.findActiveRandomChatForUser(user.id);
-    if (existing) {
-      return { status: "matched", session: this.toPublicRandomChat(user, existing) };
-    }
-
-    const now = Date.now();
-    this.randomChatQueue = this.randomChatQueue.filter((q) => q.userId !== user.id);
-
-    const myRecentSkips = new Map<string, number>();
-    if (excludePeerId) myRecentSkips.set(excludePeerId, now + 30_000);
-
-    let matchIdx = -1;
-    let bestScore = -1;
-    for (let i = 0; i < this.randomChatQueue.length; i++) {
-      const candidate = this.randomChatQueue[i];
-      if (!candidate || candidate.userId === user.id) continue;
-      const other = this.users.get(candidate.userId);
-      if (!other || other.isBanned || !other.ageVerified) continue;
-      if (this.moderationSettings.strictAgeSeparation && other.ageGroup !== user.ageGroup) continue;
-      if (this.areBlocked(user.id, other.id)) continue;
-      if (this.findActiveRandomChatForUser(other.id)) continue;
-
-      if (!this.matchesDirectionalPreference(user, preferredGender, preferredAgeRange, other)) {
-        continue;
-      }
-      if (
-        !this.matchesDirectionalPreference(
-          other,
-          candidate.preferredGender,
-          candidate.preferredAgeRange,
-          user,
-        )
-      ) {
-        continue;
-      }
-
-      const skipUntilMe = myRecentSkips.get(other.id) ?? 0;
-      const skipUntilOther = candidate.recentSkippedIds.get(user.id) ?? 0;
-      if (skipUntilMe > now || skipUntilOther > now) continue;
-
-      let score = 1;
-      if (preferredGender !== "any" || preferredAgeRange !== "any") score += 20;
-      if (this.isUserPremiumActive(other) && this.premiumSettings.features.priorityConnections) {
-        score += 10;
-      }
-      if (
-        this.premiumSettings.features.interestConnections &&
-        user.interests.length > 0 &&
-        other.interests.length > 0
-      ) {
-        const shared = other.interests.filter((x) => user.interests.includes(x)).length;
-        score += shared * 3;
-      }
-      if (score > bestScore) {
-        bestScore = score;
-        matchIdx = i;
-      }
-    }
-
-    if (matchIdx !== -1) {
-      const [partnerEntry] = this.randomChatQueue.splice(matchIdx, 1);
-      const partner = partnerEntry ? this.users.get(partnerEntry.userId) : undefined;
-      if (partner) {
-        const session: StoredRandomChatSession = {
-          id: crypto.randomUUID(),
-          userAId: partner.id,
-          userBId: user.id,
-          status: "connected",
-          startedAt: new Date(now).toISOString(),
-          endedAt: null,
-          endReason: null,
-          messages: [],
-          userALastSeenAt: now,
-          userBLastSeenAt: now,
-        };
-        this.randomChatSessions.set(session.id, session);
-        this.emit(partner.id, {
-          type: "random-chat:matched",
-          session: this.toPublicRandomChat(partner, session),
-        });
-        const myView = this.toPublicRandomChat(user, session);
-        this.emit(user.id, { type: "random-chat:matched", session: myView });
-        return { status: "matched", session: myView };
-      }
-    }
-
-    const queueEntry: QueueEntry = {
-      userId: user.id,
-      joinedAt: now,
-      lastSeenAt: now,
-      preferredGender,
-      preferredAgeRange,
-      recentSkippedIds: myRecentSkips,
-    };
-    if (this.isUserPremiumActive(user) && this.premiumSettings.features.priorityConnections) {
-      this.randomChatQueue.unshift(queueEntry);
-    } else {
-      this.randomChatQueue.push(queueEntry);
-    }
-    return { status: "searching", session: null };
   }
 
   leaveRandomChatQueue(user: StoredUser) {
@@ -4668,23 +4424,11 @@ class GirlLoopStore {
   }
 
   heartbeatRandomChatQueue(user: StoredUser): {
-    return this.assertStrangerInteractionsDisabled();
+    waiting: boolean;
+    queueCount: number;
+    session: RandomChatSession | null;
   } {
-    this.cleanupStaleRandomChat();
-    const active = this.findActiveRandomChatForUser(user.id);
-    if (active) {
-      const now = Date.now();
-      if (active.userAId === user.id) active.userALastSeenAt = now;
-      if (active.userBId === user.id) active.userBLastSeenAt = now;
-      return {
-        waiting: false,
-        queueCount: this.randomChatQueue.length,
-        session: this.toPublicRandomChat(user, active),
-      };
-    }
-    const entry = this.randomChatQueue.find((q) => q.userId === user.id);
-    if (entry) entry.lastSeenAt = Date.now();
-    return { waiting: Boolean(entry), queueCount: this.randomChatQueue.length, session: null };
+    return this.assertStrangerInteractionsDisabled();
   }
 
   sendRandomChatMessage(user: StoredUser, sessionId: string, body: string): RandomChatMessage {
