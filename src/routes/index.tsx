@@ -122,6 +122,17 @@ function Landing() {
         </nav>
       </header>
 
+      {branding.announcementBarEnabled && branding.announcementBarText.trim() && (
+        <div className="relative mx-auto max-w-6xl px-5">
+          <a
+            href={branding.announcementBarUrl || "/support"}
+            className="block rounded-lg border border-primary/25 bg-primary/10 px-4 py-2 text-center text-xs font-medium text-foreground transition-colors hover:bg-primary/15"
+          >
+            {branding.announcementBarText}
+          </a>
+        </div>
+      )}
+
       {downloadMaintenance.maintenanceMode && (
         <div className="relative mx-auto max-w-4xl px-5">
           <div className="rounded-2xl border border-amber-500/40 bg-amber-500/15 px-4 py-3 text-center text-xs text-amber-200">
@@ -218,6 +229,9 @@ function Landing() {
           <Link to="/download" className="hover:text-foreground">
             Get App
           </Link>
+          <a href="/support" className="hover:text-foreground">
+            Contact Support
+          </a>
         </div>
       </footer>
     </div>
