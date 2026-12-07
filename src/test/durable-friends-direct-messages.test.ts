@@ -571,4 +571,30 @@ describe("durable friend, block and direct-message routes", () => {
     expect(secureAdmin.respondPersistentFriendship).not.toHaveBeenCalled();
   });
 
+  it("preserves persistent age-separation denials for friend requests", async () => {
+    const adult = createAccount("AdultFriendRequest", 24);
+    const teen = createAccount("TeenFriendRequest", 16);
+    enableStoredSession(adult);
+    vi.mocked(secureAdmin.resolvePersistentAppAccount).mockResolvedValue(
+      savedAccount(teen.user.id),
+    );
+    vi.mocked(secureAdmin.requestPersistentFriendship).mockRejectedValue(
+      new AppError(403, "Teens and adults use separate spaces.", "AGE_GROUP_MISMATCH"),
+    );
+
+    const response = await apiJson<{ code: string }>("/api/friends/request", {
+      method: "POST",
+      token: adult.token,
+      body: { target: teen.user.id },
+    });
+
+    expect(response.status).toBe(403);
+    expect(response.data.code).toBe("AGE_GROUP_MISMATCH");
+    expect(secureAdmin.requestPersistentFriendship).toHaveBeenCalledWith(
+      adult.user.id,
+      teen.user.id,
+    );
+    expect(serverStore.areAcceptedFriends(adult.user.id, teen.user.id)).toBe(false);
+  });
+
 });
