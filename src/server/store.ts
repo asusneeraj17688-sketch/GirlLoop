@@ -4188,7 +4188,21 @@ class GirlLoopStore {
       );
     }
 
-    const days = Math.max(1, Math.min(90, Math.round(input.days ?? 30)));
+    if (target.isBanned || target.accountStatus !== "active") {
+      throw new AppError(
+        403,
+        "Premium test access is unavailable for restricted accounts.",
+        "ACCOUNT_RESTRICTED",
+      );
+    }
+    const days = input.days === undefined ? 30 : Number(input.days);
+    if (!Number.isSafeInteger(days) || days < 1 || days > 90) {
+      throw new AppError(
+        400,
+        "Staging Premium test access must be between 1 and 90 days.",
+        "INVALID_DURATION",
+      );
+    }
     if (input.action === "revoke") {
       target.premiumStatus = "revoked";
       target.premiumExpiresAt = new Date().toISOString();
