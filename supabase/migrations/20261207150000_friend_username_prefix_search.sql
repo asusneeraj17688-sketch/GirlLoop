@@ -38,7 +38,7 @@ begin
     and coalesce(account.profile_data ->> 'accountStatus', 'active') = 'active'
     and not coalesce((account.profile_data ->> 'isBanned')::boolean, false);
 
-  if v_viewer_age_group not in ('teen', 'adult') then
+  if v_viewer_age_group is null or v_viewer_age_group not in ('teen', 'adult') then
     raise exception using errcode = '42501', message = 'This account cannot search for friends.';
   end if;
 
