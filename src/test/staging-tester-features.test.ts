@@ -32,22 +32,26 @@ function signup(email: string, username: string, age = 16) {
   });
 }
 
-function configureStaging(testEmails: string[]) {
+function configureStaging(testEmails: string[]): string {
   vi.stubEnv("NODE_ENV", "production");
   vi.stubEnv("STAGING_LOGIN_ENABLED", "true");
   vi.stubEnv("STAGING_TEST_SIGNUP_ENABLED", "true");
   vi.stubEnv("STAGING_TESTER_FEATURES_ENABLED", "true");
   vi.stubEnv("STAGING_TEST_CREDITS_ENABLED", "true");
   vi.stubEnv("STAGING_LOGIN_EMAILS", testEmails.join(","));
-  vi.stubEnv("ADMIN_EMAILS", "staging-qa-admin@example.test");
+  const adminEmail = `staging-qa-admin-${crypto.randomUUID()}@example.test`;
+  vi.stubEnv("ADMIN_EMAILS", adminEmail);
   vi.mocked(secureAdmin.isPersistentAuthConfigured).mockReturnValue(false);
   vi.mocked(secureAdmin.assertAccountNotBanned).mockResolvedValue(undefined);
+  const admin = signup(adminEmail, "StagingAdmin", 16);
+  serverStore.claimAdmin(serverStore.requireUser(admin.token));
+  return admin.token;
 }
 
 describe("allowlisted staging member capabilities", () => {
   beforeEach(() => {
-    const admin = signup("staging-qa-admin@example.test", "StagingAdmin", 16);
-    serverStore.claimAdmin(serverStore.requireUser(admin.token));
+    vi.mocked(secureAdmin.isPersistentAuthConfigured).mockReturnValue(false);
+    vi.mocked(secureAdmin.assertAccountNotBanned).mockResolvedValue(undefined);
   });
 
   afterEach(() => {
@@ -116,7 +120,7 @@ describe("allowlisted staging member capabilities", () => {
 
   it("uses a separate TEST-reference wallet queue and credits only after admin approval", async () => {
     const email = `staging-wallet-${crypto.randomUUID()}@example.test`;
-    configureStaging([email]);
+    const adminToken = configureStaging([email]);
     const member = signup(email, "StagingWallet");
 
     const initial = await apiJson<{ balanceInr: number }>("/api/wallet", {
@@ -156,26 +160,36 @@ describe("allowlisted staging member capabilities", () => {
 
     const queue = await apiJson<{
       walletCreditRequests: Array<{ id: string }>;
-    }>("/api/admin/overview", {
-      token: serverStore.requireUser(
-        [...serverStore.users.values()].find((user) => user.email === "staging-qa-admin@example.test")!.id,
-      ).id,
-    }).catch(() => null);
-    void queue;
+    }>("/api/admin/overview", { token: adminToken });
+    expect(queue.status).toBe(200);
+    expect(queue.data.walletCreditRequests.map((item) => item.id)).toContain(
+      submitted.data.request.id,
+    );
+
+    const reviewed = await apiJson<{ request: { status: string }; balanceInr: number }>(
+      `/api/admin/wallet/credit-requests/${encodeURIComponent(submitted.data.request.id)}/review`,
+      {
+        method: "POST",
+        token: adminToken,
+        body: { status: "approved", adminNote: "Staging QA approval" },
+      },
+    );
+    expect(reviewed.status).toBe(200);
+    expect(reviewed.data.request.status).toBe("approved");
+    expect(reviewed.data.balanceInr).toBe(250);
+
+    const credited = await apiJson<{
+      balanceInr: number;
+      transactions: Array<{ description: string }>;
+    }>("/api/wallet", { token: member.token });
+    expect(credited.data.balanceInr).toBe(250);
+    expect(credited.data.transactions[0]?.description).toContain("NO CASH VALUE");
   });
 
   it("grants staging Premium only to allowlisted accounts without a purchase", async () => {
     const email = `staging-premium-${crypto.randomUUID()}@example.test`;
-    configureStaging([email]);
+    const adminToken = configureStaging([email]);
     const member = signup(email, "StagingPremiumMember");
-    const admin = [...serverStore.users.values()].find(
-      (user) => user.email === "staging-qa-admin@example.test",
-    );
-    if (!admin) throw new Error("Staging test admin missing");
-    const adminToken = [...serverStore.sessions.entries()].find(
-      ([, session]) => session.userId === admin.id,
-    )?.[0];
-    if (!adminToken) throw new Error("Staging test admin session missing");
 
     const result = await apiJson<{
       stagingTestEntitlement: boolean;
