@@ -470,7 +470,7 @@ describe("durable friend, block and direct-message routes", () => {
     }
   });
   it("normalizes profile interests and languages and rejects malformed list entries", async () => {
-    const viewer = createAccount("ProfileLists");
+    const viewer = createAccount("ProfList");
     enableStoredSession(viewer);
 
     const saved = await apiJson<{
@@ -488,7 +488,7 @@ describe("durable friend, block and direct-message routes", () => {
     expect(saved.data.user.interests).toEqual(["Drawing", "Astronomy"]);
     expect(saved.data.user.preferredLanguages).toEqual(["Hindi", "English"]);
 
-    const malformed = createAccount("ProfileMalformed");
+    const malformed = createAccount("ProfBad");
     enableStoredSession(malformed);
     const rejected = await apiJson<{ code: string }>("/api/profile", {
       method: "PATCH",
@@ -502,7 +502,7 @@ describe("durable friend, block and direct-message routes", () => {
   });
 
   it("rejects non-boolean privacy and notification preference values", async () => {
-    const viewer = createAccount("PreferenceValidation");
+    const viewer = createAccount("PrefValid");
     enableStoredSession(viewer);
 
     const privacy = await apiJson<{ code: string }>("/api/settings/privacy", {
@@ -557,7 +557,7 @@ describe("durable friend, block and direct-message routes", () => {
   });
 
   it("rejects unknown friend-request response actions instead of silently declining", async () => {
-    const viewer = createAccount("InvalidFriendAction");
+    const viewer = createAccount("BadAct");
     enableStoredSession(viewer);
 
     const response = await apiJson<{ code: string }>("/api/friends/respond", {
@@ -572,8 +572,8 @@ describe("durable friend, block and direct-message routes", () => {
   });
 
   it("preserves persistent age-separation denials for friend requests", async () => {
-    const adult = createAccount("AdultFriendRequest", 24);
-    const teen = createAccount("TeenFriendRequest", 16);
+    const adult = createAccount("AdultReq", 24);
+    const teen = createAccount("TeenReq", 16);
     enableStoredSession(adult);
     vi.mocked(secureAdmin.resolvePersistentAppAccount).mockResolvedValue(
       savedAccount(teen.user.id),
