@@ -6408,7 +6408,11 @@ class GirlLoopStore {
         this.brandingSettings.footerText = p.footerText.trim().slice(0, 180);
       if (p.contactEmail !== undefined) {
         if (typeof p.contactEmail !== "string") {
-          throw new AppError(400, "Enter a valid support email address.", "INVALID_SUPPORT_EMAIL");
+          throw new AppError(
+            400,
+            "Enter a valid support email address.",
+            "INVALID_SUPPORT_EMAIL",
+          );
         }
         const email = p.contactEmail.trim().slice(0, 120);
         if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
@@ -6418,7 +6422,11 @@ class GirlLoopStore {
       }
       if (p.supportPhone !== undefined) {
         if (typeof p.supportPhone !== "string") {
-          throw new AppError(400, "Enter a valid support phone number.", "INVALID_SUPPORT_PHONE");
+          throw new AppError(
+            400,
+            "Enter a valid support phone number.",
+            "INVALID_SUPPORT_PHONE",
+          );
         }
         const phone = p.supportPhone.trim().replace(/[^\d+().\-\s]/g, "").slice(0, 32);
         const digits = phone.replace(/\D/g, "").length;
@@ -6435,19 +6443,31 @@ class GirlLoopStore {
       }
       if (p.announcementBarEnabled !== undefined) {
         if (typeof p.announcementBarEnabled !== "boolean") {
-          throw new AppError(400, "Announcement bar enabled must be true or false.", "INVALID_ANNOUNCEMENT");
+          throw new AppError(
+            400,
+            "Announcement bar enabled must be true or false.",
+            "INVALID_ANNOUNCEMENT",
+          );
         }
         this.brandingSettings.announcementBarEnabled = p.announcementBarEnabled;
       }
       if (p.announcementBarText !== undefined) {
         if (typeof p.announcementBarText !== "string") {
-          throw new AppError(400, "Announcement text must be plain text.", "INVALID_ANNOUNCEMENT");
+          throw new AppError(
+            400,
+            "Announcement text must be plain text.",
+            "INVALID_ANNOUNCEMENT",
+          );
         }
         this.brandingSettings.announcementBarText = p.announcementBarText.trim().slice(0, 180);
       }
       if (p.announcementBarUrl !== undefined) {
         if (typeof p.announcementBarUrl !== "string") {
-          throw new AppError(400, "Announcement links must stay inside the app.", "INVALID_ANNOUNCEMENT_URL");
+          throw new AppError(
+            400,
+            "Announcement links must stay inside the app.",
+            "INVALID_ANNOUNCEMENT_URL",
+          );
         }
         const target = p.announcementBarUrl.trim().slice(0, 180);
         if (target && (!target.startsWith("/") || target.startsWith("//"))) {
