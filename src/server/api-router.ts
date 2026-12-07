@@ -86,6 +86,8 @@ import {
   listPersistentlyBannedAppAccountIds,
   requestPersistentFriendship,
   respondPersistentFriendship,
+  cancelPersistentFriendRequest,
+  removePersistentFriendship,
   createPersistentUserBlock,
   removePersistentUserBlock,
   listPersistentDirectMessages,
@@ -1554,6 +1556,48 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         actorUserId: currentUser.id,
         action,
       });
+      const otherId =
+        friendship.requester_user_id === currentUser.id
+          ? friendship.addressee_user_id
+          : friendship.requester_user_id;
+      serverStore.notifyPersistentFriendshipChanged(currentUser.id, otherId);
+      return jsonResponse({ ok: true });
+    }
+
+    if (method === "POST" && path === "/api/friends/cancel") {
+      const body = await readJson<{ friendshipId?: string }>(request);
+      const friendshipId = typeof body.friendshipId === "string" ? body.friendshipId.trim() : "";
+      if (!friendshipId) {
+        throw new AppError(400, "Choose an outgoing request to cancel.", "INVALID_REQUEST");
+      }
+      if (!isPersistentAuthConfigured()) {
+        serverStore.cancelFriendRequest(currentUser, friendshipId);
+        return jsonResponse({ ok: true });
+      }
+
+      const friendship = await cancelPersistentFriendRequest({
+        friendshipId,
+        requesterUserId: currentUser.id,
+      });
+      serverStore.notifyPersistentFriendshipChanged(
+        currentUser.id,
+        friendship.addressee_user_id,
+      );
+      return jsonResponse({ ok: true });
+    }
+
+    if (method === "POST" && path === "/api/friends/remove") {
+      const body = await readJson<{ userId?: string }>(request);
+      const friendUserId = typeof body.userId === "string" ? body.userId.trim() : "";
+      if (!friendUserId || friendUserId === currentUser.id) {
+        throw new AppError(400, "Choose another account to remove.", "INVALID_TARGET");
+      }
+      if (!isPersistentAuthConfigured()) {
+        serverStore.removeFriend(currentUser, friendUserId);
+        return jsonResponse({ ok: true });
+      }
+
+      const friendship = await removePersistentFriendship(currentUser.id, friendUserId);
       const otherId =
         friendship.requester_user_id === currentUser.id
           ? friendship.addressee_user_id
