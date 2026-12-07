@@ -344,7 +344,7 @@ function Messages() {
           />
         ) : (
           <div
-            className={`flex h-[calc(100vh-12rem)] flex-col rounded-2xl border transition-colors md:h-[calc(100vh-9rem)] ${activeChatTheme.surfaceClass}`}
+            className={`flex h-[calc(100dvh-12rem)] min-h-0 flex-col rounded-2xl border transition-colors md:h-[calc(100dvh-9rem)] ${activeChatTheme.surfaceClass}`}
           >
             {/* DM Header with Separate Audio & Video Call Controls */}
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
