@@ -71,6 +71,11 @@ jobs:
           src/test/cookie-session-csrf.test.ts
           src/test/persistent-announcement-delivery-guard.test.ts
           src/test/presence-count.test.ts
+          src/components/gl/AppShell.tsx
+          src/components/gl/CallOverlay.tsx
+          src/routes/friends.tsx
+          src/routes/messages.tsx
+          src/styles.css
           src/test/persistent-user-safety-reports.test.ts
 
       - name: Lint
