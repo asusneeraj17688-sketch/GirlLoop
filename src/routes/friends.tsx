@@ -110,14 +110,18 @@ function Friends() {
           if (controller.signal.aborted) return;
           setSearchResults((previous) => {
             const combined = searchOffset === 0 ? result.users : [...previous, ...result.users];
-            return Array.from(new Map(combined.map((person) => [person.id, person])).values());
+            return Array.from(
+              new Map(combined.map((person) => [person.id, person])).values(),
+            );
           });
           setSearchHasMore(result.hasMore);
         })
         .catch((error: unknown) => {
           if (controller.signal.aborted) return;
           setSearchError(
-            error instanceof ApiRequestError ? error.message : "Search is temporarily unavailable.",
+            error instanceof ApiRequestError
+              ? error.message
+              : "Search is temporarily unavailable.",
           );
         })
         .finally(() => {
@@ -283,7 +287,10 @@ function Friends() {
         </div>
 
         {friendLoadError && (
-          <p role="status" className="rounded-xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-xs text-destructive">
+          <p
+            role="status"
+            className="rounded-xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-xs text-destructive"
+          >
             {friendLoadError}
           </p>
         )}
@@ -300,7 +307,9 @@ function Friends() {
             {searchLoading && searchResults.length === 0 ? (
               <p className="py-3 text-sm text-muted-foreground">Searching users…</p>
             ) : searchError ? (
-              <p role="alert" className="py-3 text-sm text-destructive">{searchError}</p>
+              <p role="alert" className="py-3 text-sm text-destructive">
+                {searchError}
+              </p>
             ) : searchResults.length === 0 ? (
               <p className="py-3 text-sm text-muted-foreground">No matching users found.</p>
             ) : (
@@ -309,7 +318,10 @@ function Friends() {
                   const isFriend = friends.some((friend) => friend.id === person.id);
                   const request = requests.find((item) => item.user.id === person.id);
                   return (
-                    <li key={person.id} className="flex min-w-0 flex-wrap items-center justify-between gap-3 py-3">
+                    <li
+                      key={person.id}
+                      className="flex min-w-0 flex-wrap items-center justify-between gap-3 py-3"
+                    >
                       <div className="min-w-0">
                         <p className="truncate text-sm font-medium">{person.username}</p>
                         <p className="truncate text-xs text-muted-foreground">
