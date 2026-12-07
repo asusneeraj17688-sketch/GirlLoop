@@ -38,6 +38,7 @@ jobs:
           src/server.ts
           src/server/api-router.ts
           src/server/launch-gates.ts
+          src/server/launch-readiness-contract.ts
           src/server/response-security.ts
           src/server/api-rate-limit.ts
           src/context/AuthContext.tsx
@@ -54,6 +55,7 @@ jobs:
           src/workers/notification-outbox-core.mjs
           src/test/setup.ts
           src/test/production-safety-gates.test.ts
+          src/test/launch-readiness-contract.test.ts
           src/test/admin-wallet-and-bans.test.ts
           src/test/persistent-account-sessions.test.ts
           src/test/persistent-website-settings.test.ts
