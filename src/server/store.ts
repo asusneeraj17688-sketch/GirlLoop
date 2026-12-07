@@ -1013,9 +1013,10 @@ class GirlLoopStore {
       }
     }
 
-    const gender: GenderCategory = input.operationsOnly
-      ? "not_applicable"
-      : parseGenderCategory(input.gender);
+    const gender: GenderCategory =
+      input.operationsOnly || input.stagingTestAccount
+        ? "not_applicable"
+        : parseGenderCategory(input.gender);
     const id = crypto.randomUUID();
     const displayName =
       rawName !== undefined && rawName.trim() !== ""
@@ -1191,6 +1192,20 @@ class GirlLoopStore {
     this.users.delete(user.id);
   }
 
+  discardStagingTestAccount(userId: string, token?: string): void {
+    if (token) {
+      const session = this.sessions.get(token);
+      if (session?.userId === userId) this.logout(token);
+    }
+    const user = this.users.get(userId);
+    if (!user || user.isStagingTestAccount !== true) return;
+    this.emailToUserId.delete(user.email.toLowerCase());
+    this.usernameToUserId.delete(user.username.toLowerCase());
+    this.referralCodeToUserId.delete(user.referralCode);
+    this.wallets.delete(user.id);
+    this.users.delete(userId);
+  }
+
   signup(input: {
     email: string;
     password: string;
@@ -1204,8 +1219,23 @@ class GirlLoopStore {
     referralCode?: string;
     existingToken?: string | null;
     operationsOnly?: boolean;
+    stagingTestAccount?: boolean;
   }): { user: UserProfile; token: string } {
     const email = input.email.trim().toLowerCase();
+    if (
+      input.stagingTestAccount &&
+      (input.operationsOnly ||
+        input.ageGroup !== "teen" ||
+        input.age !== undefined ||
+        input.dob !== undefined ||
+        input.gender !== undefined)
+    ) {
+      throw new AppError(
+        400,
+        "Staging test accounts must use the unverified teen QA profile.",
+        "INVALID_STAGING_TEST_ACCOUNT",
+      );
+    }
     if (input.operationsOnly && !this.isSuperAdminEmail(email)) {
       throw new AppError(
         403,
@@ -1305,16 +1335,25 @@ class GirlLoopStore {
       username: displayName,
       bio: "",
       avatarUrl: null,
-      ageGroup: resolvedAgeGroup === "teen" ? "teen" : "adult",
-      ageYears: resolvedAgeYears,
+      ageGroup: input.stagingTestAccount
+        ? "teen"
+        : resolvedAgeGroup === "teen"
+          ? "teen"
+          : "adult",
+      ageYears: input.stagingTestAccount ? null : resolvedAgeYears,
       gender,
       profileIdentity: null,
       profileIdentityCustom: "",
       showIdentityOnProfile: false,
-      ageLocked: Boolean(resolvedAgeGroup),
-      ageVerified: resolvedAgeVerified || Boolean(resolvedAgeGroup),
-      ageVerifiedAt: resolvedAgeVerifiedAt ?? (resolvedAgeGroup ? nowIso : null),
+      ageLocked: input.stagingTestAccount ? false : Boolean(resolvedAgeGroup),
+      ageVerified: input.stagingTestAccount
+        ? false
+        : resolvedAgeVerified || Boolean(resolvedAgeGroup),
+      ageVerifiedAt: input.stagingTestAccount
+        ? null
+        : resolvedAgeVerifiedAt ?? (resolvedAgeGroup ? nowIso : null),
       isGuest: false,
+      ...(input.stagingTestAccount ? { isStagingTestAccount: true } : {}),
       interests,
       preferredLanguages: [this.contentPagesSettings.defaultLanguage || "English"],
       preferredMatchGender: "any",

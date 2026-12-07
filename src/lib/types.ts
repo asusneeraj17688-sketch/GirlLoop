@@ -57,6 +57,8 @@ export type UserProfile = {
   ageVerified: boolean;
   ageVerifiedAt: string | null;
   isGuest: boolean;
+  /** True only for tightly allowlisted staging QA fixtures. */
+  isStagingTestAccount?: boolean;
   interests: string[];
   preferredLanguages: string[];
   preferredMatchGender: PreferredMatchGender;

@@ -206,7 +206,12 @@ export function AppShell({
     await navigate({ to: "/auth" });
   };
 
-  if (requireAgeGate && !loading && (!user || !user.ageVerified)) {
+  const isOperationsOnlyAccount = user?.role === "super_admin";
+  if (
+    requireAgeGate &&
+    !loading &&
+    (!user || (!user.ageVerified && !user.isStagingTestAccount && !isOperationsOnlyAccount))
+  ) {
     return <AgeGateScreen />;
   }
 
