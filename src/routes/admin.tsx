@@ -1801,8 +1801,8 @@ function Admin() {
                         </label>
                       </div>
                       <p className="mt-2 text-[11px] text-muted-foreground">
-                        The bar appears on the public homepage only. Announcement notifications continue
-                        to use the Announcements tab.
+                        The bar appears on the public homepage only. Announcement notifications
+                        continue to use the Announcements tab.
                       </p>
                     </div>
 
@@ -4470,8 +4470,8 @@ function Admin() {
                       />
                     </label>
                     <p className="text-[11px] text-muted-foreground">
-                      Only internal app paths are accepted for this link. User notifications are still
-                      sent with the broadcast form above.
+                      Only internal app paths are accepted for this link. User notifications are
+                      still sent with the broadcast form above.
                     </p>
                     <button
                       type="submit"
