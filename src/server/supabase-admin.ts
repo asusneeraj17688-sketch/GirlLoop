@@ -1402,6 +1402,65 @@ export async function respondPersistentFriendship(input: {
   return data as PersistentFriendshipRow;
 }
 
+export async function cancelPersistentFriendRequest(input: {
+  friendshipId: string;
+  requesterUserId: string;
+}): Promise<PersistentFriendshipRow> {
+  assertValidAppUserId(input.requesterUserId, "requester");
+  if (!UUID_PATTERN.test(input.friendshipId)) {
+    throw new AppError(400, "Invalid friendship identifier.", "INVALID_ID");
+  }
+
+  const client = getSupabaseAdminClient();
+  const { data, error } = await client
+    .from("girlloop_friendships")
+    .delete()
+    .eq("id", input.friendshipId)
+    .eq("requester_user_id", input.requesterUserId)
+    .eq("status", "pending")
+    .select("id,requester_user_id,addressee_user_id,status,created_at,updated_at")
+    .maybeSingle();
+
+  if (error) throwDatabaseError(error, "The outgoing friend request could not be cancelled.");
+  if (!data) {
+    throw new AppError(
+      404,
+      "Pending outgoing friend request was not found or was already handled.",
+      "REQUEST_NOT_FOUND",
+    );
+  }
+  return data as PersistentFriendshipRow;
+}
+
+export async function removePersistentFriendship(
+  userId: string,
+  friendUserId: string,
+): Promise<PersistentFriendshipRow> {
+  assertValidAppUserId(userId, "account");
+  assertValidAppUserId(friendUserId, "friend");
+  if (userId === friendUserId) {
+    throw new AppError(400, "You cannot remove yourself as a friend.", "INVALID_TARGET");
+  }
+
+  const low = userId < friendUserId ? userId : friendUserId;
+  const high = userId < friendUserId ? friendUserId : userId;
+  const client = getSupabaseAdminClient();
+  const { data, error } = await client
+    .from("girlloop_friendships")
+    .delete()
+    .eq("user_low_id", low)
+    .eq("user_high_id", high)
+    .eq("status", "accepted")
+    .select("id,requester_user_id,addressee_user_id,status,created_at,updated_at")
+    .maybeSingle();
+
+  if (error) throwDatabaseError(error, "The friend connection could not be removed.");
+  if (!data) {
+    throw new AppError(404, "An accepted friend connection was not found.", "NOT_FRIENDS");
+  }
+  return data as PersistentFriendshipRow;
+}
+
 export async function createPersistentUserBlock(
   blockerUserId: string,
   blockedUserId: string,
