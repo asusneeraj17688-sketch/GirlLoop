@@ -6470,7 +6470,13 @@ class GirlLoopStore {
           );
         }
         const target = p.announcementBarUrl.trim().slice(0, 180);
-        if (target && (!target.startsWith("/") || target.startsWith("//"))) {
+        if (
+          target &&
+          (!target.startsWith("/") ||
+            target.startsWith("//") ||
+            target.includes(String.fromCharCode(92)) ||
+            /[\r\n]/.test(target))
+        ) {
           throw new AppError(400, "Announcement links must stay inside the app.", "INVALID_ANNOUNCEMENT_URL");
         }
         this.brandingSettings.announcementBarUrl = target || "/support";
