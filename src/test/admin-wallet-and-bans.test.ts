@@ -82,7 +82,7 @@ describe("admin-approved wallet credits and persistent moderation", () => {
       userId: account.user.id,
       username: account.user.username,
       amountInr: 250,
-      reason: "Balance for community access",
+      reason: "UPI UTR: UPI1234567890 | Balance for community access",
       status: "pending" as const,
       adminNote: "",
       reviewedByEmail: null,
@@ -96,7 +96,11 @@ describe("admin-approved wallet credits and persistent moderation", () => {
       {
         method: "POST",
         token: account.token,
-        body: { amountInr: 250, reason: "Balance for community access" },
+        body: {
+          amountInr: 250,
+          reason: "Balance for community access",
+          utrNumber: "UPI1234567890",
+        },
       },
     );
 
@@ -109,6 +113,7 @@ describe("admin-approved wallet credits and persistent moderation", () => {
       username: account.user.username,
       amountInr: 250,
       reason: "Balance for community access",
+      utrNumber: "UPI1234567890",
     });
     expect(serverStore.requireUser(account.token).walletBalanceInr).toBe(0);
   });
