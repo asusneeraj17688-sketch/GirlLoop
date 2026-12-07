@@ -120,8 +120,10 @@ describe("allowlisted staging member capabilities", () => {
 
   it("uses a separate TEST-reference wallet queue and credits only after admin approval", async () => {
     const email = `staging-wallet-${crypto.randomUUID()}@example.test`;
-    const adminToken = configureStaging([email]);
+    const nonAdminEmail = `staging-wallet-member-${crypto.randomUUID()}@example.test`;
+    const adminToken = configureStaging([email, nonAdminEmail]);
     const member = signup(email, "StagingWallet");
+    const nonAdmin = signup(nonAdminEmail, "StagingWalletMember");
 
     const initial = await apiJson<{ balanceInr: number }>("/api/wallet", {
       token: member.token,
@@ -157,6 +159,21 @@ describe("allowlisted staging member capabilities", () => {
     });
     expect(duplicate.status).toBe(409);
     expect(duplicate.data.code).toBe("DUPLICATE_UTR");
+
+    const deniedReview = await apiJson<{ code: string }>(
+      `/api/admin/wallet/credit-requests/${encodeURIComponent(submitted.data.request.id)}/review`,
+      {
+        method: "POST",
+        token: nonAdmin.token,
+        body: { status: "approved", adminNote: "Must require an administrator" },
+      },
+    );
+    expect(deniedReview.status).toBe(403);
+    expect(deniedReview.data.code).toBe("ADMIN_ONLY");
+    const unchangedWallet = await apiJson<{ balanceInr: number }>("/api/wallet", {
+      token: member.token,
+    });
+    expect(unchangedWallet.data.balanceInr).toBe(0);
 
     const queue = await apiJson<{
       walletCreditRequests: Array<{ id: string }>;

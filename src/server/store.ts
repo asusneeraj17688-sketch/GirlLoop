@@ -1587,13 +1587,61 @@ class GirlLoopStore {
       profileTheme?: ProfileTheme;
     },
   ): UserProfile {
+    if (!patch || typeof patch !== "object" || Array.isArray(patch)) {
+      throw new AppError(400, "Profile update must be an object.", "INVALID_PROFILE");
+    }
+
+    const previousUsername = user.username.trim().toLowerCase();
+    if (patch.username !== undefined && typeof patch.username === "string") {
+      const requestedUsername = this.validateDisplayName(patch.username);
+      const existingOwner = this.usernameToUserId.get(requestedUsername.toLowerCase());
+      if (existingOwner && existingOwner !== user.id) {
+        throw new AppError(409, "That username is already in use.", "USERNAME_TAKEN");
+      }
+    }
+
+    // Apply and validate the entire patch on a detached copy. A rejected field
+    // must never leave earlier profile fields partially changed in memory.
+    const draft = { ...user };
+    this.applyProfilePatch(draft, patch);
+    const nextUsername = draft.username.trim().toLowerCase();
+
+    Object.assign(user, draft);
+    if (nextUsername !== previousUsername) {
+      if (this.usernameToUserId.get(previousUsername) === user.id) {
+        this.usernameToUserId.delete(previousUsername);
+      }
+      this.usernameToUserId.set(nextUsername, user.id);
+    }
+
+    return this.sanitizeUser(user);
+  }
+
+  private applyProfilePatch(
+    user: StoredUser,
+    patch: {
+      username?: string;
+      bio?: string;
+      avatarUrl?: string | null;
+      ageGroup?: AgeGroup;
+      gender?: GenderCategory | string;
+      profileIdentity?: ProfileIdentity | null;
+      profileIdentityCustom?: string;
+      showIdentityOnProfile?: boolean;
+      interests?: string[];
+      preferredLanguages?: string[];
+      preferredMatchGender?: PreferredMatchGender;
+      preferredMatchAgeRange?: PreferredAdultAgeRange;
+      chatTheme?: ChatTheme;
+      profileTheme?: ProfileTheme;
+    },
+  ): void {
     if (patch.username !== undefined) {
       if (typeof patch.username !== "string") {
         throw new AppError(400, "Username must be text.", "INVALID_USERNAME");
       }
       const clean = this.validateDisplayName(patch.username);
       user.username = clean;
-      this.usernameToUserId.set(clean.toLowerCase(), user.id);
     }
 
     if (patch.gender !== undefined) {
@@ -1745,7 +1793,7 @@ class GirlLoopStore {
       user.profileTheme = patch.profileTheme;
     }
 
-    return this.sanitizeUser(user);
+    return;
   }
 
   updatePrivacy(user: StoredUser, patch: Partial<PrivacySettings>): UserProfile {

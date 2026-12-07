@@ -212,6 +212,37 @@ describe("durable friend, block and direct-message routes", () => {
     );
   });
 
+  it("enforces blocks in both directions across friend requests, messages, and calls", () => {
+    const first = createAccount("BlockGuardA");
+    const second = createAccount("BlockGuardB");
+    const firstUser = serverStore.requireUser(first.token);
+    const secondUser = serverStore.requireUser(second.token);
+
+    const request = serverStore.sendFriendRequest(firstUser, secondUser.username);
+    serverStore.respondFriendRequest(secondUser, request.id, "accept");
+    serverStore.blockUser(firstUser, secondUser.id);
+
+    expect(serverStore.areBlocked(firstUser.id, secondUser.id)).toBe(true);
+    expect(serverStore.areBlocked(secondUser.id, firstUser.id)).toBe(true);
+    expect(() => serverStore.sendFriendRequest(secondUser, firstUser.username)).toThrowError(
+      AppError,
+    );
+    expect(() => serverStore.getDirectMessages(firstUser, secondUser.id)).toThrowError(AppError);
+    expect(() =>
+      serverStore.sendDirectMessage(secondUser, firstUser.id, "This must remain blocked."),
+    ).toThrowError(AppError);
+    expect(() => serverStore.startCall(firstUser, secondUser.id, "audio")).toThrowError(AppError);
+
+    serverStore.unblockUser(firstUser, secondUser.id);
+    expect(serverStore.areBlocked(firstUser.id, secondUser.id)).toBe(false);
+    const allowedMessage = serverStore.sendDirectMessage(
+      firstUser,
+      secondUser.id,
+      "Messaging is available after unblocking.",
+    );
+    expect(allowedMessage.body).toBe("Messaging is available after unblocking.");
+  });
+
   it("persists a block and applies it to local realtime state", async () => {
     const viewer = createAccount("Blocker");
     const target = createAccount("Blocked");
@@ -490,15 +521,73 @@ describe("durable friend, block and direct-message routes", () => {
 
     const malformed = createAccount("ProfBad");
     enableStoredSession(malformed);
+    const beforeInvalidPatch = serverStore.users.get(malformed.user.id);
+    if (!beforeInvalidPatch) throw new Error("Profile test account missing");
+    const originalUsername = beforeInvalidPatch.username;
+    const originalBio = beforeInvalidPatch.bio;
+    const attemptedUsername = `Changed${crypto.randomUUID().slice(0, 8)}`;
+    vi.mocked(secureAdmin.persistPersistentAppAccount).mockClear();
+
     const rejected = await apiJson<{ code: string }>("/api/profile", {
       method: "PATCH",
       token: malformed.token,
-      body: { interests: ["Reading", 42] },
+      body: {
+        username: attemptedUsername,
+        bio: "This must not be applied when another field is invalid.",
+        interests: ["Reading", 42],
+      },
     });
 
     expect(rejected.status).toBe(400);
     expect(rejected.data.code).toBe("INVALID_INTERESTS");
-    expect(serverStore.users.get(malformed.user.id)?.interests).toEqual([]);
+    const afterInvalidPatch = serverStore.users.get(malformed.user.id);
+    expect(afterInvalidPatch?.username).toBe(originalUsername);
+    expect(afterInvalidPatch?.bio).toBe(originalBio);
+    expect(afterInvalidPatch?.interests).toEqual([]);
+    expect(secureAdmin.persistPersistentAppAccount).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        profileData: expect.objectContaining({
+          username: originalUsername,
+          bio: originalBio,
+          interests: [],
+        }),
+      }),
+    );
+  });
+
+  it("removes old username aliases and rejects collisions after a successful rename", async () => {
+    const renamed = createAccount("RenameTarget");
+    const requester = createAccount("RenameRequester");
+    enableStoredSession(renamed);
+
+    const oldUsername = renamed.user.username;
+    const newUsername = `Renamed${crypto.randomUUID().slice(0, 8)}`;
+    const update = await apiJson<{ user: { username: string } }>("/api/profile", {
+      method: "PATCH",
+      token: renamed.token,
+      body: { username: newUsername },
+    });
+
+    expect(update.status).toBe(200);
+    expect(update.data.user.username).toBe(newUsername);
+    expect(serverStore.usernameToUserId.get(oldUsername.toLowerCase())).toBeUndefined();
+    expect(serverStore.usernameToUserId.get(newUsername.toLowerCase())).toBe(renamed.user.id);
+
+    const requesterUser = serverStore.requireUser(requester.token);
+    expect(() => serverStore.sendFriendRequest(requesterUser, oldUsername)).toThrowError(AppError);
+    const request = serverStore.sendFriendRequest(requesterUser, newUsername);
+    expect(request.status).toBe("pending");
+
+    const collision = createAccount("RenameCollision");
+    enableStoredSession(collision);
+    const collisionResponse = await apiJson<{ code: string }>("/api/profile", {
+      method: "PATCH",
+      token: collision.token,
+      body: { username: newUsername },
+    });
+    expect(collisionResponse.status).toBe(409);
+    expect(collisionResponse.data.code).toBe("USERNAME_TAKEN");
+    expect(serverStore.users.get(collision.user.id)?.username).toBe(collision.user.username);
   });
 
   it("rejects non-boolean privacy and notification preference values", async () => {
