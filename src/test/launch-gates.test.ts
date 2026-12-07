@@ -7,6 +7,8 @@ describe("friend messaging routes during the production launch hold", () => {
     ["GET", "/api/friends"],
     ["POST", "/api/friends/request"],
     ["POST", "/api/friends/respond"],
+    ["POST", "/api/friends/cancel"],
+    ["POST", "/api/friends/remove"],
     ["POST", "/api/friends/block"],
     ["POST", "/api/friends/unblock"],
     ["GET", "/api/realtime/stream"],
