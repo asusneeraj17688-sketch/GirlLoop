@@ -26,7 +26,7 @@ function signup(email: string, username: string, age = 16) {
   return serverStore.signup({
     email,
     password: "StagingTestPassword123!",
-    username,
+    username: `${username}${crypto.randomUUID().slice(0, 6)}`,
     gender: "female",
     age,
   });
