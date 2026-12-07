@@ -711,11 +711,10 @@ describe("durable friend, block and direct-message routes", () => {
     const response = await apiJson<{
       call: { callerId: string; calleeId: string; callType: string };
     }>("/api/calls/start", {
-        method: "POST",
-        token: caller.token,
-        body: { calleeId: friend.user.id, callType: "video" },
-      },
-    );
+      method: "POST",
+      token: caller.token,
+      body: { calleeId: friend.user.id, callType: "video" },
+    });
 
     expect(response.status).toBe(201);
     expect(response.data.call).toMatchObject({
