@@ -34,7 +34,7 @@ After both accounts are created, remove `STAGING_TEST_ACCOUNT_TOKEN` and set `ST
 
 1. QA member one signs in and opens `/wallet`; submit a small credit request with a reason.
 2. The separate authorized admin owner signs in and opens `/admin` → **Wallet & Orders** → review the pending request.
-3. QA member two opens `/friends`, finds member one, and sends a friend request; member one accepts.
+3. The Friends screen will show only the other allowlisted QA member. QA member two opens `/friends`, finds member one, and sends a friend request; member one accepts.
 4. Both members open `/messages`, exchange a test message, reload, and confirm it is still present.
 
 The QA accounts can friend/message only each other. Their wallet API access is session- and staging-project-scoped. Random stranger chat/video remains disabled; payment gateway and Premium checkout remain paused.

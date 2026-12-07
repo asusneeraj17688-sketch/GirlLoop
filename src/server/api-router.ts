@@ -515,9 +515,10 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     method === "POST" &&
     path === "/api/auth/login" &&
     (await requestTargetsAllowlistedStagingLogin(request));
-  const allowlistedStagingWalletRequestDuringHold =
+  const allowlistedStagingMemberReadDuringHold =
     isProductionLaunchHeld() &&
-    ((method === "GET" && path === "/api/wallet") ||
+    ((method === "GET" &&
+      (path === "/api/wallet" || path === "/api/discovery")) ||
       (method === "POST" && path === "/api/wallet/credit-requests")) &&
     (await requestUsesAllowlistedStagingTestAccount(request));
 
@@ -526,7 +527,7 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     !isSafeDuringProductionLaunchHold(method, path) &&
     !allowlistedAdminLoginDuringHold &&
     !allowlistedStagingLoginDuringHold &&
-    !allowlistedStagingWalletRequestDuringHold
+    !allowlistedStagingMemberReadDuringHold
   ) {
     return jsonResponse(
       {
@@ -1451,6 +1452,23 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
 
     // ==================== DISCOVERY & FRIENDS ====================
     if (method === "GET" && path === "/api/discovery") {
+      if (currentUser.isStagingTestAccount === true) {
+        const peerEmail = getStagingTestAccountEmails().find(
+          (email) => email !== normalizedEmail(currentUser.email),
+        );
+        if (!peerEmail) return jsonResponse({ users: [] });
+        const peerAccount = await findPersistentAppAccountByEmail(peerEmail);
+        if (!peerAccount || peerAccount.profile_data["isStagingTestAccount"] !== true) {
+          return jsonResponse({ users: [] });
+        }
+        serverStore.hydratePersistentAccount(
+          peerAccount.profile_data,
+          peerAccount.password_hash,
+        );
+        return jsonResponse({
+          users: [serverStore.getPublicUserSummary(currentUser, peerAccount.app_user_id)],
+        });
+      }
       const interest = url.searchParams.get("interest") ?? "";
       const language = url.searchParams.get("language") ?? "";
       const onlineOnly = url.searchParams.get("onlineOnly") === "true";
@@ -1518,10 +1536,11 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
             ? friendship.addressee_user_id
             : friendship.requester_user_id;
         const otherAccount = accountById.get(otherId);
-        if (
-          currentUser.isStagingTestAccount === true &&
-          otherAccount?.profile_data["isStagingTestAccount"] !== true
-        ) continue;
+        const otherIsStagingTestAccount =
+          otherAccount?.profile_data["isStagingTestAccount"] === true;
+        if ((currentUser.isStagingTestAccount === true) !== otherIsStagingTestAccount) {
+          continue;
+        }
         if (blockedIds.has(otherId) || bannedIds.has(otherId)) continue;
         if (!serverStore.users.has(otherId)) continue;
         const summary = serverStore.getPublicUserSummary(currentUser, otherId);
@@ -1584,18 +1603,16 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         return jsonResponse({ ok: true });
       }
 
-      if (currentUser.isStagingTestAccount === true) {
-        const relationships = await listPersistentFriendshipsForUser(currentUser.id);
-        const pending = relationships.find((item) => item.id === (body.friendshipId ?? ""));
-        if (!pending) throw new AppError(404, "Friend request not found.", "USER_NOT_FOUND");
-        const otherId =
-          pending.requester_user_id === currentUser.id
-            ? pending.addressee_user_id
-            : pending.requester_user_id;
-        const [otherAccount] = await getPersistentAppAccountsByIds([otherId]);
-        if (!otherAccount) throw new AppError(404, "Friend not found.", "USER_NOT_FOUND");
-        assertStagingTestAccountPeer(currentUser, otherAccount.profile_data);
-      }
+      const relationships = await listPersistentFriendshipsForUser(currentUser.id);
+      const pending = relationships.find((item) => item.id === (body.friendshipId ?? ""));
+      if (!pending) throw new AppError(404, "Friend request not found.", "USER_NOT_FOUND");
+      const otherId =
+        pending.requester_user_id === currentUser.id
+          ? pending.addressee_user_id
+          : pending.requester_user_id;
+      const [otherAccount] = await getPersistentAppAccountsByIds([otherId]);
+      if (!otherAccount) throw new AppError(404, "Friend not found.", "USER_NOT_FOUND");
+      assertStagingTestAccountPeer(currentUser, otherAccount.profile_data);
 
       const friendship = await respondPersistentFriendship({
         friendshipId: body.friendshipId ?? "",
