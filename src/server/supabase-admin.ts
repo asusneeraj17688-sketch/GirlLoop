@@ -2355,7 +2355,6 @@ export async function reviewPersistentPremiumPaymentRequest(input: {
   return { request: mapPremiumUtrRequest(result.request), targetUser: result.targetUser };
 }
 
-
 type PersistentCallSessionRow = {
   id: string;
   caller_user_id: string;

@@ -397,11 +397,7 @@ async function hydratePersistentCallPeers(
 ): Promise<CallSession[]> {
   if (calls.length === 0) return calls;
   const peerIds = Array.from(
-    new Set(
-      calls.map((call) =>
-        call.callerId === viewer.id ? call.calleeId : call.callerId,
-      ),
-    ),
+    new Set(calls.map((call) => (call.callerId === viewer.id ? call.calleeId : call.callerId))),
   );
   const accounts = await getPersistentAppAccountsByIds(peerIds);
   const available = new Set(accounts.map((account) => account.app_user_id));
@@ -1640,9 +1636,7 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
                 eventId !== undefined && Number.isSafeInteger(eventId) && eventId > 0
                   ? "id: " + eventId + "\n"
                   : "";
-              controller.enqueue(
-                encoder.encode(idLine + "data: " + JSON.stringify(data) + "\n\n"),
-              );
+              controller.enqueue(encoder.encode(idLine + "data: " + JSON.stringify(data) + "\n\n"));
             } catch {
               // ignore
             }
@@ -1711,9 +1705,7 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
               const requestedCursor =
                 request.headers.get("last-event-id") ?? url.searchParams.get("lastEventId");
               const parsedCursor =
-                requestedCursor && /^\d+$/.test(requestedCursor)
-                  ? Number(requestedCursor)
-                  : null;
+                requestedCursor && /^\d+$/.test(requestedCursor) ? Number(requestedCursor) : null;
               try {
                 lastSignalId =
                   parsedCursor !== null && Number.isSafeInteger(parsedCursor)
@@ -1765,9 +1757,7 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     if (method === "GET" && path === "/api/calls/active") {
       if (isPersistentAuthConfigured()) {
         const call = await getPersistentActiveFriendCallForUser(currentUser.id);
-        const [enriched] = call
-          ? await hydratePersistentCallPeers(currentUser, [call])
-          : [];
+        const [enriched] = call ? await hydratePersistentCallPeers(currentUser, [call]) : [];
         return jsonResponse({ call: enriched ?? null });
       }
       return jsonResponse({ call: serverStore.getActiveCall(currentUser) });
@@ -1805,10 +1795,18 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
 
         const settings = serverStore.getCallingSettings();
         if (body.callType === "audio" && !settings.audioCallingEnabled) {
-          throw new AppError(403, "Audio calling is currently disabled by an admin.", "AUDIO_DISABLED");
+          throw new AppError(
+            403,
+            "Audio calling is currently disabled by an admin.",
+            "AUDIO_DISABLED",
+          );
         }
         if (body.callType === "video" && !settings.videoCallingEnabled) {
-          throw new AppError(403, "Video calling is currently disabled by an admin.", "VIDEO_DISABLED");
+          throw new AppError(
+            403,
+            "Video calling is currently disabled by an admin.",
+            "VIDEO_DISABLED",
+          );
         }
 
         const call = await startPersistentFriendCall(
@@ -1842,12 +1840,7 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
           }
           const payload = body.payload ?? {};
           serverStore.validateFriendCallSignal(body.signalType, payload);
-          await createPersistentFriendCallSignal(
-            callId,
-            currentUser.id,
-            body.signalType,
-            payload,
-          );
+          await createPersistentFriendCallSignal(callId, currentUser.id, body.signalType, payload);
           return jsonResponse({ ok: true });
         }
 
@@ -1861,14 +1854,7 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         const call = await transitionPersistentFriendCall(
           currentUser.id,
           callId,
-          action as
-            | "ringing"
-            | "accept"
-            | "decline"
-            | "end"
-            | "heartbeat"
-            | "reconnecting"
-            | "connected",
+          action as "ringing" | "accept" | "decline" | "end" | "heartbeat" | "reconnecting" | "connected",
           endReason,
         );
         const [enriched] = await hydratePersistentCallPeers(currentUser, [call]);

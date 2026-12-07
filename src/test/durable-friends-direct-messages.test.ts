@@ -997,5 +997,4 @@ describe("durable friend, block and direct-message routes", () => {
       await reader?.cancel().catch(() => undefined);
     }
   });
-
 });

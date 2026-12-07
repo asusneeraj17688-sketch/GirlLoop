@@ -509,7 +509,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setPresenceStatus("live");
       };
       source.onmessage = (msg) => {
-        if (msg.lastEventId) lastEventId = msg.lastEventId;
         try {
           const event = JSON.parse(msg.data) as RealtimeEvent;
           if (event.type === "presence:count" && !supabasePresenceAvailable) {
@@ -589,6 +588,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setRealtimeConnected(true);
       };
       source.onmessage = (msg) => {
+        if (msg.lastEventId) lastEventId = msg.lastEventId;
         try {
           const event = JSON.parse(msg.data) as RealtimeEvent;
           if (event.type === "notification:new") {
