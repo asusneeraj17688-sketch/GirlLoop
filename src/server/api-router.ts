@@ -69,6 +69,7 @@ import {
   listPersistentUserReports,
   reviewPersistentUserReport,
   resolvePersistentAppAccount,
+  searchPersistentFriendAccounts,
   getPersistentAppAccountsByIds,
   cleanupPersistentStaleFriendCalls,
   getPersistentActiveFriendCallForUser,
@@ -1375,6 +1376,70 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
           ...(onlineOnly ? { onlineOnly } : {}),
         }),
       );
+    }
+
+    if (method === "GET" && path === "/api/friends/search") {
+      const query = (url.searchParams.get("q") ?? "").trim();
+      if (query.length < 2 || query.length > 40) {
+        throw new AppError(
+          400,
+          "Enter a username prefix between 2 and 40 characters.",
+          "INVALID_SEARCH_QUERY",
+        );
+      }
+
+      const rawLimit = Number(url.searchParams.get("limit") ?? "20");
+      const rawOffset = Number(url.searchParams.get("offset") ?? "0");
+      if (
+        !Number.isInteger(rawLimit) ||
+        rawLimit < 1 ||
+        rawLimit > 50 ||
+        !Number.isInteger(rawOffset) ||
+        rawOffset < 0 ||
+        rawOffset > 5000
+      ) {
+        throw new AppError(400, "Invalid search page.", "INVALID_SEARCH_PAGE");
+      }
+
+      const limit = rawLimit;
+      const offset = rawOffset;
+      if (!isPersistentAuthConfigured()) {
+        const eligible = serverStore
+          .getDiscovery(currentUser)
+          .users.filter((person) =>
+            person.username.toLowerCase().startsWith(query.toLowerCase()),
+          )
+          .sort((left, right) => left.username.localeCompare(right.username));
+        const page = eligible.slice(offset, offset + limit);
+        return jsonResponse({
+          users: page,
+          nextOffset: offset + page.length,
+          hasMore: offset + page.length < eligible.length,
+        });
+      }
+
+      const matches = await searchPersistentFriendAccounts(
+        currentUser.id,
+        query,
+        limit + 1,
+        offset,
+      );
+      const page = matches.slice(0, limit);
+      const bannedIds = await listPersistentlyBannedAppAccountIds(
+        page.map((account) => account.app_user_id),
+      );
+      const users: Array<ReturnType<typeof serverStore.getPublicUserSummary>> = [];
+      for (const account of page) {
+        if (bannedIds.has(account.app_user_id)) continue;
+        serverStore.hydratePersistentAccount(account.profile_data, account.password_hash);
+        users.push(serverStore.getPublicUserSummary(currentUser, account.app_user_id));
+      }
+
+      return jsonResponse({
+        users,
+        nextOffset: matches.length > limit ? offset + limit : null,
+        hasMore: matches.length > limit,
+      });
     }
 
     if (method === "GET" && path === "/api/friends") {
