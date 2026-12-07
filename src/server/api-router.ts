@@ -2172,9 +2172,8 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         walletCreditRequests: [],
       };
       const persistentWalletData =
-        (canSeeFinance && !isStagingTestCreditModeEnabled()
-          ? await listAdminWalletData()
-          : null) ?? emptyWalletData;
+        (canSeeFinance && !isStagingTestCreditModeEnabled() ? await listAdminWalletData() : null) ??
+        emptyWalletData;
       const stagingWalletData =
         canSeeFinance && isStagingTestCreditModeEnabled()
           ? listStagingTestWalletAdminData()
