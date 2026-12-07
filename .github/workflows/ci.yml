@@ -147,5 +147,8 @@ jobs:
           }
           NODE
 
+      - name: Staging QA fixture suite
+        run: bun run qa:staging
+
       - name: Unit tests
         run: bun run test
