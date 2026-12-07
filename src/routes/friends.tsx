@@ -162,12 +162,17 @@ function Friends() {
     if (!target.trim()) return;
     setBusy(true);
     try {
-      await apiRequest("/api/friends/request", {
+      const result = await apiRequest<{ request: FriendRequestItem }>("/api/friends/request", {
         method: "POST",
         body: JSON.stringify({ target: target.trim() }),
       });
+      setRequests((previous) => [
+        result.request,
+        ...previous.filter((request) => request.id !== result.request.id),
+      ]);
       toast.success("Friend request sent.");
-      await loadData();
+      // Refresh in the background so the send action is not held up by a full list reload.
+      void loadData();
     } catch (err) {
       toast.error(err instanceof ApiRequestError ? err.message : "Could not send request.");
     } finally {
@@ -176,28 +181,44 @@ function Friends() {
   };
 
   const respondRequest = async (friendshipId: string, action: "accept" | "decline") => {
+    const request = requests.find((item) => item.id === friendshipId);
+    setRequests((previous) => previous.filter((item) => item.id !== friendshipId));
+    if (action === "accept" && request) {
+      setFriends((previous) =>
+        previous.some((friend) => friend.id === request.user.id)
+          ? previous
+          : [request.user, ...previous],
+      );
+    }
     try {
       await apiRequest("/api/friends/respond", {
         method: "POST",
         body: JSON.stringify({ friendshipId, action }),
       });
-      toast.success(action === "accept" ? "Friend request accepted." : "Request declined.");
-      await loadData();
+      toast.success(action === "accept" ? "Friend request accepted." : "Request rejected.");
+      void loadData();
     } catch (err) {
+      if (request) setRequests((previous) => [request, ...previous]);
+      if (action === "accept" && request) {
+        setFriends((previous) => previous.filter((friend) => friend.id !== request.user.id));
+      }
       toast.error(err instanceof ApiRequestError ? err.message : "Action failed.");
     }
   };
 
   const blockFriend = async (friend: PublicUserSummary) => {
+    setRequests((previous) => previous.filter((request) => request.user.id !== friend.id));
+    setFriends((previous) => previous.filter((item) => item.id !== friend.id));
+    setSelectedFriend(null);
     try {
       await apiRequest("/api/friends/block", {
         method: "POST",
         body: JSON.stringify({ userId: friend.id }),
       });
       toast.success(`Blocked ${friend.username}.`);
-      setSelectedFriend(null);
-      await loadData();
+      void loadData();
     } catch {
+      void loadData();
       toast.error("Could not block user.");
     }
   };
@@ -661,7 +682,14 @@ function Friends() {
                               onClick={() => void respondRequest(req.id, "decline")}
                               className="inline-flex items-center gap-1 rounded-lg border border-border px-3 py-1.5 text-xs text-muted-foreground hover:bg-accent"
                             >
-                              <X className="h-3.5 w-3.5" /> Decline
+                              <X className="h-3.5 w-3.5" /> Reject
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void blockFriend(req.user)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-destructive/40 px-3 py-1.5 text-xs text-destructive hover:bg-destructive/10"
+                            >
+                              <Ban className="h-3.5 w-3.5" /> Block
                             </button>
                           </div>
                         </li>
