@@ -2299,6 +2299,35 @@ class GirlLoopStore {
     this.emit(f.requesterId, { type: "friend:update" });
   }
 
+  cancelFriendRequest(user: StoredUser, friendshipId: string): void {
+    const friendship = this.friendships.get(friendshipId);
+    if (!friendship) {
+      throw new AppError(404, "Friend request not found.", "REQUEST_NOT_FOUND");
+    }
+    if (friendship.requesterId !== user.id) {
+      throw new AppError(403, "Only the sender can cancel this request.", "FORBIDDEN");
+    }
+    if (friendship.status !== "pending") {
+      throw new AppError(409, "This friend request is no longer pending.", "ALREADY_HANDLED");
+    }
+
+    this.friendships.delete(friendshipId);
+    this.notifyPersistentFriendshipChanged(user.id, friendship.addresseeId);
+  }
+
+  removeFriend(user: StoredUser, friendUserId: string): void {
+    if (!friendUserId || friendUserId === user.id) {
+      throw new AppError(400, "Choose another account to remove.", "INVALID_TARGET");
+    }
+    const friendship = this.findFriendship(user.id, friendUserId);
+    if (!friendship || friendship.status !== "accepted") {
+      throw new AppError(404, "An accepted friend connection was not found.", "NOT_FRIENDS");
+    }
+
+    this.friendships.delete(friendship.id);
+    this.notifyPersistentFriendshipChanged(user.id, friendUserId);
+  }
+
   blockUser(user: StoredUser, targetId: string) {
     if (targetId === user.id) {
       throw new AppError(400, "You cannot block yourself.", "INVALID_TARGET");
