@@ -387,6 +387,25 @@ describe("persistent website settings", () => {
     expect(result.data.code).toBe("INVALID_ANNOUNCEMENT_URL");
   });
 
+  it("rejects malformed support phone numbers and non-boolean announcement switches", async () => {
+    const admin = makeSettingsAdmin();
+    const badPhone = await apiJson<{ code: string }>("/api/admin/website-settings/branding", {
+      method: "PATCH",
+      token: admin.token,
+      body: { patch: { supportPhone: "call me maybe" } },
+    });
+    expect(badPhone.status).toBe(400);
+    expect(badPhone.data.code).toBe("INVALID_SUPPORT_PHONE");
+
+    const badToggle = await apiJson<{ code: string }>("/api/admin/website-settings/branding", {
+      method: "PATCH",
+      token: admin.token,
+      body: { patch: { announcementBarEnabled: "true" } },
+    });
+    expect(badToggle.status).toBe(400);
+    expect(badToggle.data.code).toBe("INVALID_ANNOUNCEMENT");
+  });
+
   it("does not expose payment-account details through settings history", async () => {
     const admin = makeSettingsAdmin();
     const secretAccountNumber = "BANK-ACCOUNT-PRIVATE";
