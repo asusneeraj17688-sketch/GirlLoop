@@ -1268,6 +1268,25 @@ export async function resolvePersistentAppAccount(
   return matches[0] ?? null;
 }
 
+export async function searchPersistentFriendAccounts(
+  viewerUserId: string,
+  query: string,
+  limit = 20,
+  offset = 0,
+): Promise<PersistentAppAccountRow[]> {
+  assertValidAppUserId(viewerUserId, "viewer");
+  const client = getSupabaseAdminClient();
+  const { data, error } = await client.rpc("gl_search_friend_accounts", {
+    p_viewer_user_id: viewerUserId,
+    p_query: query,
+    p_limit: limit,
+    p_offset: offset,
+  });
+
+  if (error) throwDatabaseError(error, "User search could not be completed.");
+  return (data ?? []) as PersistentAppAccountRow[];
+}
+
 export async function getPersistentAppAccountsByIds(
   userIds: string[],
 ): Promise<PersistentAppAccountRow[]> {
