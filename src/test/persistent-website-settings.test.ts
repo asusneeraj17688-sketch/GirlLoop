@@ -213,7 +213,12 @@ describe("persistent website settings", () => {
 
     const first = await apiJson<{
       websiteConfig: {
-        paymentBank: { upiId: string; payeeName: string; upiEnabled: boolean; gatewayEnabled: boolean };
+        paymentBank: {
+          upiId: string;
+          payeeName: string;
+          upiEnabled: boolean;
+          gatewayEnabled: boolean;
+        };
         versions: { payments_bank: number };
       };
     }>("/api/admin/website-settings/payments_bank", {
@@ -251,7 +256,11 @@ describe("persistent website settings", () => {
 
     const second = await apiJson<{
       websiteConfig: {
-        paymentBank: { upiId: string; payeeName: string; upiEnabled: boolean };
+        paymentBank: {
+          upiId: string;
+          payeeName: string;
+          upiEnabled: boolean;
+        };
         versions: { payments_bank: number };
       };
     }>("/api/admin/website-settings/payments_bank", {
