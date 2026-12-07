@@ -1013,10 +1013,9 @@ class GirlLoopStore {
       }
     }
 
-    const gender: GenderCategory =
-      input.operationsOnly || input.stagingTestAccount
-        ? "not_applicable"
-        : parseGenderCategory(input.gender);
+    const gender: GenderCategory = input.operationsOnly
+      ? "not_applicable"
+      : parseGenderCategory(input.gender);
     const id = crypto.randomUUID();
     const displayName =
       rawName !== undefined && rawName.trim() !== ""
@@ -1312,9 +1311,10 @@ class GirlLoopStore {
       }
     }
 
-    const gender: GenderCategory = input.operationsOnly
-      ? "not_applicable"
-      : parseGenderCategory(input.gender);
+    const gender: GenderCategory =
+      input.operationsOnly || input.stagingTestAccount
+        ? "not_applicable"
+        : parseGenderCategory(input.gender);
 
     const id = crypto.randomUUID();
     const displayName =

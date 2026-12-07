@@ -355,8 +355,10 @@ async function restorePersistentSession(token: string | null): Promise<void> {
 
 function isConfiguredStagingSupabaseProject(): boolean {
   try {
-    return new URL(process.env["SUPABASE_URL"] ?? "").hostname ===
-      "suciwzjforsnhklfwcvm.supabase.co";
+    return (
+      new URL(process.env["SUPABASE_URL"] ?? "").hostname ===
+      "suciwzjforsnhklfwcvm.supabase.co"
+    );
   } catch {
     return false;
   }
@@ -678,7 +680,11 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         );
       }
       if (!isHttpsRequest(request)) {
-        throw new AppError(400, "Staging test-account provisioning requires HTTPS.", "HTTPS_REQUIRED");
+        throw new AppError(
+          400,
+          "Staging test-account provisioning requires HTTPS.",
+          "HTTPS_REQUIRED",
+        );
       }
 
       const expectedToken = process.env["STAGING_TEST_ACCOUNT_TOKEN"]?.trim() ?? "";
@@ -759,7 +765,11 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       await assertAccountNotBanned(email);
       const existingAccount = await findPersistentAppAccountByEmail(email);
       if (existingAccount) {
-        throw new AppError(409, "A staging test account already exists for this email.", "EMAIL_TAKEN");
+        throw new AppError(
+          409,
+          "A staging test account already exists for this email.",
+          "EMAIL_TAKEN",
+        );
       }
 
       const result = serverStore.signup({
@@ -1606,11 +1616,11 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       const relationships = await listPersistentFriendshipsForUser(currentUser.id);
       const pending = relationships.find((item) => item.id === (body.friendshipId ?? ""));
       if (!pending) throw new AppError(404, "Friend request not found.", "USER_NOT_FOUND");
-      const otherId =
+      const friendRequestPeerId =
         pending.requester_user_id === currentUser.id
           ? pending.addressee_user_id
           : pending.requester_user_id;
-      const [otherAccount] = await getPersistentAppAccountsByIds([otherId]);
+      const [otherAccount] = await getPersistentAppAccountsByIds([friendRequestPeerId]);
       if (!otherAccount) throw new AppError(404, "Friend not found.", "USER_NOT_FOUND");
       assertStagingTestAccountPeer(currentUser, otherAccount.profile_data);
 
