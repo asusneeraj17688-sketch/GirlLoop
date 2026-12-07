@@ -471,7 +471,9 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
   const isPaymentMutation =
     path === "/api/premium/pay-wallet" ||
     path.startsWith("/api/admin/wallet/transactions/") ||
-    (path.startsWith("/api/admin/users/") && path.endsWith("/premium")) ||
+    (path.startsWith("/api/admin/users/") &&
+      path.endsWith("/premium") &&
+      !isPersistentAuthConfigured()) ||
     (path.startsWith("/api/admin/referrals/") && path.endsWith("/reverse")) ||
     (!isPersistentAuthConfigured() &&
       ((method === "POST" && path === "/api/groups") ||
@@ -2031,6 +2033,13 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     }
 
     if (method === "GET" && path === "/api/admin/overview") {
+      if (isPersistentAuthConfigured()) {
+        serverStore.requireSupport(currentUser);
+        const accounts = await listPersistentAppAccountsForAdmin();
+        for (const account of accounts) {
+          serverStore.hydratePersistentAccount(account.profile_data, account.password_hash);
+        }
+      }
       const overview = serverStore.getAdminOverview(currentUser);
       const canReviewGroups =
         currentUser.role === "super_admin" ||
@@ -2111,6 +2120,7 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       if (!body.role) {
         throw new AppError(400, "Role is required.", "MISSING_ROLE");
       }
+      await hydratePersistentAccountIfMissing(targetId);
       const user = serverStore.adminAssignRole(
         currentUser,
         targetId,
@@ -2145,6 +2155,14 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         ageGroup?: AgeGroup;
         role?: UserRole;
       }>(request);
+      if (body.ageGroup !== undefined) {
+        throw new AppError(
+          403,
+          "Age-group changes require verified age assurance and cannot be changed by manual moderation.",
+          "AGE_ASSURANCE_REQUIRED",
+        );
+      }
+      await hydratePersistentAccountIfMissing(targetId);
       const targetBefore = serverStore.users.get(targetId);
       if (!targetBefore) throw new AppError(404, "User not found.", "USER_NOT_FOUND");
       const shouldPersistBan =
@@ -2282,11 +2300,13 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         action?: "activate" | "extend" | "revoke";
         days?: number;
       }>(request);
+      await hydratePersistentAccountIfMissing(targetId);
       const user = serverStore.adminManageUserPremium(currentUser, targetId, {
         action:
           body.action === "revoke" ? "revoke" : body.action === "extend" ? "extend" : "activate",
         ...(body.days !== undefined ? { days: body.days } : {}),
       });
+      if (isPersistentAuthConfigured()) persistenceUserIds.add(targetId);
       return jsonResponse({ user });
     }
 
@@ -2346,6 +2366,7 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         reason?: string;
         idempotencyKey?: string;
       }>(request);
+      await hydratePersistentAccountIfMissing(body.userId ?? "");
       const target = serverStore.users.get(body.userId ?? "");
       if (target?.isGuest) {
         throw new AppError(404, "Registered user not found.", "USER_NOT_FOUND");
