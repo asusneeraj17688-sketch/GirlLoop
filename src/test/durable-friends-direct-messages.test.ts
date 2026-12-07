@@ -557,7 +557,7 @@ describe("durable friend, block and direct-message routes", () => {
 
   it("removes old username aliases and rejects collisions after a successful rename", async () => {
     const renamed = createAccount("RenameTarget");
-    const requester = createAccount("RenameRequester");
+    const requester = createAccount("RenReq");
     enableStoredSession(renamed);
 
     const oldUsername = renamed.user.username;
@@ -578,7 +578,7 @@ describe("durable friend, block and direct-message routes", () => {
     const request = serverStore.sendFriendRequest(requesterUser, newUsername);
     expect(request.status).toBe("pending");
 
-    const collision = createAccount("RenameCollision");
+    const collision = createAccount("RenCol");
     enableStoredSession(collision);
     const collisionResponse = await apiJson<{ code: string }>("/api/profile", {
       method: "PATCH",
