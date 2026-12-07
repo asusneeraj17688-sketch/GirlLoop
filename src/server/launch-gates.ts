@@ -26,6 +26,8 @@ const SAFE_DURING_LAUNCH_HOLD = new Set([
   "GET /api/friends",
   "POST /api/friends/request",
   "POST /api/friends/respond",
+  "POST /api/friends/cancel",
+  "POST /api/friends/remove",
   "POST /api/friends/block",
   "POST /api/friends/unblock",
   "GET /api/realtime/stream",
