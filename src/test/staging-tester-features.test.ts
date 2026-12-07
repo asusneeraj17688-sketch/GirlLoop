@@ -138,6 +138,34 @@ describe("allowlisted staging member capabilities", () => {
     expect(loginAttempt.data.user.email).toBe(email);
   });
 
+  it("allows the paginated friend search only to allowlisted staging testers", async () => {
+    const allowedEmail = `staging-search-allowed-${crypto.randomUUID()}@example.test`;
+    configureStaging([allowedEmail]);
+    const tester = signup(allowedEmail, "StagingSearchUser");
+    const target = signup(
+      `staging-search-target-${crypto.randomUUID()}@example.test`,
+      "StagingSearchTarget",
+    );
+
+    const allowed = await apiJson<{ users: Array<{ id: string }> }>(
+      "/api/friends/search?q=StagingSearch&limit=20&offset=0",
+      { token: tester.token },
+    );
+    expect(allowed.status).toBe(200);
+    expect(allowed.data.users.map((person) => person.id)).toContain(target.user.id);
+
+    const outsider = signup(
+      `staging-search-outsider-${crypto.randomUUID()}@example.test`,
+      "StagingSearchOutside",
+    );
+    const denied = await apiJson<{ code: string }>(
+      "/api/friends/search?q=Staging&limit=20&offset=0",
+      { token: outsider.token },
+    );
+    expect(denied.status).toBe(403);
+    expect(denied.data.code).toBe("STAGING_TESTER_NOT_ALLOWLISTED");
+  });
+
   it("allows only allowlisted testers to use accepted-friend audio/video calls", async () => {
     const firstEmail = `staging-call-a-${crypto.randomUUID()}@example.test`;
     const secondEmail = `staging-call-b-${crypto.randomUUID()}@example.test`;
