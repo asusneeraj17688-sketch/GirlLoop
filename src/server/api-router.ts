@@ -1167,15 +1167,20 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       );
     }
 
-    if (isPersistentAuthConfigured() && ["POST", "PUT", "PATCH", "DELETE"].includes(method)) {
+    const shouldApplyAccountRateLimit =
+      ["POST", "PUT", "PATCH", "DELETE"].includes(method) ||
+      (method === "GET" && path === "/api/friends/search");
+    if (isPersistentAuthConfigured() && shouldApplyAccountRateLimit) {
       const policy =
-        path.includes("/messages") || path.includes("/direct-messages")
-          ? { scope: "message-write-user", limit: 15, windowSeconds: 60 }
-          : path.startsWith("/api/reports") || path.endsWith("/report")
-            ? { scope: "report-write-user", limit: 5, windowSeconds: 60 * 60 }
-            : path === "/api/wallet/credit-requests"
-              ? { scope: "wallet-request-user", limit: 3, windowSeconds: 60 * 60 }
-              : { scope: "mutation-write-user", limit: 60, windowSeconds: 60 };
+        method === "GET" && path === "/api/friends/search"
+          ? { scope: "friend-search-user", limit: 30, windowSeconds: 60 }
+          : path.includes("/messages") || path.includes("/direct-messages")
+            ? { scope: "message-write-user", limit: 15, windowSeconds: 60 }
+            : path.startsWith("/api/reports") || path.endsWith("/report")
+              ? { scope: "report-write-user", limit: 5, windowSeconds: 60 * 60 }
+              : path === "/api/wallet/credit-requests"
+                ? { scope: "wallet-request-user", limit: 3, windowSeconds: 60 * 60 }
+                : { scope: "mutation-write-user", limit: 60, windowSeconds: 60 };
       const limit = await consumeApiRateLimit({
         ...policy,
         identifier: currentUser.id,
