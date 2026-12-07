@@ -322,7 +322,8 @@ function GroupsPage() {
             <div className="flex items-center gap-3">
               <UserCheck className="h-5 w-5 text-primary" />
               <p className="text-sm">
-                Sign up or log in to join the featured free communities or create your own free group.
+                Sign up or log in to join the featured free communities or create your own free
+                group.
               </p>
             </div>
             <Link
@@ -419,7 +420,9 @@ function GroupsPage() {
                   />
                 </div>
                 <div className="flex items-center justify-between pt-2">
-                  <span className="text-xs text-muted-foreground">No group fee in this release.</span>
+                  <span className="text-xs text-muted-foreground">
+                    No group fee in this release.
+                  </span>
                   <div className="flex gap-2">
                     <button
                       type="button"
