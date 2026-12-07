@@ -1406,9 +1406,7 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       if (!isPersistentAuthConfigured()) {
         const eligible = serverStore
           .getDiscovery(currentUser)
-          .users.filter((person) =>
-            person.username.toLowerCase().startsWith(query.toLowerCase()),
-          )
+          .users.filter((person) => person.username.toLowerCase().startsWith(query.toLowerCase()))
           .sort((left, right) => left.username.localeCompare(right.username));
         const page = eligible.slice(offset, offset + limit);
         return jsonResponse({
@@ -1418,12 +1416,7 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         });
       }
 
-      const matches = await searchPersistentFriendAccounts(
-        currentUser.id,
-        query,
-        limit + 1,
-        offset,
-      );
+      const matches = await searchPersistentFriendAccounts(currentUser.id, query, limit + 1, offset);
       const page = matches.slice(0, limit);
       const bannedIds = await listPersistentlyBannedAppAccountIds(
         page.map((account) => account.app_user_id),
