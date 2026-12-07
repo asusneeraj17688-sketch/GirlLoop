@@ -2136,14 +2136,22 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       if (body.reportedUserId.trim() === currentUser.id) {
         throw new AppError(400, "You cannot report yourself.", "INVALID_TARGET");
       }
-      if (typeof body.reason !== "string" || !body.reason.trim() || body.reason.trim().length > 120) {
+      if (
+        typeof body.reason !== "string" ||
+        !body.reason.trim() ||
+        body.reason.trim().length > 120
+      ) {
         throw new AppError(400, "Please provide a short report reason.", "INVALID_REASON");
       }
       if (body.details !== undefined && typeof body.details !== "string") {
         throw new AppError(400, "Report details must be text.", "INVALID_DETAILS");
       }
       if (typeof body.details === "string" && body.details.trim().length > 1000) {
-        throw new AppError(400, "Report details must be 1000 characters or fewer.", "INVALID_DETAILS");
+        throw new AppError(
+          400,
+          "Report details must be 1000 characters or fewer.",
+          "INVALID_DETAILS",
+        );
       }
       if (
         body.callId !== undefined &&

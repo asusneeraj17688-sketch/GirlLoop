@@ -249,5 +249,4 @@ describe("persistent user safety reports", () => {
     ).toThrowError(AppError);
     expect(storedAdmin.isBanned).toBe(false);
   });
-
 });

@@ -261,5 +261,4 @@ describe("allowlisted staging member capabilities", () => {
     expect(nonAdmin.status).toBe(403);
     expect(serverStore.users.get(allowed.user.id)?.premiumStatus).not.toBe("active");
   });
-
 });

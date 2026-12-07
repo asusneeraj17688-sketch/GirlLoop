@@ -1629,7 +1629,11 @@ class GirlLoopStore {
 
     if (patch.showIdentityOnProfile !== undefined) {
       if (typeof patch.showIdentityOnProfile !== "boolean") {
-        throw new AppError(400, "Profile identity visibility must be a boolean.", "INVALID_IDENTITY");
+        throw new AppError(
+          400,
+          "Profile identity visibility must be a boolean.",
+          "INVALID_IDENTITY",
+        );
       }
       user.showIdentityOnProfile = patch.showIdentityOnProfile;
     }
@@ -1648,11 +1652,7 @@ class GirlLoopStore {
       user.avatarUrl = this.validateUploadedImageUrl(patch.avatarUrl, true);
     }
 
-    if (
-      patch.ageGroup !== undefined &&
-      patch.ageGroup !== "teen" &&
-      patch.ageGroup !== "adult"
-    ) {
+    if (patch.ageGroup !== undefined && patch.ageGroup !== "teen" && patch.ageGroup !== "adult") {
       throw new AppError(400, "Invalid age category.", "INVALID_AGE_GROUP");
     }
 
@@ -3258,7 +3258,11 @@ class GirlLoopStore {
     }
     const details = input.details ?? "";
     if (details.trim().length > 1000) {
-      throw new AppError(400, "Report details must be 1000 characters or fewer.", "INVALID_DETAILS");
+      throw new AppError(
+        400,
+        "Report details must be 1000 characters or fewer.",
+        "INVALID_DETAILS",
+      );
     }
 
     const report: CallReport = {

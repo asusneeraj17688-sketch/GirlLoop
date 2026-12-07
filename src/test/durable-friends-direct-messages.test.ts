@@ -596,5 +596,4 @@ describe("durable friend, block and direct-message routes", () => {
     );
     expect(serverStore.areAcceptedFriends(adult.user.id, teen.user.id)).toBe(false);
   });
-
 });
