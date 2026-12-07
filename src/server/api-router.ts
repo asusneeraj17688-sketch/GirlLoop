@@ -56,6 +56,7 @@ import {
   reviewPersistentUserReport,
   resolvePersistentAppAccount,
   getPersistentAppAccountsByIds,
+  listPersistentAppAccountsForAdmin,
   listPersistentFriendshipsForUser,
   listPersistentBlocksForUser,
   listPersistentlyBannedAppAccountIds,
@@ -338,6 +339,14 @@ async function readJson<T = Record<string, unknown>>(request: Request): Promise<
     return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(body)) as T;
   } catch {
     throw new AppError(400, "Invalid JSON request body.", "INVALID_JSON");
+  }
+}
+
+async function hydratePersistentAccountIfMissing(userId: string): Promise<void> {
+  if (!isPersistentAuthConfigured() || serverStore.users.has(userId)) return;
+  const [account] = await getPersistentAppAccountsByIds([userId]);
+  if (account) {
+    serverStore.hydratePersistentAccount(account.profile_data, account.password_hash);
   }
 }
 
