@@ -713,7 +713,7 @@ describe("durable friend, block and direct-message routes", () => {
     }>("/api/calls/start", {
       method: "POST",
       token: caller.token,
-      body: { calleeId: friend.user.id, callType: "video" },
+      body: { calleeId: friend.user.username, callType: "video" },
     });
 
     expect(response.status).toBe(201);
@@ -726,7 +726,7 @@ describe("durable friend, block and direct-message routes", () => {
     expect(secureAdmin.listPersistentBlocksForUser).toHaveBeenCalledWith(caller.user.id);
   });
 
-  it("rejects a persistent friendship that is blocked in either direction", async () => {
+  it("rejects a persistent friendship when the caller has blocked the friend", async () => {
     const caller = createAccount("PersistBlockA");
     const friend = createAccount("PersistBlockB");
     enableStoredSession(caller);
@@ -752,6 +752,44 @@ describe("durable friend, block and direct-message routes", () => {
         },
       ],
       incoming: [],
+    });
+
+    const response = await apiJson<{ code: string }>("/api/calls/start", {
+      method: "POST",
+      token: caller.token,
+      body: { calleeId: friend.user.id, callType: "audio" },
+    });
+
+    expect(response.status).toBe(403);
+    expect(response.data.code).toBe("USER_BLOCKED");
+  });
+
+  it("rejects a persistent friendship when the friend has blocked the caller", async () => {
+    const caller = createAccount("IncomingBlockA");
+    const friend = createAccount("IncomingBlockB");
+    enableStoredSession(caller);
+    vi.mocked(secureAdmin.resolvePersistentAppAccount).mockResolvedValue(
+      savedAccount(friend.user.id),
+    );
+    vi.mocked(secureAdmin.listPersistentFriendshipsForUser).mockResolvedValue([
+      {
+        id: "persisted-incoming-block-friendship",
+        requester_user_id: caller.user.id,
+        addressee_user_id: friend.user.id,
+        status: "accepted",
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      },
+    ]);
+    vi.mocked(secureAdmin.listPersistentBlocksForUser).mockResolvedValue({
+      outgoing: [],
+      incoming: [
+        {
+          blocker_user_id: friend.user.id,
+          blocked_user_id: caller.user.id,
+          created_at: new Date().toISOString(),
+        },
+      ],
     });
 
     const response = await apiJson<{ code: string }>("/api/calls/start", {

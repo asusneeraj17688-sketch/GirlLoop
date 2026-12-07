@@ -1654,6 +1654,7 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         throw new AppError(400, "Call type must be audio or video.", "INVALID_CALL_TYPE");
       }
 
+      let resolvedCalleeId = calleeId;
       if (isPersistentAuthConfigured()) {
         const account = await resolvePersistentAppAccount(calleeId);
         if (!account) throw new AppError(404, "Friend not found.", "USER_NOT_FOUND");
@@ -1690,9 +1691,12 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
           blockedByCaller,
           blockedByFriend,
         );
+        // The account lookup accepts either a UUID or username. Store APIs use
+        // canonical user IDs, so never pass the untrusted display identifier on.
+        resolvedCalleeId = account.app_user_id;
       }
 
-      const call = serverStore.startCall(currentUser, calleeId, body.callType);
+      const call = serverStore.startCall(currentUser, resolvedCalleeId, body.callType);
       return jsonResponse({ call }, 201);
     }
 
