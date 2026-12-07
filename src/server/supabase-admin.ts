@@ -1245,7 +1245,7 @@ export async function resolvePersistentAppAccount(
     return (data as PersistentAppAccountRow | null) ?? null;
   }
 
-  const safePattern = clean.replace(/[\\%_]/g, (character) => `\\${character}`);
+  const safePattern = clean.replace(/[\\%_]/g, (character) => `\${character}`);
   const client = getSupabaseAdminClient();
   const { data, error } = await client
     .from("girlloop_app_accounts")
@@ -2559,7 +2559,7 @@ export async function getPersistentLatestFriendCallForUser(
   const { data, error } = await client
     .from("girlloop_call_sessions")
     .select("*")
-    .or(\`caller_user_id.eq.\${userId},callee_user_id.eq.\${userId}\`)
+    .or(`caller_user_id.eq.${userId},callee_user_id.eq.${userId}`)
     .order("updated_at", { ascending: false })
     .limit(1)
     .maybeSingle();
@@ -2577,7 +2577,7 @@ export async function getPersistentActiveFriendCallForUser(
   const { data, error } = await client
     .from("girlloop_call_sessions")
     .select("*")
-    .or(\`caller_user_id.eq.\${userId},callee_user_id.eq.\${userId}\`)
+    .or(`caller_user_id.eq.${userId},callee_user_id.eq.${userId}`)
     .in("status", ACTIVE_PERSISTENT_CALL_STATUSES)
     .order("updated_at", { ascending: false })
     .limit(1)
@@ -2600,10 +2600,10 @@ export async function listPersistentFriendCallHistory(
     .limit(100);
   if (friendUserId) {
     query = query.or(
-      \`and(caller_user_id.eq.\${userId},callee_user_id.eq.\${friendUserId}),and(caller_user_id.eq.\${friendUserId},callee_user_id.eq.\${userId})\`,
+      `and(caller_user_id.eq.${userId},callee_user_id.eq.${friendUserId}),and(caller_user_id.eq.${friendUserId},callee_user_id.eq.${userId})`,
     );
   } else {
-    query = query.or(\`caller_user_id.eq.\${userId},callee_user_id.eq.\${userId}\`);
+    query = query.or(`caller_user_id.eq.${userId},callee_user_id.eq.${userId}`);
   }
   const { data, error } = await query;
   if (error) throwPersistentCallError(error, "Call history could not be loaded.");
