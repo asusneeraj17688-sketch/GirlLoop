@@ -168,17 +168,13 @@ async function requestTargetsAllowlistedAdmin(request: Request): Promise<boolean
 }
 
 function isAllowlistedStagingLoginEmail(email: unknown): boolean {
-  return (
-    process.env["STAGING_LOGIN_ENABLED"] === "true" &&
-    emailMatchesAllowlist(normalizedEmail(email), process.env["STAGING_LOGIN_EMAILS"])
-  );
+  if (process.env["STAGING_LOGIN_ENABLED"] !== "true") return false;
+  return emailMatchesAllowlist(normalizedEmail(email), process.env["STAGING_LOGIN_EMAILS"]);
 }
 
 function isAllowlistedStagingSignupEmail(email: unknown): boolean {
-  return (
-    isAllowlistedStagingLoginEmail(email) &&
-    process.env["STAGING_TEST_SIGNUP_ENABLED"] === "true"
-  );
+  if (!isAllowlistedStagingLoginEmail(email)) return false;
+  return process.env["STAGING_TEST_SIGNUP_ENABLED"] === "true";
 }
 
 async function requestTargetsAllowlistedStagingLogin(request: Request): Promise<boolean> {
