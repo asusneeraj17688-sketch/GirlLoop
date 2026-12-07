@@ -145,7 +145,7 @@ describe("Optional interests & Real-time calling backend", () => {
       /calling access is restricted/i,
     );
   });
-    it("rejects malformed friend-call SDP and ICE signals before relaying them", () => {
+  it("rejects malformed friend-call SDP and ICE signals before relaying them", () => {
     const senderAuth = serverStore.signup({
       email: "signal_sender@example.com",
       password: "password123",
