@@ -350,6 +350,26 @@ async function hydratePersistentAccountIfMissing(userId: string): Promise<void> 
   }
 }
 
+function safePaymentBankDraft(value: Record<string, unknown>): Record<string, unknown> {
+  return {
+    ...value,
+    upiEnabled: false,
+    gatewayEnabled: false,
+    walletEnabled: true,
+    bankTransferEnabled: false,
+    bankAccountHolderName: "",
+    bankName: "",
+    bankAccountNumber: "",
+    maskedBankAccountNumber: "",
+    bankIfscCode: "",
+    bankAccountType: "",
+    bankBranchName: "",
+    bankInstructions: "",
+    minTopupInr: 0,
+    quickTopupAmounts: [],
+  };
+}
+
 async function restorePersistentSession(token: string | null): Promise<void> {
   if (!token || !isPersistentAuthConfigured()) return;
   const saved = await findPersistentAppSession(token);
@@ -422,10 +442,7 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     );
   }
 
-  if (
-    method === "PATCH" &&
-    (path === "/api/admin/premium-settings" || path === "/api/admin/website-settings/payments_bank")
-  ) {
+  if (method === "PATCH" && path === "/api/admin/premium-settings") {
     return jsonResponse(
       {
         error: "Gateway, UPI, QR, and bank payment settings have been removed.",
@@ -2577,17 +2594,23 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       const { patch: explicitPatch, note, confirmSecret, ...rest } = body;
       const payloadPatch =
         explicitPatch && typeof explicitPatch === "object" ? explicitPatch : rest;
+      const isPaymentDraft = section === "payments_bank";
+      const patchToApply = isPaymentDraft ? safePaymentBankDraft(payloadPatch) : payloadPatch;
       const expectedVersion = serverStore.settingsVersions[section];
-      const previousValue = serverStore.getWebsiteSettingsSectionSnapshot(section);
+      const previousSnapshot = serverStore.getWebsiteSettingsSectionSnapshot(section);
+      const previousValue = isPaymentDraft
+        ? safePaymentBankDraft(previousSnapshot)
+        : previousSnapshot;
       const changeNote = typeof note === "string" ? note : "";
       const websiteConfig = serverStore.adminUpdateWebsiteSettingsSection(
         currentUser,
         section,
-        payloadPatch,
+        patchToApply,
         changeNote,
         typeof confirmSecret === "string" ? confirmSecret : undefined,
       );
-      const value = serverStore.getWebsiteSettingsSectionSnapshot(section);
+      const currentSnapshot = serverStore.getWebsiteSettingsSectionSnapshot(section);
+      const value = isPaymentDraft ? safePaymentBankDraft(currentSnapshot) : currentSnapshot;
       await persistWebsiteSettingsSection({
         section,
         expectedVersion,
