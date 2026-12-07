@@ -208,6 +208,87 @@ describe("persistent website settings", () => {
     expect(publicConfig.data.config.branding.appName).toBe("Durable GirlLoop");
   });
 
+  it("saves UPI details repeatedly as admin-only drafts while keeping every payment method disabled", async () => {
+    const admin = makeSettingsAdmin();
+
+    const first = await apiJson<{
+      websiteConfig: {
+        paymentBank: { upiId: string; payeeName: string; upiEnabled: boolean; gatewayEnabled: boolean };
+        versions: { payments_bank: number };
+      };
+    }>("/api/admin/website-settings/payments_bank", {
+      method: "PATCH",
+      token: admin.token,
+      body: {
+        patch: {
+          upiId: "first-stage@upi",
+          payeeName: "GirlLoop Draft One",
+          upiEnabled: true,
+          gatewayEnabled: true,
+          bankTransferEnabled: true,
+          bankAccountNumber: "DO-NOT-STORE",
+        },
+        note: "First UPI draft",
+      },
+    });
+
+    expect(first.status).toBe(200);
+    expect(first.data.websiteConfig.paymentBank).toMatchObject({
+      upiId: "first-stage@upi",
+      payeeName: "GirlLoop Draft One",
+      upiEnabled: false,
+      gatewayEnabled: false,
+    });
+    expect(first.data.websiteConfig.versions.payments_bank).toBe(2);
+    expect(persisted.settings[0]?.value).toMatchObject({
+      upiId: "first-stage@upi",
+      upiEnabled: false,
+      gatewayEnabled: false,
+      bankTransferEnabled: false,
+      bankAccountNumber: "",
+    });
+    expect(JSON.stringify(persisted.settings)).not.toContain("DO-NOT-STORE");
+
+    const second = await apiJson<{
+      websiteConfig: {
+        paymentBank: { upiId: string; payeeName: string; upiEnabled: boolean };
+        versions: { payments_bank: number };
+      };
+    }>("/api/admin/website-settings/payments_bank", {
+      method: "PATCH",
+      token: admin.token,
+      body: {
+        patch: { upiId: "second-stage@upi", payeeName: "GirlLoop Draft Two" },
+        note: "Second UPI draft",
+      },
+    });
+
+    expect(second.status).toBe(200);
+    expect(second.data.websiteConfig.paymentBank).toMatchObject({
+      upiId: "second-stage@upi",
+      payeeName: "GirlLoop Draft Two",
+      upiEnabled: false,
+    });
+    expect(second.data.websiteConfig.versions.payments_bank).toBe(3);
+    expect(persisted.settings).toEqual([
+      expect.objectContaining({
+        section: "payments_bank",
+        version: 3,
+        value: expect.objectContaining({
+          upiId: "second-stage@upi",
+          gatewayEnabled: false,
+          bankTransferEnabled: false,
+        }),
+      }),
+    ]);
+
+    const publicConfig = await apiJson<{
+      config: { paymentSummary: { upiId: string; gatewayEnabled: boolean } };
+    }>("/api/site-config");
+    expect(publicConfig.data.config.paymentSummary.upiId).toBe("");
+    expect(publicConfig.data.config.paymentSummary.gatewayEnabled).toBe(false);
+  });
+
   it("reloads durable state when an optimistic update conflicts", async () => {
     const admin = makeSettingsAdmin();
     persisted.settings = [
