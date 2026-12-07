@@ -343,7 +343,11 @@ function normalizeProfileTextList(
     }
     const clean = item.trim();
     if (!clean) continue;
-    if (clean.length > maxLength || /[\u0000-\u001f\u007f]/u.test(clean)) {
+    const containsControlCharacter = Array.from(clean).some((character) => {
+      const codePoint = character.codePointAt(0) ?? 0;
+      return codePoint < 32 || codePoint === 127;
+    });
+    if (clean.length > maxLength || containsControlCharacter) {
       throw new AppError(
         400,
         `${label} entries must be no more than ${maxLength} characters.`,
