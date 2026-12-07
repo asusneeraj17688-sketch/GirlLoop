@@ -320,7 +320,7 @@ describe("durable friend, block and direct-message routes", () => {
 
   it("cancels only the authenticated sender's pending friend request", async () => {
     const viewer = createAccount("CancelSender");
-    const recipient = createAccount("CancelRecipient");
+    const recipient = createAccount("CancelRecip");
     enableStoredSession(viewer);
     const friendshipId = "00000000-0000-4000-8000-000000000101";
 
@@ -361,7 +361,7 @@ describe("durable friend, block and direct-message routes", () => {
 
   it("supports cancellation and removal in the in-memory store without allowing another sender to cancel", () => {
     const sender = createAccount("MemorySender");
-    const recipient = createAccount("MemoryRecipient");
+    const recipient = createAccount("MemoryRecip");
     const senderUser = serverStore.requireUser(sender.token);
     const recipientUser = serverStore.requireUser(recipient.token);
 
