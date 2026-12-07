@@ -43,7 +43,7 @@ function Rooms() {
     return () => {
       active = false;
     };
-  }, [user?.id]);
+  }, [user]);
 
   const featuredGroups = useMemo(
     () => sortFeaturedGroups(groups.filter((group) => group.isOfficial)),
