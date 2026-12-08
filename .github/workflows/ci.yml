@@ -28,9 +28,6 @@ jobs:
       - name: Install locked dependencies
         run: bun install --frozen-lockfile
 
-      - name: Inspect formatted message page
-        run: bunx prettier src/routes/messages.tsx
-
       - name: Check formatting
         run: >
           bunx prettier --check
