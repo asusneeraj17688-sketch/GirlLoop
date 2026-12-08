@@ -1649,8 +1649,8 @@ export async function listPersistentDirectMessages(
     recipientId: row.recipient_user_id,
     body: row.body,
     createdAt: row.created_at,
-    readAt: row.read_at ?? null,
-    unsentAt: row.unsent_at ?? null,
+    ...(row.read_at ? { readAt: row.read_at } : {}),
+    ...(row.unsent_at ? { unsentAt: row.unsent_at } : {}),
   }));
 }
 
@@ -1678,7 +1678,7 @@ export async function unsendPersistentDirectMessage(input: { senderUserId: strin
   });
   if (error) throwDatabaseError(error, "The message could not be unsent.");
   const row = data as PersistentDirectMessageRow;
-  return { id: row.id, senderId: row.sender_user_id, recipientId: row.recipient_user_id, body: row.body, createdAt: row.created_at, readAt: row.read_at ?? null, unsentAt: row.unsent_at ?? null };
+  return { id: row.id, senderId: row.sender_user_id, recipientId: row.recipient_user_id, body: row.body, createdAt: row.created_at, ...(row.read_at ? { readAt: row.read_at } : {}), ...(row.unsent_at ? { unsentAt: row.unsent_at } : {}) };
 }
 
 export async function sendPersistentDirectMessage(input: {
