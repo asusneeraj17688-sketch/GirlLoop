@@ -585,7 +585,9 @@ function Messages() {
                       >
                         <p
                           className={
-                            m.unsentAt ? "italic text-muted-foreground" : "whitespace-pre-wrap break-words"
+                            m.unsentAt
+                              ? "italic text-muted-foreground"
+                              : "whitespace-pre-wrap break-words"
                           }
                         >
                           {m.body}
