@@ -416,5 +416,4 @@ describe("durable friend, block and direct-message routes", () => {
       messageId: message.id,
     });
   });
-
 });
