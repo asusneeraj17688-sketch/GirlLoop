@@ -163,3 +163,27 @@
 @utility tabular-nums {
   font-variant-numeric: tabular-nums;
 }
+
+/* Mobile viewport, safe-area, and keyboard ergonomics. */
+html {
+  min-width: 320px;
+  scroll-padding-bottom: calc(4.5rem + env(safe-area-inset-bottom));
+}
+
+body {
+  min-width: 320px;
+  overflow-x: clip;
+}
+
+@media (max-width: 767px) {
+  input:not([type="checkbox"]):not([type="radio"]),
+  textarea,
+  select {
+    font-size: 16px;
+  }
+
+  button,
+  [role="button"] {
+    touch-action: manipulation;
+  }
+}

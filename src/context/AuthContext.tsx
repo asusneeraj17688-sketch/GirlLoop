@@ -575,15 +575,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     let source: EventSource | null = null;
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
     let attempt = 0;
+    let lastEventId = "";
 
     const connect = () => {
       if (closed) return;
-      source = new EventSource("/api/realtime/stream", { withCredentials: true });
+      const streamUrl = lastEventId
+        ? `/api/realtime/stream?lastEventId=${encodeURIComponent(lastEventId)}`
+        : "/api/realtime/stream";
+      source = new EventSource(streamUrl, { withCredentials: true });
       source.onopen = () => {
         attempt = 0;
         setRealtimeConnected(true);
       };
       source.onmessage = (msg) => {
+        if (msg.lastEventId) lastEventId = msg.lastEventId;
         try {
           const event = JSON.parse(msg.data) as RealtimeEvent;
           if (event.type === "notification:new") {

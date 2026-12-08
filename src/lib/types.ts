@@ -639,10 +639,16 @@ export type BrandingSettings = {
   accentColor: string;
   footerText: string;
   contactEmail: string;
+  supportPhone: string;
   supportUrl: string;
+  telegramUrl: string;
   instagramUrl: string;
   twitterUrl: string;
+  redditUrl: string;
   discordUrl: string;
+  announcementBarEnabled: boolean;
+  announcementBarText: string;
+  announcementBarUrl: string;
   updatedAt: string;
 };
 

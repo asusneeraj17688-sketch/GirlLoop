@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { handleApiRequest } from "@/server/api-router";
 import * as secureAdmin from "@/server/supabase-admin";
@@ -38,6 +38,22 @@ function createUser(email: string, username: string) {
   });
 }
 
+function savedAccount(userId: string) {
+  const snapshot = serverStore.getPersistentAccountSnapshot(userId);
+  if (!snapshot) throw new Error("Account snapshot missing");
+  const profile = snapshot.profileData;
+  return {
+    app_user_id: userId,
+    email: typeof profile["email"] === "string" ? profile["email"] : null,
+    username: String(profile["username"]),
+    password_hash: snapshot.passwordHash,
+    is_guest: Boolean(profile["isGuest"]),
+    profile_data: profile,
+    created_at: String(profile["createdAt"]),
+    updated_at: new Date().toISOString(),
+  };
+}
+
 describe("admin-approved wallet credits and persistent moderation", () => {
   afterAll(() => vi.unstubAllEnvs());
   let adminToken = "";
@@ -53,6 +69,11 @@ describe("admin-approved wallet credits and persistent moderation", () => {
     vi.clearAllMocks();
   });
 
+  afterEach(() => {
+    vi.mocked(secureAdmin.isPersistentAuthConfigured).mockReturnValue(false);
+    vi.mocked(secureAdmin.findPersistentAppSession).mockResolvedValue(null);
+  });
+
   it("creates a pending wallet credit request without changing the account balance", async () => {
     const account = createUser("credit_request_user@example.com", "CreditRequester");
     const pendingRequest = {
@@ -61,7 +82,7 @@ describe("admin-approved wallet credits and persistent moderation", () => {
       userId: account.user.id,
       username: account.user.username,
       amountInr: 250,
-      reason: "Balance for community access",
+      reason: "UPI UTR: UPI1234567890 | Balance for community access",
       status: "pending" as const,
       adminNote: "",
       reviewedByEmail: null,
@@ -75,7 +96,11 @@ describe("admin-approved wallet credits and persistent moderation", () => {
       {
         method: "POST",
         token: account.token,
-        body: { amountInr: 250, reason: "Balance for community access" },
+        body: {
+          amountInr: 250,
+          reason: "Balance for community access",
+          utrNumber: "UPI1234567890",
+        },
       },
     );
 
@@ -88,6 +113,7 @@ describe("admin-approved wallet credits and persistent moderation", () => {
       username: account.user.username,
       amountInr: 250,
       reason: "Balance for community access",
+      utrNumber: "UPI1234567890",
     });
     expect(serverStore.requireUser(account.token).walletBalanceInr).toBe(0);
   });
@@ -236,6 +262,89 @@ describe("admin-approved wallet credits and persistent moderation", () => {
         adminEmail: "wallet_moderation_admin@example.com",
       }),
     );
+  });
+
+  it("loads the durable account directory into the administrator overview", async () => {
+    const admin = serverStore.requireUser(adminToken);
+    const expiry = serverStore.getSessionExpiry(adminToken);
+    if (!expiry) throw new Error("Admin session expiry missing");
+    const account = createUser("admin_directory_target@example.com", "AdminDirectoryTarget");
+
+    vi.mocked(secureAdmin.isPersistentAuthConfigured).mockReturnValue(true);
+    vi.mocked(secureAdmin.findPersistentAppSession).mockResolvedValue({
+      app_user_id: admin.id,
+      expires_at: new Date(expiry).toISOString(),
+      account: savedAccount(admin.id),
+    });
+    vi.mocked(secureAdmin.listPersistentAppAccountsForAdmin).mockResolvedValue([
+      savedAccount(admin.id),
+      savedAccount(account.user.id),
+    ]);
+
+    const response = await apiJson<{ users: Array<{ id: string; username: string }> }>(
+      "/api/admin/overview",
+      { token: adminToken },
+    );
+
+    expect(response.status).toBe(200);
+    expect(response.data.users).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: account.user.id,
+          username: account.user.username,
+        }),
+      ]),
+    );
+    expect(secureAdmin.listPersistentAppAccountsForAdmin).toHaveBeenCalledOnce();
+  });
+
+  it("persists manual Premium grants against the saved staging account", async () => {
+    const admin = serverStore.requireUser(adminToken);
+    const expiry = serverStore.getSessionExpiry(adminToken);
+    if (!expiry) throw new Error("Admin session expiry missing");
+    const account = createUser("premium_persist_target@example.com", "PremiumPersistTarget");
+
+    vi.mocked(secureAdmin.isPersistentAuthConfigured).mockReturnValue(true);
+    vi.mocked(secureAdmin.findPersistentAppSession).mockResolvedValue({
+      app_user_id: admin.id,
+      expires_at: new Date(expiry).toISOString(),
+      account: savedAccount(admin.id),
+    });
+
+    const response = await apiJson<{ user: { premiumStatus: string } }>(
+      `/api/admin/users/${account.user.id}/premium`,
+      {
+        method: "POST",
+        token: adminToken,
+        body: { action: "activate", days: 30 },
+      },
+    );
+
+    expect(response.status).toBe(200);
+    expect(response.data.user.premiumStatus).toBe("active");
+    expect(secureAdmin.persistPersistentAppAccount).toHaveBeenCalledWith(
+      expect.objectContaining({
+        profileData: expect.objectContaining({
+          id: account.user.id,
+          premiumStatus: "active",
+        }),
+      }),
+    );
+  });
+
+  it("does not let moderators manually override an account age group", async () => {
+    const account = createUser("age_override_target@example.com", "AgeOverrideTarget");
+    const before = serverStore.users.get(account.user.id)?.ageVerified;
+
+    const response = await apiJson<{ code: string }>(`/api/admin/users/${account.user.id}`, {
+      method: "PATCH",
+      token: adminToken,
+      body: { ageGroup: "adult" },
+    });
+
+    expect(response.status).toBe(403);
+    expect(response.data.code).toBe("AGE_ASSURANCE_REQUIRED");
+    expect(serverStore.users.get(account.user.id)?.ageVerified).toBe(before);
   });
 
   it("blocks sign-in and protected wallet access when the persistent ban check rejects a user", async () => {

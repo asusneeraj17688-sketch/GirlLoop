@@ -208,6 +208,98 @@ describe("persistent website settings", () => {
     expect(publicConfig.data.config.branding.appName).toBe("Durable GirlLoop");
   });
 
+  it("saves UPI details repeatedly as admin-only drafts while keeping every payment method disabled", async () => {
+    const admin = makeSettingsAdmin();
+
+    const first = await apiJson<{
+      websiteConfig: {
+        paymentBank: {
+          upiId: string;
+          payeeName: string;
+          upiEnabled: boolean;
+          gatewayEnabled: boolean;
+        };
+        versions: { payments_bank: number };
+      };
+    }>("/api/admin/website-settings/payments_bank", {
+      method: "PATCH",
+      token: admin.token,
+      body: {
+        patch: {
+          upiId: "first-stage@upi",
+          payeeName: "GirlLoop Draft One",
+          upiEnabled: true,
+          gatewayEnabled: true,
+          bankTransferEnabled: true,
+          bankAccountNumber: "DO-NOT-STORE",
+        },
+        note: "First UPI draft",
+        confirmSecret: "LongAdminPassword123!",
+      },
+    });
+
+    expect(first.status).toBe(200);
+    expect(first.data.websiteConfig.paymentBank).toMatchObject({
+      upiId: "first-stage@upi",
+      payeeName: "GirlLoop Draft One",
+      upiEnabled: false,
+      gatewayEnabled: false,
+    });
+    expect(first.data.websiteConfig.versions.payments_bank).toBe(2);
+    expect(persisted.settings[0]?.value).toMatchObject({
+      upiId: "first-stage@upi",
+      upiEnabled: false,
+      gatewayEnabled: false,
+      bankTransferEnabled: false,
+      bankAccountNumber: "",
+    });
+    expect(JSON.stringify(persisted.settings)).not.toContain("DO-NOT-STORE");
+
+    const second = await apiJson<{
+      websiteConfig: {
+        paymentBank: {
+          upiId: string;
+          payeeName: string;
+          upiEnabled: boolean;
+        };
+        versions: { payments_bank: number };
+      };
+    }>("/api/admin/website-settings/payments_bank", {
+      method: "PATCH",
+      token: admin.token,
+      body: {
+        patch: { upiId: "second-stage@upi", payeeName: "GirlLoop Draft Two" },
+        note: "Second UPI draft",
+        confirmSecret: "LongAdminPassword123!",
+      },
+    });
+
+    expect(second.status).toBe(200);
+    expect(second.data.websiteConfig.paymentBank).toMatchObject({
+      upiId: "second-stage@upi",
+      payeeName: "GirlLoop Draft Two",
+      upiEnabled: false,
+    });
+    expect(second.data.websiteConfig.versions.payments_bank).toBe(3);
+    expect(persisted.settings).toEqual([
+      expect.objectContaining({
+        section: "payments_bank",
+        version: 3,
+        value: expect.objectContaining({
+          upiId: "second-stage@upi",
+          gatewayEnabled: false,
+          bankTransferEnabled: false,
+        }),
+      }),
+    ]);
+
+    const publicConfig = await apiJson<{
+      config: { paymentSummary: { upiId: string; gatewayEnabled: boolean } };
+    }>("/api/site-config");
+    expect(publicConfig.data.config.paymentSummary.upiId).toBe("");
+    expect(publicConfig.data.config.paymentSummary.gatewayEnabled).toBe(false);
+  });
+
   it("reloads durable state when an optimistic update conflicts", async () => {
     const admin = makeSettingsAdmin();
     persisted.settings = [
@@ -242,6 +334,76 @@ describe("persistent website settings", () => {
     }>("/api/site-config");
     expect(publicConfig.data.config.branding.appName).toBe("Saved Brand");
     expect(publicConfig.data.config.branding.tagline).toBe("Database source of truth");
+  });
+
+  it("persists support channels and homepage announcement bar settings", async () => {
+    const admin = makeSettingsAdmin();
+    const patch = {
+      contactEmail: "help@example.test",
+      supportPhone: "+91 98765 43210",
+      telegramUrl: "https://t.me/girlloop_support",
+      instagramUrl: "https://instagram.com/girlloop",
+      twitterUrl: "https://x.com/girlloop",
+      redditUrl: "https://reddit.com/r/girlloop",
+      announcementBarEnabled: true,
+      announcementBarText: "Community update: read the latest safety notes.",
+      announcementBarUrl: "/support",
+    };
+
+    const result = await apiJson<{
+      websiteConfig: {
+        branding: typeof patch;
+      };
+    }>("/api/admin/website-settings/branding", {
+      method: "PATCH",
+      token: admin.token,
+      body: { patch, note: "Configure support channels and homepage announcement" },
+    });
+
+    expect(result.status).toBe(200);
+    expect(result.data.websiteConfig.branding).toMatchObject(patch);
+    expect(secureAdmin.updatePersistentWebsiteSettings).toHaveBeenCalledWith(
+      expect.objectContaining({
+        section: "branding",
+        value: expect.objectContaining(patch),
+      }),
+    );
+
+    const publicConfig = await apiJson<{
+      config: { branding: typeof patch };
+    }>("/api/site-config");
+    expect(publicConfig.data.config.branding).toMatchObject(patch);
+  });
+
+  it("rejects external redirect targets for the homepage announcement bar", async () => {
+    const admin = makeSettingsAdmin();
+    const result = await apiJson<{ code: string }>("/api/admin/website-settings/branding", {
+      method: "PATCH",
+      token: admin.token,
+      body: { patch: { announcementBarUrl: "https://example.test/outside" } },
+    });
+
+    expect(result.status).toBe(400);
+    expect(result.data.code).toBe("INVALID_ANNOUNCEMENT_URL");
+  });
+
+  it("rejects malformed support phone numbers and non-boolean announcement switches", async () => {
+    const admin = makeSettingsAdmin();
+    const badPhone = await apiJson<{ code: string }>("/api/admin/website-settings/branding", {
+      method: "PATCH",
+      token: admin.token,
+      body: { patch: { supportPhone: "call me maybe" } },
+    });
+    expect(badPhone.status).toBe(400);
+    expect(badPhone.data.code).toBe("INVALID_SUPPORT_PHONE");
+
+    const badToggle = await apiJson<{ code: string }>("/api/admin/website-settings/branding", {
+      method: "PATCH",
+      token: admin.token,
+      body: { patch: { announcementBarEnabled: "true" } },
+    });
+    expect(badToggle.status).toBe(400);
+    expect(badToggle.data.code).toBe("INVALID_ANNOUNCEMENT");
   });
 
   it("does not expose payment-account details through settings history", async () => {

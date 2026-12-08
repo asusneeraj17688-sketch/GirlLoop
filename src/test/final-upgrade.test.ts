@@ -104,7 +104,7 @@ describe("GirlLoop Final Functional Upgrade, Super Admin RBAC, Legal Pages & Dyn
     expect(demoteLastSa.status).toBe(400);
     expect(demoteLastSa.data.code).toBe("LAST_SUPER_ADMIN");
 
-    // Moderator can inspect overview, but cannot edit payments_bank or assign roles
+    // Moderator can inspect overview, but cannot edit financial drafts or assign roles
     const modOverview = await apiJson<{ viewerRole: string }>("/api/admin/overview", {
       token: modSignup.token,
     });
@@ -116,8 +116,8 @@ describe("GirlLoop Final Functional Upgrade, Super Admin RBAC, Legal Pages & Dyn
       token: modSignup.token,
       body: { patch: { upiId: "hacked@upi" }, confirmSecret: "ModPassword123!" },
     });
-    expect(modBankEdit.status).toBe(410);
-    expect(modBankEdit.data.code).toBe("PAYMENT_GATEWAY_REMOVED");
+    expect(modBankEdit.status).toBe(403);
+    expect(modBankEdit.data.code).toBe("ADMIN_ONLY");
 
     const modRoleEdit = await apiJson("/api/admin/roles/" + ownerSignup.user.id, {
       method: "PATCH",
@@ -394,17 +394,29 @@ describe("GirlLoop Final Functional Upgrade, Super Admin RBAC, Legal Pages & Dyn
     expect(premiumPaused.status).toBe(503);
     expect(premiumPaused.data.code).toBe("PAYMENTS_NOT_READY");
 
-    // Gateway configuration endpoints are removed, and public config reveals no payee details.
-    const disabledBankSettings = await apiJson<{ code: string }>(
-      "/api/admin/website-settings/payments_bank",
-      {
-        method: "PATCH",
-        token: adminToken,
-        body: { patch: { bankTransferEnabled: true } },
+    // Admins can save UPI draft settings, but all payment acceptance remains disabled.
+    const savedBankDraft = await apiJson<{
+      websiteConfig: {
+        paymentBank: {
+          upiEnabled: boolean;
+          gatewayEnabled: boolean;
+          bankTransferEnabled: boolean;
+        };
+      };
+    }>("/api/admin/website-settings/payments_bank", {
+      method: "PATCH",
+      token: adminToken,
+      body: {
+        patch: { upiId: "draft-only@upi", bankTransferEnabled: true },
+        confirmSecret: "OwnerPassword123!",
       },
-    );
-    expect(disabledBankSettings.status).toBe(410);
-    expect(disabledBankSettings.data.code).toBe("PAYMENT_GATEWAY_REMOVED");
+    });
+    expect(savedBankDraft.status).toBe(200);
+    expect(savedBankDraft.data.websiteConfig.paymentBank).toMatchObject({
+      upiEnabled: false,
+      gatewayEnabled: false,
+      bankTransferEnabled: false,
+    });
 
     const disabledPremiumPaymentSettings = await apiJson<{ code: string }>(
       "/api/admin/premium-settings",

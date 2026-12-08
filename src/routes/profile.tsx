@@ -16,6 +16,7 @@ import { toast } from "sonner";
 import { Logo } from "@/components/gl/Logo";
 import { useAuth } from "@/context/AuthContext";
 import { ApiRequestError, apiRequest } from "@/lib/api-client";
+import { blobToDataUrl, compressProfileImage } from "@/lib/image-compression";
 import {
   formatProfileIdentityBadge,
   GENDER_CATEGORIES,
@@ -67,6 +68,7 @@ function Profile() {
   const [profileTheme, setProfileTheme] = useState<ProfileTheme>(user?.profileTheme ?? "default");
   const [joinedGroups, setJoinedGroups] = useState<CommunityGroup[]>([]);
   const [busy, setBusy] = useState(false);
+  const [avatarProcessing, setAvatarProcessing] = useState(false);
   const [sessionActionBusy, setSessionActionBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -106,18 +108,24 @@ function Profile() {
     });
   };
 
-  const handlePhotoSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+  const handlePhotoSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const input = e.currentTarget;
+    const file = input.files?.[0];
     if (!file) return;
-    if (file.size > 300_000) {
-      toast.error("Please pick an image smaller than 300 KB.");
-      return;
+
+    setAvatarProcessing(true);
+    try {
+      const compressed = await compressProfileImage(file);
+      const dataUrl = await blobToDataUrl(compressed);
+      setAvatarUrl(dataUrl);
+      const sizeKb = Math.max(1, Math.round(compressed.size / 1024));
+      toast.success(`Profile photo optimized to ${sizeKb} KB.`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not process this profile photo.");
+    } finally {
+      setAvatarProcessing(false);
+      input.value = "";
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === "string") setAvatarUrl(reader.result);
-    };
-    reader.readAsDataURL(file);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -240,10 +248,34 @@ function Profile() {
                 <Camera className="h-6 w-6 text-muted-foreground" />
               )}
             </span>
-            <label className="cursor-pointer rounded-lg border border-border px-3 py-2 text-sm hover:bg-accent">
-              Upload photo
-              <input type="file" accept="image/*" onChange={handlePhotoSelect} className="hidden" />
-            </label>
+            <div className="flex flex-col items-start gap-2">
+              <label
+                className={`cursor-pointer rounded-lg border border-border px-3 py-2 text-sm hover:bg-accent ${avatarProcessing || busy ? "pointer-events-none opacity-50" : ""}`}
+              >
+                {avatarProcessing ? "Optimizing…" : "Upload photo"}
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={(event) => void handlePhotoSelect(event)}
+                  disabled={avatarProcessing || busy}
+                  className="hidden"
+                />
+              </label>
+              {avatarUrl && (
+                <button
+                  type="button"
+                  onClick={() => setAvatarUrl(null)}
+                  disabled={avatarProcessing || busy}
+                  className="rounded-lg border border-border px-3 py-1.5 text-xs text-muted-foreground hover:bg-accent disabled:opacity-50"
+                >
+                  Remove photo
+                </button>
+              )}
+              <p className="max-w-xs text-[11px] text-muted-foreground">
+                JPG, PNG or WebP. The photo may appear in your profile and friend views. Avoid
+                including private details.
+              </p>
+            </div>
           </div>
           <label className="block text-sm">
             Name

@@ -2,9 +2,9 @@ name: GirlLoop CI
 
 on:
   pull_request:
-    branches: [main, persistent-account-sessions, durable-friends-direct-messages, durable-age-separated-groups, release-gates-and-deployment-readiness, stage-7-durable-notifications-schema, stage-7c-outbox-claim-retry-rpcs, stage-7d-notification-outbox-worker, stage-7e-notification-replay-cursors, stage-7f-notification-client-reconnect, stage-7g-api-rate-limits-abuse-controls, stage-8-production-safety-gates-and-request-hardening, stage-9-account-session-revocation, stage-10-render-staging-blueprint, stage-11-separate-readiness-from-launch, stage-12-admin-bootstrap-hardening, stage-13-private-admin-bootstrap, stage-14-operations-account-isolation, stage-15-operations-directory-exclusion, stage-16-presence-leave-ownership, stage-17-honest-community-first-homepage, stage-18-referral-schema-readiness, stage-19-persistent-referral-api, stage-20-referral-input-validation, stage-21-persistent-website-settings, stage-22-public-settings-read-optimization, stage-23-safe-announcement-delivery-guard, stage-24-truthful-presence-count, stage-25-public-safety-route-regression, stage-26-atomic-social-safety-guards, stage-27-persistent-user-safety-reports, stage-28-production-launch-hold-smoke-tests]
+    branches: [main, persistent-account-sessions, durable-friends-direct-messages, durable-age-separated-groups, release-gates-and-deployment-readiness, stage-7-durable-notifications-schema, stage-7c-outbox-claim-retry-rpcs, stage-7d-notification-outbox-worker, stage-7e-notification-replay-cursors, stage-7f-notification-client-reconnect, stage-7g-api-rate-limits-abuse-controls, stage-8-production-safety-gates-and-request-hardening, stage-9-account-session-revocation, stage-10-render-staging-blueprint, stage-11-separate-readiness-from-launch, stage-12-admin-bootstrap-hardening, stage-13-private-admin-bootstrap, stage-14-operations-account-isolation, stage-15-operations-directory-exclusion, stage-16-presence-leave-ownership, stage-17-honest-community-first-homepage, stage-18-referral-schema-readiness, stage-19-persistent-referral-api, stage-20-referral-input-validation, stage-21-persistent-website-settings, stage-22-public-settings-read-optimization, stage-23-safe-announcement-delivery-guard, stage-24-truthful-presence-count, stage-25-public-safety-route-regression, stage-26-atomic-social-safety-guards, stage-27-persistent-user-safety-reports, stage-28-production-launch-hold-smoke-tests, stage-29-account-scoped-login-rate-limits]
   push:
-    branches: [main, safe-production-hardening, admin-approved-wallet-and-bans, persistent-account-sessions, durable-friends-direct-messages, durable-age-separated-groups, release-gates-and-deployment-readiness, stage-7-durable-notifications-schema, stage-7d-notification-outbox-worker, stage-7e-notification-replay-cursors, stage-7g-api-rate-limits-abuse-controls, stage-8-production-safety-gates-and-request-hardening, stage-9-account-session-revocation, stage-10-render-staging-blueprint, stage-11-separate-readiness-from-launch, stage-12-admin-bootstrap-hardening, stage-13-private-admin-bootstrap, stage-14-operations-account-isolation, stage-15-operations-directory-exclusion, stage-16-presence-leave-ownership, stage-17-honest-community-first-homepage, stage-18-referral-schema-readiness, stage-19-persistent-referral-api, stage-20-referral-input-validation, stage-21-persistent-website-settings, stage-22-public-settings-read-optimization, stage-23-safe-announcement-delivery-guard, stage-24-truthful-presence-count, stage-25-public-safety-route-regression, stage-26-atomic-social-safety-guards, stage-27-persistent-user-safety-reports, stage-28-production-launch-hold-smoke-tests]
+    branches: [main, safe-production-hardening, admin-approved-wallet-and-bans, persistent-account-sessions, durable-friends-direct-messages, durable-age-separated-groups, release-gates-and-deployment-readiness, stage-7-durable-notifications-schema, stage-7d-notification-outbox-worker, stage-7e-notification-replay-cursors, stage-7g-api-rate-limits-abuse-controls, stage-8-production-safety-gates-and-request-hardening, stage-9-account-session-revocation, stage-10-render-staging-blueprint, stage-11-separate-readiness-from-launch, stage-12-admin-bootstrap-hardening, stage-13-private-admin-bootstrap, stage-14-operations-account-isolation, stage-15-operations-directory-exclusion, stage-16-presence-leave-ownership, stage-17-honest-community-first-homepage, stage-18-referral-schema-readiness, stage-19-persistent-referral-api, stage-20-referral-input-validation, stage-21-persistent-website-settings, stage-22-public-settings-read-optimization, stage-23-safe-announcement-delivery-guard, stage-24-truthful-presence-count, stage-25-public-safety-route-regression, stage-26-atomic-social-safety-guards, stage-27-persistent-user-safety-reports, stage-28-production-launch-hold-smoke-tests, stage-29-account-scoped-login-rate-limits]
 
 permissions:
   contents: read
@@ -38,23 +38,33 @@ jobs:
           src/server.ts
           src/server/api-router.ts
           src/server/launch-gates.ts
+          src/server/launch-readiness-contract.ts
           src/server/response-security.ts
           src/server/api-rate-limit.ts
           src/context/AuthContext.tsx
           src/components/gl/LiveActiveUsersCounter.tsx
           src/lib/presence.ts
+          src/lib/image-compression.ts
+          src/test/image-compression.test.ts
           src/routes/profile.tsx
           src/server/ice-config.ts
           src/server/supabase-admin.ts
           src/server/store.ts
+          src/server/staging-features.ts
+          src/server/staging-test-wallet.ts
+          src/test/staging-tester-features.test.ts
           src/workers/notification-outbox-worker.mjs
           src/workers/notification-outbox-core.mjs
           src/test/setup.ts
           src/test/production-safety-gates.test.ts
+          src/test/launch-readiness-contract.test.ts
           src/test/admin-wallet-and-bans.test.ts
           src/test/persistent-account-sessions.test.ts
           src/test/persistent-website-settings.test.ts
           src/test/durable-friends-direct-messages.test.ts
+          src/test/calling-and-interests.test.ts
+          src/test/age-and-random-video.test.ts
+          src/test/premium-and-loop.test.ts
           src/test/persistent-groups.test.ts
           src/test/api-rate-limit.test.ts
           src/test/server-response-security.test.ts
@@ -63,6 +73,12 @@ jobs:
           src/test/cookie-session-csrf.test.ts
           src/test/persistent-announcement-delivery-guard.test.ts
           src/test/presence-count.test.ts
+          src/components/gl/AppShell.tsx
+          src/components/gl/CallOverlay.tsx
+          src/routes/__root.tsx
+          src/routes/friends.tsx
+          src/routes/messages.tsx
+          src/styles.css
           src/test/persistent-user-safety-reports.test.ts
 
       - name: Lint
@@ -146,6 +162,9 @@ jobs:
             throw new Error("Payment gateway did not remain removed");
           }
           NODE
+
+      - name: Staging QA fixture suite
+        run: bun run qa:staging
 
       - name: Unit tests
         run: bun run test

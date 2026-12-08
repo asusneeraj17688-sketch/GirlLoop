@@ -145,4 +145,46 @@ describe("Optional interests & Real-time calling backend", () => {
       /calling access is restricted/i,
     );
   });
+
+  it("rejects malformed friend-call SDP and ICE signals before relaying them", () => {
+    const senderAuth = serverStore.signup({
+      email: "signal_sender@example.com",
+      password: "password123",
+      username: "SignalSender",
+      gender: "female",
+      age: 24,
+    });
+    const recipientAuth = serverStore.signup({
+      email: "signal_recipient@example.com",
+      password: "password123",
+      username: "SignalRecipient",
+      gender: "male",
+      age: 24,
+    });
+    const sender = serverStore.requireUser(senderAuth.token);
+    const recipient = serverStore.requireUser(recipientAuth.token);
+    const request = serverStore.sendFriendRequest(sender, recipient.username);
+    serverStore.respondFriendRequest(recipient, request.id, "accept");
+    const call = serverStore.startCall(sender, recipient.id, "video");
+
+    expect(() => serverStore.relaySignal(sender, call.id, "offer", {})).toThrowError(
+      expect.objectContaining({ code: "INVALID_SIGNAL_PAYLOAD" }),
+    );
+    expect(() =>
+      serverStore.relaySignal(sender, call.id, "ice-candidate", {
+        candidate: { candidate: "x".repeat(9 * 1024) },
+      }),
+    ).toThrowError(expect.objectContaining({ code: "INVALID_SIGNAL_PAYLOAD" }));
+    expect(() =>
+      serverStore.relaySignal(sender, call.id, "offer", {
+        sdp: { type: "offer", sdp: "x".repeat(65 * 1024) },
+      }),
+    ).toThrowError(expect.objectContaining({ code: "SIGNAL_TOO_LARGE" }));
+
+    expect(() =>
+      serverStore.relaySignal(sender, call.id, "offer", {
+        sdp: { type: "offer", sdp: "v=0\\r\\no=- 1 1 IN IP4 127.0.0.1" },
+      }),
+    ).not.toThrow();
+  });
 });
