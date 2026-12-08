@@ -1,6 +1,5 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { Mail, ExternalLink, ArrowLeft } from "lucide-react";
-import { Link } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { ArrowLeft, ExternalLink, Mail } from "lucide-react";
 import { ThemeToggleButton } from "@/components/gl/AppShell";
 import { Logo } from "@/components/gl/Logo";
 import { useAuth } from "@/context/AuthContext";
@@ -14,6 +13,7 @@ export const Route = createFileRoute("/contact")({
 function ContactPage() {
   const { websiteConfig } = useAuth();
   const { branding } = websiteConfig;
+  const supportUrl = /^https?:\\/\\//i.test(branding.supportUrl) ? branding.supportUrl : null;
 
   return (
     <div className="min-h-screen bg-background">
@@ -30,7 +30,9 @@ function ContactPage() {
         </div>
       </header>
       <main className="mx-auto max-w-3xl px-5 py-12">
-        <span className="text-xs font-semibold uppercase tracking-wide text-primary">Help centre</span>
+        <span className="text-xs font-semibold uppercase tracking-wide text-primary">
+          Help centre
+        </span>
         <h1 className="mt-3 font-display text-3xl font-bold tracking-tight md:text-4xl">
           Contact &amp; Support
         </h1>
@@ -50,15 +52,17 @@ function ContactPage() {
                 {branding.contactEmail}
               </a>
             ) : (
-              <p className="mt-2 text-sm text-muted-foreground">Email support is not configured yet.</p>
+              <p className="mt-2 text-sm text-muted-foreground">
+                Email support is not configured yet.
+              </p>
             )}
           </div>
           <div className="rounded-2xl border border-border bg-card p-5">
             <ExternalLink className="h-5 w-5 text-primary" />
             <h2 className="mt-3 font-display font-semibold">Support resources</h2>
-            {branding.supportUrl ? (
+            {supportUrl ? (
               <a
-                href={branding.supportUrl}
+                href={supportUrl}
                 target="_blank"
                 rel="noreferrer"
                 className="mt-2 inline-block break-all text-sm text-primary hover:underline"
@@ -66,12 +70,15 @@ function ContactPage() {
                 Open support page
               </a>
             ) : (
-              <p className="mt-2 text-sm text-muted-foreground">Support page is not configured yet.</p>
+              <p className="mt-2 text-sm text-muted-foreground">
+                Support page is not configured yet.
+              </p>
             )}
           </div>
         </section>
         <p className="mt-6 text-xs text-muted-foreground">
-          Contact information is managed by authorized administrators in the website branding settings.
+          Contact information is managed by authorized administrators in the website branding
+          settings.
         </p>
       </main>
     </div>
