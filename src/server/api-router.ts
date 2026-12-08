@@ -1467,7 +1467,11 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     const dmUnsendMatch = path.match(/^\/api\/messages\/([^/]+)\/([^/]+)$/);
     if (method === "DELETE" && dmUnsendMatch && dmUnsendMatch[1] && dmUnsendMatch[2]) {
       if (!isPersistentAuthConfigured()) {
-        throw new AppError(503, "Message unsend requires persistent message storage.", "PERSISTENCE_REQUIRED");
+        throw new AppError(
+          503,
+          "Message unsend requires persistent message storage.",
+          "PERSISTENCE_REQUIRED",
+        );
       }
       const message = await unsendPersistentDirectMessage({
         senderUserId: currentUser.id,
