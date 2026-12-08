@@ -110,9 +110,11 @@ function Messages() {
       ]);
       setMessages(msgRes.messages);
       setCallHistory(callRes.calls);
-      void apiRequest(`/api/messages/${encodeURIComponent(selectedId)}/read`, {
-        method: "POST",
-      }).catch(() => {});
+      if (document.visibilityState === "visible") {
+        void apiRequest(`/api/messages/${encodeURIComponent(selectedId)}/read`, {
+          method: "POST",
+        }).catch(() => {});
+      }
     } catch {
       // ignore
     }
@@ -588,7 +590,9 @@ function Messages() {
                         >
                           {m.body}
                         </p>
-                        {mine && !m.unsentAt && (
+                        {mine &&
+                          !m.unsentAt &&
+                          Date.now() - new Date(m.createdAt).getTime() <= 15 * 60 * 1000 && (
                           <div className="mt-1 flex items-center justify-end gap-1 text-[10px] opacity-75">
                             <span>
                               {new Date(m.createdAt).toLocaleTimeString([], {
