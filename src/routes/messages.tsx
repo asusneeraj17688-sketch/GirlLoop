@@ -595,27 +595,27 @@ function Messages() {
                         {mine &&
                           !m.unsentAt &&
                           Date.now() - new Date(m.createdAt).getTime() <= 15 * 60 * 1000 && (
-                          <div className="mt-1 flex items-center justify-end gap-1 text-[10px] opacity-75">
-                            <span>
-                              {new Date(m.createdAt).toLocaleTimeString([], {
-                                hour: "2-digit",
-                                minute: "2-digit",
-                              })}
-                            </span>
-                            <CheckCheck
-                              className={`h-3 w-3 ${m.readAt ? "text-sky-300" : "text-current"}`}
-                              aria-label={m.readAt ? "Seen" : "Sent"}
-                            />
-                            <span>{m.readAt ? "Seen" : "Sent"}</span>
-                            <button
-                              type="button"
-                              onClick={() => void handleUnsend(m.id)}
-                              className="ml-1 underline underline-offset-2 hover:opacity-100"
-                            >
-                              Unsend
-                            </button>
-                          </div>
-                        )}
+                            <div className="mt-1 flex items-center justify-end gap-1 text-[10px] opacity-75">
+                              <span>
+                                {new Date(m.createdAt).toLocaleTimeString([], {
+                                  hour: "2-digit",
+                                  minute: "2-digit",
+                                })}
+                              </span>
+                              <CheckCheck
+                                className={`h-3 w-3 ${m.readAt ? "text-sky-300" : "text-current"}`}
+                                aria-label={m.readAt ? "Seen" : "Sent"}
+                              />
+                              <span>{m.readAt ? "Seen" : "Sent"}</span>
+                              <button
+                                type="button"
+                                onClick={() => void handleUnsend(m.id)}
+                                className="ml-1 underline underline-offset-2 hover:opacity-100"
+                              >
+                                Unsend
+                              </button>
+                            </div>
+                          )}
                         {!mine && (
                           <p className="mt-1 text-right text-[10px] text-muted-foreground">
                             {new Date(m.createdAt).toLocaleTimeString([], {
