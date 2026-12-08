@@ -46,6 +46,7 @@ const NAV = [
 
 const MOBILE = [
   { to: "/app", label: "Home", icon: Home },
+  { to: "/discover", label: "Explore", icon: Sparkles },
   { to: "/friends", label: "Friends", icon: Users },
   { to: "/messages", label: "Messages", icon: MessageCircle },
   { to: "/wallet", label: "Wallet", icon: Wallet },
@@ -401,7 +402,7 @@ export function AppShell({
       </div>
       <nav
         aria-label="Mobile navigation"
-        className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-5 border-t border-border bg-sidebar xl:hidden"
+        className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-6 border-t border-border bg-sidebar xl:hidden"
       >
         {MOBILE.map(({ to, label, icon: Icon }) => (
           <Link
