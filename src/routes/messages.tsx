@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Ban,
   Crown,
+  CheckCheck,
   Flag,
   History,
   Lock,
@@ -109,6 +110,7 @@ function Messages() {
       ]);
       setMessages(msgRes.messages);
       setCallHistory(callRes.calls);
+      void apiRequest(`/api/messages/${encodeURIComponent(selectedId)}/read`, { method: "POST" }).catch(() => {});
     } catch {
       // ignore
     }
@@ -116,6 +118,8 @@ function Messages() {
 
   useEffect(() => {
     void loadConversation();
+    const poll = window.setInterval(() => void loadConversation(), 5000);
+    return () => window.clearInterval(poll);
   }, [loadConversation]);
 
   useEffect(() => {
@@ -192,6 +196,20 @@ function Messages() {
       setDraft("");
     } catch (err) {
       toast.error(err instanceof ApiRequestError ? err.message : "Failed to send message.");
+    }
+  };
+
+  const handleUnsend = async (messageId: string) => {
+    if (!selectedId) return;
+    try {
+      const res = await apiRequest<{ message: DirectMessage }>(
+        `/api/messages/${encodeURIComponent(selectedId)}/${encodeURIComponent(messageId)}`,
+        { method: "DELETE" },
+      );
+      setMessages((prev) => prev.map((m) => (m.id === messageId ? res.message : m)));
+      toast.success("Message unsent.");
+    } catch (err) {
+      toast.error(err instanceof ApiRequestError ? err.message : "Could not unsend message.");
     }
   };
 
@@ -554,15 +572,34 @@ function Messages() {
                   const mine = m.senderId === user.id;
                   return (
                     <div key={m.id} className={`flex ${mine ? "justify-end" : "justify-start"}`}>
-                      <p
-                        className={`max-w-[75%] rounded-2xl px-4 py-2 text-sm ${
-                          mine
-                            ? `rounded-br-md ${activeChatTheme.bubbleClass}`
-                            : "rounded-bl-md bg-accent text-foreground"
+                      <div
+                        className={`max-w-[85%] rounded-2xl px-4 py-2 text-sm sm:max-w-[75%] ${
+                          mine ? `rounded-br-md ${activeChatTheme.bubbleClass}` : "rounded-bl-md bg-accent text-foreground"
                         }`}
                       >
-                        {m.body}
-                      </p>
+                        <p className={m.unsentAt ? "italic text-muted-foreground" : "whitespace-pre-wrap break-words"}>
+                          {m.body}
+                        </p>
+                        {mine && !m.unsentAt && (
+                          <div className="mt-1 flex items-center justify-end gap-1 text-[10px] opacity-75">
+                            <span>{new Date(m.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
+                            <CheckCheck className={`h-3 w-3 ${m.readAt ? "text-sky-300" : "text-current"}`} aria-label={m.readAt ? "Seen" : "Sent"} />
+                            <span>{m.readAt ? "Seen" : "Sent"}</span>
+                            <button
+                              type="button"
+                              onClick={() => void handleUnsend(m.id)}
+                              className="ml-1 underline underline-offset-2 hover:opacity-100"
+                            >
+                              Unsend
+                            </button>
+                          </div>
+                        )}
+                        {!mine && (
+                          <p className="mt-1 text-right text-[10px] text-muted-foreground">
+                            {new Date(m.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                          </p>
+                        )}
+                      </div>
                     </div>
                   );
                 })
