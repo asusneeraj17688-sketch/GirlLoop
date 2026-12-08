@@ -1,7 +1,7 @@
 const ACCEPTED_PROFILE_IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 const MAX_INPUT_BYTES = 8 * 1024 * 1024;
-const MAX_STORED_BYTES = 300_000;
-const TARGET_BYTES = 10_000;
+const MAX_STORED_BYTES = 5 * 1024;
+const TARGET_BYTES = 5 * 1024;
 
 export async function compressProfileImage(file: File): Promise<Blob> {
   if (!ACCEPTED_PROFILE_IMAGE_TYPES.has(file.type.toLowerCase())) {
@@ -16,8 +16,8 @@ export async function compressProfileImage(file: File): Promise<Blob> {
 
   const bitmap = await createImageBitmap(file);
   try {
-    const dimensions = [320, 256, 200];
-    const qualities = [0.84, 0.78, 0.72];
+    const dimensions = [320, 256, 200, 160, 128, 96, 64];
+    const qualities = [0.84, 0.76, 0.68, 0.6, 0.52, 0.44, 0.36, 0.28];
     let best: Blob | null = null;
 
     for (const maxDimension of dimensions) {
@@ -50,7 +50,7 @@ export async function compressProfileImage(file: File): Promise<Blob> {
     }
 
     if (!best || best.size > MAX_STORED_BYTES) {
-      throw new Error("This image could not be compressed to the supported size.");
+      throw new Error("This image could not be compressed to 5 KB. Choose a simpler photo.");
     }
     return best;
   } finally {

@@ -92,6 +92,7 @@ import {
   removePersistentUserBlock,
   listPersistentDirectMessages,
   sendPersistentDirectMessage,
+  markPersistentDirectMessagesRead,
   createPersistentNotification,
   listPersistentNotifications,
   listPersistentNotificationsPage,
@@ -1525,6 +1526,23 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       serverStore.hydratePersistentAccount(account.profile_data, account.password_hash);
       const friendship = await requestPersistentFriendship(currentUser.id, account.app_user_id);
       serverStore.notifyPersistentFriendshipChanged(currentUser.id, account.app_user_id);
+      const targetUser = serverStore.users.get(account.app_user_id);
+      if (targetUser?.notificationPreferences?.friendRequests !== false) {
+        try {
+          const notification = await createPersistentNotification({
+            recipientUserId: account.app_user_id,
+            type: "friend_request",
+            title: "New friend request",
+            body: currentUser.username + " sent you a friend request.",
+            targetUrl: "/friends",
+            metadata: { requesterId: currentUser.id, friendshipId: friendship.id },
+            dedupeKey: "friend-request:" + friendship.id,
+          });
+          serverStore.publishPersistentNotification(notification);
+        } catch (notificationError) {
+          console.error("[GirlLoop friend request notification]", notificationError);
+        }
+      }
       const item = {
         id: friendship.id,
         direction:
@@ -1641,6 +1659,20 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     }
 
     // ==================== DIRECT MESSAGES ====================
+    const dmReadMatch = path.match(new RegExp("^/api/messages/([^/]+)/read$"));
+    if (method === "POST" && dmReadMatch && dmReadMatch[1]) {
+      const friendId = decodeURIComponent(dmReadMatch[1]);
+      if (!isPersistentAuthConfigured()) {
+        throw new AppError(
+          503,
+          "Message read receipts require persistent message storage.",
+          "PERSISTENCE_REQUIRED",
+        );
+      }
+      await markPersistentDirectMessagesRead(currentUser.id, friendId);
+      return jsonResponse({ ok: true });
+    }
+
     const dmMatch = path.match(/^\/api\/messages\/([^/]+)$/);
     if (dmMatch && dmMatch[1]) {
       const friendId = decodeURIComponent(dmMatch[1]);

@@ -964,6 +964,7 @@ class GirlLoopStore {
   private validateUploadedImageUrl(
     raw: string | null | undefined,
     allowHttps = false,
+    maxDataBytes?: number,
   ): string | null {
     if (raw === undefined || raw === null || raw.trim() === "") return null;
     const trimmed = raw.trim();
@@ -975,6 +976,26 @@ class GirlLoopStore {
       );
     }
     if (/^data:image\/(png|jpeg|jpg|webp);base64,/i.test(trimmed)) {
+      if (maxDataBytes !== undefined) {
+        const payload = trimmed.slice(trimmed.indexOf(",") + 1);
+        const validBase64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(payload);
+        if (!validBase64) {
+          throw new AppError(
+            400,
+            "Please upload a valid PNG, JPEG, or WebP image.",
+            "INVALID_IMAGE_FORMAT",
+          );
+        }
+        const padding = payload.endsWith("==") ? 2 : payload.endsWith("=") ? 1 : 0;
+        const decodedBytes = (payload.length / 4) * 3 - padding;
+        if (decodedBytes > maxDataBytes) {
+          throw new AppError(
+            400,
+            "Profile photo must be 5 KB or smaller after compression.",
+            "IMAGE_TOO_LARGE",
+          );
+        }
+      }
       if (trimmed.length > 440_000) {
         throw new AppError(400, "Image must be under 300 KB.", "IMAGE_TOO_LARGE");
       }
@@ -1697,7 +1718,7 @@ class GirlLoopStore {
       if (patch.avatarUrl !== null && typeof patch.avatarUrl !== "string") {
         throw new AppError(400, "Profile image must be a URL or null.", "INVALID_AVATAR");
       }
-      user.avatarUrl = this.validateUploadedImageUrl(patch.avatarUrl, true);
+      user.avatarUrl = this.validateUploadedImageUrl(patch.avatarUrl, true, 5 * 1024);
     }
 
     if (patch.ageGroup !== undefined && patch.ageGroup !== "teen" && patch.ageGroup !== "adult") {

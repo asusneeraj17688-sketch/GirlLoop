@@ -62,6 +62,7 @@ function Profile() {
     Boolean(user?.showIdentityOnProfile),
   );
   const [interests, setInterests] = useState<string[]>(user?.interests ?? []);
+  const [customInterest, setCustomInterest] = useState("");
   const [preferredLanguages, setPreferredLanguages] = useState<string[]>(
     user?.preferredLanguages ?? ["English"],
   );
@@ -97,6 +98,25 @@ function Profile() {
     setInterests((prev) =>
       prev.includes(item) ? prev.filter((x) => x !== item) : [...prev, item],
     );
+  };
+
+  const addCustomInterest = () => {
+    const value = customInterest.trim().replace(/\s+/g, " ");
+    if (!value) return;
+    if (value.length > 64) {
+      toast.error("Interests must be 64 characters or fewer.");
+      return;
+    }
+    if (interests.some((item) => item.toLowerCase() === value.toLowerCase())) {
+      toast.error("That interest is already in your profile.");
+      return;
+    }
+    if (interests.length >= 20) {
+      toast.error("You can add up to 20 interests.");
+      return;
+    }
+    setInterests((prev) => [...prev, value]);
+    setCustomInterest("");
   };
 
   const toggleLanguage = (lang: string) => {
@@ -504,6 +524,46 @@ function Profile() {
                 );
               })}
             </div>
+            <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+              <input
+                type="text"
+                value={customInterest}
+                onChange={(event) => setCustomInterest(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    addCustomInterest();
+                  }
+                }}
+                maxLength={64}
+                placeholder="Type a custom interest"
+                aria-label="Custom interest"
+                className="min-w-0 flex-1 rounded-lg border border-input bg-background px-3 py-2 text-sm outline-hidden focus:border-primary"
+              />
+              <button
+                type="button"
+                onClick={addCustomInterest}
+                disabled={!customInterest.trim() || interests.length >= 20}
+                className="rounded-lg border border-border px-4 py-2 text-sm font-medium hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                Add interest
+              </button>
+            </div>
+            {interests.some((item) => !INTERESTS.includes(item)) && (
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {interests.filter((item) => !INTERESTS.includes(item)).map((item) => (
+                  <button
+                    key={item}
+                    type="button"
+                    onClick={() => toggleInterest(item)}
+                    aria-label={"Remove custom interest " + item}
+                    className="rounded-full border border-primary/40 bg-primary/10 px-3 py-1 text-xs text-foreground"
+                  >
+                    {item} ×
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* Enhanced Profile Customization (Premium) */}

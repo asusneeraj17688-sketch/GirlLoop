@@ -46,6 +46,9 @@ const NAV = [
 const MOBILE = [
   { to: "/app", label: "Home", icon: Home },
   { to: "/discover", label: "Explore", icon: Sparkles },
+  { to: "/friends", label: "Friends", icon: Users },
+  { to: "/messages", label: "Messages", icon: MessageCircle },
+  { to: "/notifications", label: "Alerts", icon: Bell },
   { to: "/wallet", label: "Wallet", icon: Wallet },
 ] as const;
 
@@ -222,8 +225,8 @@ export function AppShell({
   const isMaintenanceActive = websiteConfig.downloadMaintenance.maintenanceMode;
 
   return (
-    <div className="min-h-screen min-h-dvh min-w-0 bg-background md:grid md:grid-cols-[248px_minmax(0,1fr)]">
-      <aside className="sticky top-0 hidden h-screen flex-col border-r border-sidebar-border bg-sidebar p-4 md:flex">
+    <div className="min-h-screen min-h-dvh min-w-0 bg-background xl:grid xl:grid-cols-[248px_minmax(0,1fr)]">
+      <aside className="sticky top-0 hidden h-screen flex-col border-r border-sidebar-border bg-sidebar p-4 xl:flex">
         <div className="px-2 pb-4">
           <Logo />
         </div>
@@ -311,8 +314,8 @@ export function AppShell({
           ) : null}
         </div>
       </aside>
-      <div className="flex min-h-screen min-h-dvh min-w-0 flex-col pb-[calc(4.5rem+env(safe-area-inset-bottom))] md:pb-0">
-        <header className="sticky top-0 z-10 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 border-b border-border bg-background/85 px-4 py-3 backdrop-blur md:px-8">
+      <div className="flex min-h-screen min-h-dvh min-w-0 flex-col pb-[calc(4.5rem+env(safe-area-inset-bottom))] xl:pb-0">
+        <header className="sticky top-0 z-10 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 border-b border-border bg-background/85 px-4 py-3 backdrop-blur xl:px-8">
           <h1 className="truncate font-display text-xl font-semibold">{title}</h1>
           <div className="flex items-center gap-2">
             <HeaderNotificationBell />
@@ -329,7 +332,7 @@ export function AppShell({
           </div>
         </header>
         {isMaintenanceActive && (
-          <div className="border-b border-amber-500/35 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-300 md:px-8">
+          <div className="border-b border-amber-500/35 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-300 xl:px-8">
             <div className="flex flex-wrap items-center gap-2">
               <AlertTriangle className="h-4 w-4 shrink-0" />
               <span className="font-semibold">Scheduled Maintenance:</span>
@@ -344,7 +347,7 @@ export function AppShell({
         )}
         {websiteConfig.branding.announcementBarEnabled &&
           websiteConfig.branding.announcementBarText.trim() && (
-            <div className="border-b border-primary/20 bg-primary/10 px-4 py-2 text-center text-xs text-foreground md:px-8">
+            <div className="border-b border-primary/20 bg-primary/10 px-4 py-2 text-center text-xs text-foreground xl:px-8">
               <a
                 href={websiteConfig.branding.announcementBarUrl || "/support"}
                 className="font-medium hover:underline"
@@ -353,8 +356,8 @@ export function AppShell({
               </a>
             </div>
           )}
-        <main className="min-w-0 flex-1 px-4 py-6 md:px-8">{children}</main>
-        <footer className="border-t border-border px-4 py-4 text-xs text-muted-foreground md:px-8">
+        <main className="min-w-0 flex-1 px-4 py-6 xl:px-8">{children}</main>
+        <footer className="border-t border-border px-4 py-4 text-xs text-muted-foreground xl:px-8">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p>{websiteConfig.branding.footerText}</p>
             <div className="flex flex-wrap items-center gap-4">
@@ -385,7 +388,7 @@ export function AppShell({
           </div>
         </footer>
       </div>
-      <nav className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-3 border-t border-border bg-sidebar pb-[env(safe-area-inset-bottom)] md:hidden">
+      <nav className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-6 border-t border-border bg-sidebar pb-[env(safe-area-inset-bottom)] xl:hidden">
         {MOBILE.map(({ to, label, icon: Icon }) => (
           <Link
             key={to}

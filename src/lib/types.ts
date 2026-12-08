@@ -127,6 +127,7 @@ export type DirectMessage = {
   recipientId: string;
   body: string;
   createdAt: string;
+  readAt?: string | null;
 };
 
 export type CallType = "audio" | "video";

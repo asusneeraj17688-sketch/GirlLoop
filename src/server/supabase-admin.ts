@@ -1218,6 +1218,7 @@ type PersistentDirectMessageRow = {
   recipient_user_id: string;
   body: string;
   created_at: string;
+  read_at?: string | null;
 };
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -1567,7 +1568,7 @@ export async function listPersistentDirectMessages(
   const client = getSupabaseAdminClient();
   const { data, error } = await client
     .from("girlloop_direct_messages")
-    .select("id,sender_user_id,recipient_user_id,body,created_at")
+    .select("id,sender_user_id,recipient_user_id,body,created_at,read_at")
     .or(
       `and(sender_user_id.eq.${viewerUserId},recipient_user_id.eq.${friendUserId}),and(sender_user_id.eq.${friendUserId},recipient_user_id.eq.${viewerUserId})`,
     )
@@ -1581,7 +1582,25 @@ export async function listPersistentDirectMessages(
     recipientId: row.recipient_user_id,
     body: row.body,
     createdAt: row.created_at,
+    ...(row.read_at ? { readAt: row.read_at } : {}),
   }));
+}
+
+export async function markPersistentDirectMessagesRead(
+  viewerUserId: string,
+  friendUserId: string,
+): Promise<void> {
+  assertValidAppUserId(viewerUserId, "viewer");
+  assertValidAppUserId(friendUserId, "message sender");
+  if (viewerUserId === friendUserId) {
+    throw new AppError(400, "Invalid conversation.", "INVALID_TARGET");
+  }
+  await assertPersistentAcceptedFriendship(viewerUserId, friendUserId);
+  const { error } = await getSupabaseAdminClient().rpc("gl_direct_message_mark_read", {
+    p_viewer_user_id: viewerUserId,
+    p_friend_user_id: friendUserId,
+  });
+  if (error) throwDatabaseError(error, "Message read status could not be saved.");
 }
 
 export async function sendPersistentDirectMessage(input: {

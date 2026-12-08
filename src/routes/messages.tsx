@@ -2,6 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Ban,
+  CheckCheck,
   Crown,
   Flag,
   History,
@@ -109,6 +110,12 @@ function Messages() {
       ]);
       setMessages(msgRes.messages);
       setCallHistory(callRes.calls);
+      if (document.visibilityState === "visible") {
+        void apiRequest(
+          `/api/messages/${encodeURIComponent(selectedId)}/read`,
+          { method: "POST" },
+        ).catch(() => {});
+      }
     } catch {
       // ignore
     }
@@ -117,6 +124,26 @@ function Messages() {
   useEffect(() => {
     void loadConversation();
   }, [loadConversation]);
+
+  useEffect(() => {
+    if (!user || !selectedId) return;
+    const pollMessages = () => {
+      if (document.visibilityState !== "visible") return;
+      void apiRequest<{ messages: DirectMessage[] }>(
+        `/api/messages/${encodeURIComponent(selectedId)}`,
+      )
+        .then(({ messages: latestMessages }) => {
+          setMessages(latestMessages);
+          return apiRequest(
+            `/api/messages/${encodeURIComponent(selectedId)}/read`,
+            { method: "POST" },
+          );
+        })
+        .catch(() => {});
+    };
+    const intervalId = window.setInterval(pollMessages, 5000);
+    return () => window.clearInterval(intervalId);
+  }, [selectedId, user]);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: "end" });
@@ -567,7 +594,13 @@ function Messages() {
                         {m.body}
                       </p>
                       {mine && (
-                        <span className="mt-1 px-1 text-[10px] text-muted-foreground">✓ Sent</span>
+                        <span className="mt-1 flex items-center justify-end gap-1 px-1 text-[10px] text-muted-foreground">
+                          <CheckCheck
+                            className={"h-3 w-3 " + (m.readAt ? "text-sky-300" : "text-current")}
+                            aria-label={m.readAt ? "Seen" : "Sent"}
+                          />
+                          {m.readAt ? "Seen" : "Sent"}
+                        </span>
                       )}
                     </div>
                   );
