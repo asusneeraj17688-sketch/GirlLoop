@@ -62,6 +62,8 @@ import {
   removePersistentUserBlock,
   listPersistentDirectMessages,
   sendPersistentDirectMessage,
+  markPersistentDirectMessagesRead,
+  unsendPersistentDirectMessage,
   createPersistentNotification,
   listPersistentNotifications,
   listPersistentNotificationsPage,
@@ -1453,6 +1455,28 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     }
 
     // ==================== DIRECT MESSAGES ====================
+    const dmReadMatch = path.match(/^\/api\/messages\/([^/]+)\/read$/);
+    if (method === "POST" && dmReadMatch && dmReadMatch[1]) {
+      const friendId = decodeURIComponent(dmReadMatch[1]);
+      if (isPersistentAuthConfigured()) {
+        await markPersistentDirectMessagesRead(currentUser.id, friendId);
+      }
+      return jsonResponse({ ok: true });
+    }
+
+    const dmUnsendMatch = path.match(/^\/api\/messages\/([^/]+)\/([^/]+)$/);
+    if (method === "DELETE" && dmUnsendMatch && dmUnsendMatch[1] && dmUnsendMatch[2]) {
+      if (!isPersistentAuthConfigured()) {
+        throw new AppError(503, "Message unsend requires persistent message storage.", "PERSISTENCE_REQUIRED");
+      }
+      const message = await unsendPersistentDirectMessage({
+        senderUserId: currentUser.id,
+        friendUserId: decodeURIComponent(dmUnsendMatch[1]),
+        messageId: decodeURIComponent(dmUnsendMatch[2]),
+      });
+      return jsonResponse({ message });
+    }
+
     const dmMatch = path.match(/^\/api\/messages\/([^/]+)$/);
     if (dmMatch && dmMatch[1]) {
       const friendId = decodeURIComponent(dmMatch[1]);
