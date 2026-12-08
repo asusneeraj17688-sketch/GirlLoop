@@ -358,6 +358,9 @@ export function AppShell({
               <Link to="/privacy" className="hover:text-foreground">
                 Privacy
               </Link>
+              <a href="/contact" className="hover:text-foreground">
+                Contact &amp; Support
+              </a>
               {websiteConfig.branding.contactEmail && (
                 <a
                   href={`mailto:${websiteConfig.branding.contactEmail}`}
