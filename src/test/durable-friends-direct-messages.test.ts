@@ -210,6 +210,14 @@ describe("durable friend, block and direct-message routes", () => {
       viewer.user.id,
       target.user.id,
     );
+    expect(secureAdmin.createPersistentNotification).toHaveBeenCalledWith(
+      expect.objectContaining({
+        recipientUserId: target.user.id,
+        type: "friend_request",
+        targetUrl: "/friends",
+        dedupeKey: "friend-request:db-friend-request",
+      }),
+    );
   });
 
   it("persists a block and applies it to local realtime state", async () => {
