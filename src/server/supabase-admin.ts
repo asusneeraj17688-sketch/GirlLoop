@@ -1654,10 +1654,15 @@ export async function listPersistentDirectMessages(
   }));
 }
 
-export async function markPersistentDirectMessagesRead(viewerUserId: string, friendUserId: string): Promise<void> {
+export async function markPersistentDirectMessagesRead(
+  viewerUserId: string,
+  friendUserId: string,
+): Promise<void> {
   assertValidAppUserId(viewerUserId, "viewer");
   assertValidAppUserId(friendUserId, "message sender");
-  if (viewerUserId === friendUserId) throw new AppError(400, "Invalid conversation.", "INVALID_TARGET");
+  if (viewerUserId === friendUserId) {
+    throw new AppError(400, "Invalid conversation.", "INVALID_TARGET");
+  }
   await assertPersistentAcceptedFriendship(viewerUserId, friendUserId);
   const { error } = await getSupabaseAdminClient().rpc("gl_direct_message_mark_read", {
     p_viewer_user_id: viewerUserId,
@@ -1666,10 +1671,16 @@ export async function markPersistentDirectMessagesRead(viewerUserId: string, fri
   if (error) throwDatabaseError(error, "Message read status could not be saved.");
 }
 
-export async function unsendPersistentDirectMessage(input: { senderUserId: string; friendUserId: string; messageId: string }): Promise<DirectMessage> {
+export async function unsendPersistentDirectMessage(input: {
+  senderUserId: string;
+  friendUserId: string;
+  messageId: string;
+}): Promise<DirectMessage> {
   assertValidAppUserId(input.senderUserId, "sender");
   assertValidAppUserId(input.friendUserId, "recipient");
-  if (!UUID_PATTERN.test(input.messageId)) throw new AppError(400, "Invalid message identifier.", "INVALID_ID");
+  if (!UUID_PATTERN.test(input.messageId)) {
+    throw new AppError(400, "Invalid message identifier.", "INVALID_ID");
+  }
   await assertPersistentAcceptedFriendship(input.senderUserId, input.friendUserId);
   const { data, error } = await getSupabaseAdminClient().rpc("gl_direct_message_unsend", {
     p_sender_user_id: input.senderUserId,
@@ -1678,7 +1689,15 @@ export async function unsendPersistentDirectMessage(input: { senderUserId: strin
   });
   if (error) throwDatabaseError(error, "The message could not be unsent.");
   const row = data as PersistentDirectMessageRow;
-  return { id: row.id, senderId: row.sender_user_id, recipientId: row.recipient_user_id, body: row.body, createdAt: row.created_at, ...(row.read_at ? { readAt: row.read_at } : {}), ...(row.unsent_at ? { unsentAt: row.unsent_at } : {}) };
+  return {
+    id: row.id,
+    senderId: row.sender_user_id,
+    recipientId: row.recipient_user_id,
+    body: row.body,
+    createdAt: row.created_at,
+    ...(row.read_at ? { readAt: row.read_at } : {}),
+    ...(row.unsent_at ? { unsentAt: row.unsent_at } : {}),
+  };
 }
 
 export async function sendPersistentDirectMessage(input: {
@@ -1706,8 +1725,8 @@ export async function sendPersistentDirectMessage(input: {
     recipientId: row.recipient_user_id,
     body: row.body,
     createdAt: row.created_at,
-    readAt: row.read_at ?? null,
-    unsentAt: row.unsent_at ?? null,
+    ...(row.read_at ? { readAt: row.read_at } : {}),
+    ...(row.unsent_at ? { unsentAt: row.unsent_at } : {}),
   };
 }
 
