@@ -13,9 +13,10 @@ export const Route = createFileRoute("/contact")({
 function ContactPage() {
   const { websiteConfig } = useAuth();
   const { branding } = websiteConfig;
-  const supportUrl = branding.supportUrl.startsWith("https://") || branding.supportUrl.startsWith("http://")
-    ? branding.supportUrl
-    : null;
+  const supportUrl =
+    branding.supportUrl.startsWith("https://") || branding.supportUrl.startsWith("http://")
+      ? branding.supportUrl
+      : null;
 
   return (
     <div className="min-h-screen bg-background">
