@@ -460,6 +460,16 @@ describe("durable friend, block and direct-message routes", () => {
     );
   });
 
+  it("rejects direct-message history reads without an authenticated session", async () => {
+    const friendId = crypto.randomUUID();
+
+    const response = await apiJson<{ code: string }>(`/api/messages/${friendId}`);
+
+    expect(response.status).toBe(401);
+    expect(response.data.code).toBe("UNAUTHORIZED");
+    expect(secureAdmin.listPersistentDirectMessages).not.toHaveBeenCalled();
+  });
+
   it("stores direct messages before publishing their realtime event", async () => {
     const viewer = createAccount("Sender");
     const friend = createAccount("Recipient");
