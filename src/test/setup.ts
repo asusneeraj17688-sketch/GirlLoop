@@ -107,6 +107,8 @@ vi.mock("@/server/supabase-admin", () => ({
     hasMore: false,
   })),
   sendPersistentDirectMessage: vi.fn(),
+  markPersistentDirectMessagesRead: vi.fn(async () => undefined),
+  unsendPersistentDirectMessage: vi.fn(),
   listPersistentGroups: vi.fn(async () => []),
   getPersistentGroupDetail: vi.fn(),
   createPersistentGroup: vi.fn(),
