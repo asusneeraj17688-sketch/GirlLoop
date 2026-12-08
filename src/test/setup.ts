@@ -28,55 +28,29 @@ vi.mock("@/server/supabase-admin", () => ({
   deletePersistentAppSession: vi.fn(async () => undefined),
   revokePersistentAppSessions: vi.fn(async () => undefined),
   resolvePersistentAppAccount: vi.fn(async () => null),
+  searchPersistentFriendAccounts: vi.fn(async () => []),
   getPersistentAppAccountsByIds: vi.fn(async () => []),
+  cleanupPersistentStaleFriendCalls: vi.fn(async () => 0),
+  getPersistentActiveFriendCallForUser: vi.fn(async () => null),
+  getPersistentCallSignalCursor: vi.fn(async () => 0),
+  getPersistentLatestFriendCallForUser: vi.fn(async () => null),
+  listPersistentFriendCallHistory: vi.fn(async () => []),
+  listPersistentFriendCallSignalsAfter: vi.fn(async () => []),
+  startPersistentFriendCall: vi.fn(),
+  transitionPersistentFriendCall: vi.fn(),
+  createPersistentFriendCallSignal: vi.fn(),
+  listPersistentAppAccountsForAdmin: vi.fn(async () => []),
   listPersistentFriendshipsForUser: vi.fn(async () => []),
   listPersistentBlocksForUser: vi.fn(async () => ({ outgoing: [], incoming: [] })),
   listPersistentlyBannedAppAccountIds: vi.fn(async () => new Set()),
   requestPersistentFriendship: vi.fn(),
   respondPersistentFriendship: vi.fn(),
+  cancelPersistentFriendRequest: vi.fn(),
+  removePersistentFriendship: vi.fn(),
   createPersistentUserBlock: vi.fn(async () => undefined),
   removePersistentUserBlock: vi.fn(async () => undefined),
   createPersistentUserReport: vi.fn(),
   listPersistentUserReports: vi.fn(async () => []),
-  createPersistentPrivacyRequest: vi.fn(
-    async (input: { userId: string; requestType: "access_export" | "deletion" }) => ({
-      created: true,
-      request: {
-        id: crypto.randomUUID(),
-        requestType: input.requestType,
-        status: "pending_review" as const,
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      },
-    }),
-  ),
-  listPersistentPrivacyRequests: vi.fn(async () => []),
-  listPersistentPrivacyRequestsForReview: vi.fn(async () => []),
-  listPersistentPrivacyRequestEvents: vi.fn(async () => []),
-  reviewPersistentPrivacyRequest: vi.fn(
-    async (input: {
-      admin: { id: string };
-      requestId: string;
-      action: "claim" | "release" | "resume" | "await_external_action";
-      reasonCode?: string;
-    }) => ({
-      id: input.requestId,
-      requestType: "deletion" as const,
-      status:
-        input.action === "claim" || input.action === "resume"
-          ? ("in_review" as const)
-          : input.action === "await_external_action"
-            ? ("awaiting_external_action" as const)
-            : ("pending_review" as const),
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-      requesterUserId: "00000000-0000-4000-8000-000000000001",
-      assignedToUserId: input.action === "release" ? null : input.admin.id,
-      reviewedByUserId: input.admin.id,
-      reviewReasonCode: input.reasonCode ?? null,
-      reviewedAt: new Date().toISOString(),
-    }),
-  ),
   reviewPersistentUserReport: vi.fn(),
   listPersistentDirectMessages: vi.fn(async () => []),
   listPersistentNotifications: vi.fn(async () => []),
@@ -108,7 +82,6 @@ vi.mock("@/server/supabase-admin", () => ({
   })),
   sendPersistentDirectMessage: vi.fn(),
   markPersistentDirectMessagesRead: vi.fn(async () => undefined),
-  unsendPersistentDirectMessage: vi.fn(),
   listPersistentGroups: vi.fn(async () => []),
   getPersistentGroupDetail: vi.fn(),
   createPersistentGroup: vi.fn(),
@@ -124,6 +97,7 @@ vi.mock("@/server/supabase-admin", () => ({
   findWalletAccountByAppUserId: vi.fn(),
   getWalletOverviewData: vi.fn(),
   listAdminWalletData: vi.fn(),
+  listPersistentPremiumPaymentRequests: vi.fn(async () => []),
   requestWalletCredit: vi.fn(),
   reviewWalletCreditRequest: vi.fn(),
   setPersistentAccountBan: vi.fn(),

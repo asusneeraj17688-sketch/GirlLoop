@@ -16,6 +16,7 @@ import { toast } from "sonner";
 import { Logo } from "@/components/gl/Logo";
 import { useAuth } from "@/context/AuthContext";
 import { ApiRequestError, apiRequest } from "@/lib/api-client";
+import { blobToDataUrl, compressProfileImage } from "@/lib/image-compression";
 import {
   formatProfileIdentityBadge,
   GENDER_CATEGORIES,
@@ -42,84 +43,6 @@ export const Route = createFileRoute("/profile")({
   component: Profile,
 });
 
-const MAX_PROFILE_PHOTO_BYTES = 5 * 1024;
-const MAX_PROFILE_PHOTO_SOURCE_BYTES = 12 * 1024 * 1024;
-
-async function compressProfilePhoto(file: File): Promise<string> {
-  if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) {
-    throw new Error("Choose a PNG, JPEG or WebP image.");
-  }
-  if (file.size > MAX_PROFILE_PHOTO_SOURCE_BYTES) {
-    throw new Error("Choose an image smaller than 12 MB so it can be compressed safely.");
-  }
-
-  const objectUrl = URL.createObjectURL(file);
-  try {
-    const image = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const element = new Image();
-      element.onload = () => resolve(element);
-      element.onerror = () => reject(new Error("The selected image could not be opened."));
-      element.src = objectUrl;
-    });
-
-    const sourceWidth = Math.max(1, image.naturalWidth);
-    const sourceHeight = Math.max(1, image.naturalHeight);
-    const initialScale = Math.min(1, 320 / Math.max(sourceWidth, sourceHeight));
-    let width = Math.max(1, Math.round(sourceWidth * initialScale));
-    let height = Math.max(1, Math.round(sourceHeight * initialScale));
-    let quality = 0.82;
-    const canvas = document.createElement("canvas");
-
-    for (let attempt = 0; attempt < 36; attempt += 1) {
-      canvas.width = width;
-      canvas.height = height;
-      const context = canvas.getContext("2d");
-      if (!context) throw new Error("Image compression is unavailable in this browser.");
-      context.fillStyle = "#ffffff";
-      context.fillRect(0, 0, width, height);
-      context.drawImage(image, 0, 0, width, height);
-
-      const blob = await new Promise<Blob>((resolve, reject) => {
-        canvas.toBlob(
-          (result) =>
-            result
-              ? resolve(result)
-              : reject(new Error("The selected image could not be compressed.")),
-          "image/jpeg",
-          quality,
-        );
-      });
-
-      if (blob.size <= MAX_PROFILE_PHOTO_BYTES) {
-        return await new Promise<string>((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onload = () =>
-            typeof reader.result === "string"
-              ? resolve(reader.result)
-              : reject(new Error("The compressed image could not be read."));
-          reader.onerror = () => reject(new Error("The compressed image could not be read."));
-          reader.readAsDataURL(blob);
-        });
-      }
-
-      if (quality > 0.28) {
-        quality = Math.max(0.28, quality - 0.12);
-      } else {
-        const nextWidth = Math.max(48, Math.round(width * 0.82));
-        const nextHeight = Math.max(48, Math.round(height * 0.82));
-        if (nextWidth === width && nextHeight === height) break;
-        width = nextWidth;
-        height = nextHeight;
-        quality = 0.72;
-      }
-    }
-
-    throw new Error("This image cannot be reduced below 5 KB. Try a simpler photo.");
-  } finally {
-    URL.revokeObjectURL(objectUrl);
-  }
-}
-
 function Profile() {
   const navigate = useNavigate();
   const { user, premiumSettings, updateProfile, logoutAllSessions } = useAuth();
@@ -139,12 +62,14 @@ function Profile() {
     Boolean(user?.showIdentityOnProfile),
   );
   const [interests, setInterests] = useState<string[]>(user?.interests ?? []);
+  const [customInterest, setCustomInterest] = useState("");
   const [preferredLanguages, setPreferredLanguages] = useState<string[]>(
     user?.preferredLanguages ?? ["English"],
   );
   const [profileTheme, setProfileTheme] = useState<ProfileTheme>(user?.profileTheme ?? "default");
   const [joinedGroups, setJoinedGroups] = useState<CommunityGroup[]>([]);
   const [busy, setBusy] = useState(false);
+  const [avatarProcessing, setAvatarProcessing] = useState(false);
   const [sessionActionBusy, setSessionActionBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -175,6 +100,16 @@ function Profile() {
     );
   };
 
+  const addCustomInterest = () => {
+    const value = customInterest.trim().replace(/\s+/g, " ");
+    if (!value) return;
+    if (value.length > 64) { toast.error("Interests must be 64 characters or fewer."); return; }
+    if (interests.some((item) => item.toLowerCase() === value.toLowerCase())) { toast.error("That interest is already in your profile."); return; }
+    if (interests.length >= 20) { toast.error("You can add up to 20 interests."); return; }
+    setInterests((prev) => [...prev, value]);
+    setCustomInterest("");
+  };
+
   const toggleLanguage = (lang: string) => {
     setPreferredLanguages((prev) => {
       if (prev.includes(lang)) {
@@ -188,17 +123,18 @@ function Profile() {
     const input = e.currentTarget;
     const file = input.files?.[0];
     if (!file) return;
+
+    setAvatarProcessing(true);
     try {
-      const compressed = await compressProfilePhoto(file);
-      setAvatarUrl(compressed);
-      toast.success("Profile photo compressed to 5 KB or less.");
-    } catch (photoError) {
-      toast.error(
-        photoError instanceof Error
-          ? photoError.message
-          : "The profile photo could not be compressed.",
-      );
+      const compressed = await compressProfileImage(file);
+      const dataUrl = await blobToDataUrl(compressed);
+      setAvatarUrl(dataUrl);
+      const sizeKb = Math.max(1, Math.round(compressed.size / 1024));
+      toast.success(`Profile photo optimized to ${sizeKb} KB.`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not process this profile photo.");
     } finally {
+      setAvatarProcessing(false);
       input.value = "";
     }
   };
@@ -323,18 +259,34 @@ function Profile() {
                 <Camera className="h-6 w-6 text-muted-foreground" />
               )}
             </span>
-            <label className="cursor-pointer rounded-lg border border-border px-3 py-2 text-sm hover:bg-accent">
-              Upload photo
-              <input
-                type="file"
-                accept="image/png,image/jpeg,image/webp"
-                onChange={handlePhotoSelect}
-                className="hidden"
-              />
-            </label>
-            <p className="text-[11px] text-muted-foreground">
-              Auto-compressed to a maximum of 5 KB.
-            </p>
+            <div className="flex flex-col items-start gap-2">
+              <label
+                className={`cursor-pointer rounded-lg border border-border px-3 py-2 text-sm hover:bg-accent ${avatarProcessing || busy ? "pointer-events-none opacity-50" : ""}`}
+              >
+                {avatarProcessing ? "Optimizing…" : "Upload photo"}
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={(event) => void handlePhotoSelect(event)}
+                  disabled={avatarProcessing || busy}
+                  className="hidden"
+                />
+              </label>
+              {avatarUrl && (
+                <button
+                  type="button"
+                  onClick={() => setAvatarUrl(null)}
+                  disabled={avatarProcessing || busy}
+                  className="rounded-lg border border-border px-3 py-1.5 text-xs text-muted-foreground hover:bg-accent disabled:opacity-50"
+                >
+                  Remove photo
+                </button>
+              )}
+              <p className="max-w-xs text-[11px] text-muted-foreground">
+                JPG, PNG or WebP. The photo may appear in your profile and friend views. Avoid
+                including private details.
+              </p>
+            </div>
           </div>
           <label className="block text-sm">
             Name
@@ -563,6 +515,43 @@ function Profile() {
                 );
               })}
             </div>
+            <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+              <input
+                type="text"
+                value={customInterest}
+                onChange={(event) => setCustomInterest(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") { event.preventDefault(); addCustomInterest(); }
+                }}
+                maxLength={64}
+                placeholder="Type a custom interest"
+                aria-label="Custom interest"
+                className="min-w-0 flex-1 rounded-lg border border-input bg-background px-3 py-2 text-sm outline-hidden focus:border-primary"
+              />
+              <button
+                type="button"
+                onClick={addCustomInterest}
+                disabled={!customInterest.trim() || interests.length >= 20}
+                className="rounded-lg border border-border px-4 py-2 text-sm font-medium hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                Add interest
+              </button>
+            </div>
+            {interests.some((item) => !INTERESTS.includes(item)) && (
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {interests.filter((item) => !INTERESTS.includes(item)).map((item) => (
+                  <button
+                    key={item}
+                    type="button"
+                    onClick={() => toggleInterest(item)}
+                    aria-label={"Remove custom interest " + item}
+                    className="rounded-full border border-primary/40 bg-primary/10 px-3 py-1 text-xs text-foreground"
+                  >
+                    {item} ×
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* Enhanced Profile Customization (Premium) */}

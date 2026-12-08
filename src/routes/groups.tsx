@@ -22,6 +22,7 @@ import { AppShell, Panel } from "@/components/gl/AppShell";
 import { useAuth } from "@/context/AuthContext";
 import { ApiRequestError, apiRequest } from "@/lib/api-client";
 import { GROUP_CATEGORY_OPTIONS } from "@/lib/demo-data";
+import { sortFeaturedGroups, sortUserCreatedGroups } from "@/lib/group-order";
 import { pageHead } from "@/lib/seo";
 import type {
   CommunityGroup,
@@ -34,7 +35,7 @@ export const Route = createFileRoute("/groups")({
   head: () =>
     pageHead(
       "Community Groups",
-      "Join official ₹15 communities or create your own public/private GirlLoop group.",
+      "Join featured free communities or create a free public/private GirlLoop group.",
     ),
   component: GroupsPage,
 });
@@ -64,7 +65,6 @@ function GroupsPage() {
   const [createDesc, setCreateDesc] = useState("");
   const [createCat, setCreateCat] = useState<string>(GROUP_CATEGORY_OPTIONS[0]);
   const [createVisibility, setCreateVisibility] = useState<GroupVisibility>("public");
-  const [createEntryFee, setCreateEntryFee] = useState<string>("0");
   const [createRules, setCreateRules] = useState(
     "Be respectful and kind\nNo spam or unwanted links",
   );
@@ -188,7 +188,7 @@ function GroupsPage() {
           description: createDesc,
           category: createCat,
           visibility: createVisibility,
-          entryFeeInr: Math.min(15, Math.max(0, Number(createEntryFee) || 0)),
+          entryFeeInr: 0,
           rules: createRules
             .split("\n")
             .map((s) => s.trim())
@@ -267,7 +267,7 @@ function GroupsPage() {
       });
       toast.success(
         action === "decline_member"
-          ? "Request declined (any paid entry fee refunded automatically)."
+          ? "Request rejected. No group fee is charged."
           : "Moderation action applied.",
       );
       await loadGroupDetail(detail.group.id);
@@ -295,8 +295,8 @@ function GroupsPage() {
     }
   };
 
-  const officialGroups = groups.filter((g) => g.isOfficial);
-  const communityGroups = groups.filter((g) => !g.isOfficial);
+  const officialGroups = sortFeaturedGroups(groups.filter((g) => g.isOfficial));
+  const communityGroups = sortUserCreatedGroups(groups.filter((g) => !g.isOfficial));
   const displayedGroups = tab === "official" ? officialGroups : communityGroups;
 
   return (
@@ -309,7 +309,7 @@ function GroupsPage() {
             onClick={() => setShowCreate((v) => !v)}
             className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-brand px-3 py-1.5 text-xs font-semibold text-primary-foreground shadow-glow"
           >
-            <Plus className="h-3.5 w-3.5" /> Create Group (₹10)
+            <Plus className="h-3.5 w-3.5" /> Create Group (Free)
           </button>
         ) : undefined
       }
@@ -322,8 +322,8 @@ function GroupsPage() {
             <div className="flex items-center gap-3">
               <UserCheck className="h-5 w-5 text-primary" />
               <p className="text-sm">
-                Sign up or log in to join ₹15 Official Communities or create your own group (₹10)
-                using your Wallet balance.
+                Sign up or log in to join the featured free communities or create your own free
+                group.
               </p>
             </div>
             <Link
@@ -337,7 +337,7 @@ function GroupsPage() {
         )}
 
         {showCreate && isRegistered && (
-          <Panel title="Create a Community Group (₹10 creation fee from Wallet)">
+          <Panel title="Create a Free Community Group">
             <form onSubmit={handleCreateGroup} className="grid gap-4 md:grid-cols-2">
               <div className="space-y-3">
                 <div>
@@ -365,7 +365,7 @@ function GroupsPage() {
                     className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none focus:border-primary"
                   />
                 </div>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-2 gap-2">
                   <div>
                     <label className="mb-1 block text-xs text-muted-foreground">Category</label>
                     <select
@@ -392,19 +392,6 @@ function GroupsPage() {
                       <option value="public">Public</option>
                       <option value="private">Private (Approval)</option>
                     </select>
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs text-muted-foreground">
-                      Entry Fee (₹0–15)
-                    </label>
-                    <input
-                      type="number"
-                      min={0}
-                      max={15}
-                      value={createEntryFee}
-                      onChange={(e) => setCreateEntryFee(e.target.value)}
-                      className="w-full rounded-lg border border-border bg-background px-2 py-2 text-xs tabular-nums outline-none focus:border-primary"
-                    />
                   </div>
                 </div>
               </div>
@@ -434,7 +421,7 @@ function GroupsPage() {
                 </div>
                 <div className="flex items-center justify-between pt-2">
                   <span className="text-xs text-muted-foreground">
-                    Wallet balance: ₹{(user?.walletBalanceInr ?? 0).toFixed(2)}
+                    No group fee in this release.
                   </span>
                   <div className="flex gap-2">
                     <button
@@ -449,7 +436,7 @@ function GroupsPage() {
                       disabled={creating}
                       className="rounded-lg bg-gradient-brand px-4 py-2 text-xs font-semibold text-primary-foreground shadow-glow disabled:opacity-50"
                     >
-                      {creating ? "Creating…" : "Pay ₹10 & Create"}
+                      {creating ? "Creating…" : "Create Free Group"}
                     </button>
                   </div>
                 </div>
@@ -569,6 +556,11 @@ function GroupsPage() {
                           </div>
                           <p className="break-words">{m.body}</p>
                         </div>
+                        {isMine && (
+                          <span className="mt-1 px-1 text-[10px] text-muted-foreground">
+                            ✓ Sent
+                          </span>
+                        )}
                       </div>
                     );
                   })
@@ -694,7 +686,7 @@ function GroupsPage() {
                       : "border border-border bg-card text-muted-foreground hover:text-foreground"
                   }`}
                 >
-                  Official ₹15 Communities ({officialGroups.length})
+                  Featured Communities ({officialGroups.length})
                 </button>
                 <button
                   type="button"
@@ -724,7 +716,7 @@ function GroupsPage() {
                 <Layers className="mx-auto mb-3 h-8 w-8 text-primary" />
                 <p className="font-display font-semibold">No user-created groups yet</p>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  Be the first to start a community group for ₹10 from your Wallet.
+                  Be the first to start a free community group.
                 </p>
               </Panel>
             ) : (
@@ -757,7 +749,7 @@ function GroupsPage() {
                     <div className="space-y-3 border-t border-border pt-3">
                       <div className="flex items-center justify-between text-xs text-muted-foreground">
                         <span className="inline-flex items-center gap-1">
-                          <Users className="h-3.5 w-3.5" /> {g.memberCount} members
+                          <Users className="h-3.5 w-3.5" /> {g.memberCount.toLocaleString()} members
                         </span>
                         <span>By {g.ownerUsername}</span>
                       </div>

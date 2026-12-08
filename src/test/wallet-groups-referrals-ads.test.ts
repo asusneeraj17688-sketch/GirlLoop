@@ -95,7 +95,6 @@ describe("GirlLoop Wallet, Groups (₹15/₹10), Referrals (₹20), Ads, QR Uplo
       "/api/wallet/topup/order",
       "/api/wallet/topup/test-confirm",
       "/api/wallet/topup/upi",
-      "/api/premium/requests",
     ];
 
     for (const path of removedGatewayPaths) {
@@ -107,6 +106,14 @@ describe("GirlLoop Wallet, Groups (₹15/₹10), Referrals (₹20), Ads, QR Uplo
       expect(response.status).toBe(410);
       expect(response.data.code).toBe("PAYMENT_GATEWAY_REMOVED");
     }
+
+    const invalidUtr = await apiJson<{ code: string }>("/api/premium/requests", {
+      method: "POST",
+      token: account.token,
+      body: {},
+    });
+    expect(invalidUtr.status).toBe(400);
+    expect(invalidUtr.data.code).toBe("INVALID_UTR");
 
     const premiumPaused = await apiJson<{ code: string }>("/api/premium/pay-wallet", {
       method: "POST",
@@ -123,6 +130,32 @@ describe("GirlLoop Wallet, Groups (₹15/₹10), Referrals (₹20), Ads, QR Uplo
     });
     expect(webhook.status).toBe(410);
     expect(webhook.data.code).toBe("PAYMENT_GATEWAY_REMOVED");
+  });
+
+  it("requires a valid UTR before creating an administrator-reviewed wallet credit request", async () => {
+    const account = serverStore.signup({
+      email: "wallet_utr_validation@example.com",
+      password: "password123",
+      username: "WalletUtrValidation",
+      gender: "female",
+      age: 24,
+    });
+
+    const missingUtr = await apiJson<{ code: string }>("/api/wallet/credit-requests", {
+      method: "POST",
+      token: account.token,
+      body: { amountInr: 100, reason: "Wallet top-up" },
+    });
+    expect(missingUtr.status).toBe(400);
+    expect(missingUtr.data.code).toBe("INVALID_UTR");
+
+    const malformedUtr = await apiJson<{ code: string }>("/api/wallet/credit-requests", {
+      method: "POST",
+      token: account.token,
+      body: { amountInr: 100, reason: "Wallet top-up", utrNumber: "not-a-valid-utr" },
+    });
+    expect(malformedUtr.status).toBe(400);
+    expect(malformedUtr.data.code).toBe("INVALID_UTR");
   });
 
   it("shows community groups but pauses paid group creation and entry", async () => {

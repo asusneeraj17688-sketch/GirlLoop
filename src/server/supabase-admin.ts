@@ -3,6 +3,11 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type {
   AgeGroup,
   AppNotification,
+  CallSession,
+  CallSignalPayload,
+  CallSignalType,
+  CallStatus,
+  CallType,
   AppNotificationType,
   CallReport,
   CallReportStatus,
@@ -12,19 +17,13 @@ import type {
   GroupReport,
   GroupStatus,
   GroupVisibility,
+  PremiumPaymentRequest,
   ReferralRecord,
   UserProfile,
   WalletCreditRequest,
   WalletTransaction,
   WebsiteSettingsHistoryEntry,
   WebsiteSettingsSection,
-  AdminPrivacyRequest,
-  PrivacyRequest,
-  PrivacyRequestAction,
-  PrivacyRequestEvent,
-  PrivacyRequestReasonCode,
-  PrivacyRequestStatus,
-  PrivacyRequestType,
 } from "../lib/types";
 import { AppError } from "./store";
 
@@ -154,26 +153,6 @@ export type PersistentAppAccountRow = {
   updated_at: string;
 };
 
-type DbPrivacyRequest = {
-  id: string;
-  request_type: PrivacyRequestType;
-  status: PrivacyRequestStatus;
-  created_at: string;
-  updated_at: string;
-};
-
-const PRIVACY_REQUEST_SELECT = "id,request_type,status,created_at,updated_at";
-
-function mapPersistentPrivacyRequest(row: DbPrivacyRequest): PrivacyRequest {
-  return {
-    id: row.id,
-    requestType: row.request_type,
-    status: row.status,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-  };
-}
-
 export type PersistentAppSessionAccount = {
   app_user_id: string;
   expires_at: string;
@@ -201,187 +180,6 @@ export function requirePersistentAuthConfiguration(): void {
 
 function hashSessionToken(token: string): string {
   return createHash("sha256").update(token, "utf8").digest("hex");
-}
-
-export async function createPersistentPrivacyRequest(input: {
-  userId: string;
-  requestType: PrivacyRequestType;
-}): Promise<{ request: PrivacyRequest; created: boolean }> {
-  if (!UUID_PATTERN.test(input.userId)) {
-    throw new AppError(400, "A valid registered account is required.", "INVALID_ACCOUNT");
-  }
-  if (input.requestType !== "access_export" && input.requestType !== "deletion") {
-    throw new AppError(400, "Choose a valid privacy request type.", "INVALID_PRIVACY_REQUEST");
-  }
-
-  const client = getSupabaseAdminClient();
-  const findActiveRequest = async () => {
-    const { data, error } = await client
-      .from("girlloop_privacy_requests")
-      .select(PRIVACY_REQUEST_SELECT)
-      .eq("app_user_id", input.userId)
-      .eq("request_type", input.requestType)
-      .in("status", ["pending_review", "in_review", "awaiting_external_action"])
-      .maybeSingle();
-    if (error) throwDatabaseError(error, "Your privacy request could not be loaded.");
-    return (data as DbPrivacyRequest | null) ?? null;
-  };
-
-  const existing = await findActiveRequest();
-  if (existing) return { request: mapPersistentPrivacyRequest(existing), created: false };
-
-  const { data, error } = await client
-    .from("girlloop_privacy_requests")
-    .insert({ app_user_id: input.userId, request_type: input.requestType })
-    .select(PRIVACY_REQUEST_SELECT)
-    .single();
-
-  if (error?.code === "23505") {
-    // Another request from this account may have won the concurrent insert race.
-    const concurrent = await findActiveRequest();
-    if (concurrent) return { request: mapPersistentPrivacyRequest(concurrent), created: false };
-  }
-  if (error || !data) {
-    throwDatabaseError(error ?? { code: "UNKNOWN" }, "Your privacy request could not be saved.");
-  }
-  return { request: mapPersistentPrivacyRequest(data as DbPrivacyRequest), created: true };
-}
-
-export async function listPersistentPrivacyRequests(userId: string): Promise<PrivacyRequest[]> {
-  if (!UUID_PATTERN.test(userId)) {
-    throw new AppError(400, "A valid registered account is required.", "INVALID_ACCOUNT");
-  }
-  const { data, error } = await getSupabaseAdminClient()
-    .from("girlloop_privacy_requests")
-    .select(PRIVACY_REQUEST_SELECT)
-    .eq("app_user_id", userId)
-    .order("created_at", { ascending: false })
-    .limit(25);
-  if (error) throwDatabaseError(error, "Your privacy requests could not be loaded.");
-  return ((data ?? []) as DbPrivacyRequest[]).map(mapPersistentPrivacyRequest);
-}
-
-type DbAdminPrivacyRequest = DbPrivacyRequest & {
-  app_user_id: string | null;
-  assigned_to_user_id: string | null;
-  reviewed_by_user_id: string | null;
-  review_reason_code: PrivacyRequestReasonCode | null;
-  reviewed_at: string | null;
-};
-
-const ADMIN_PRIVACY_REQUEST_SELECT =
-  "id,app_user_id,request_type,status,created_at,updated_at,assigned_to_user_id,reviewed_by_user_id,review_reason_code,reviewed_at";
-
-function mapAdminPrivacyRequest(row: DbAdminPrivacyRequest): AdminPrivacyRequest {
-  return {
-    ...mapPersistentPrivacyRequest(row),
-    requesterUserId: row.app_user_id,
-    assignedToUserId: row.assigned_to_user_id,
-    reviewedByUserId: row.reviewed_by_user_id,
-    reviewReasonCode: row.review_reason_code,
-    reviewedAt: row.reviewed_at,
-  };
-}
-
-type DbPrivacyRequestEvent = {
-  id: string;
-  request_id_snapshot: string;
-  action: PrivacyRequestAction;
-  from_status: PrivacyRequestStatus;
-  to_status: PrivacyRequestStatus;
-  actor_user_id: string | null;
-  reason_code: PrivacyRequestReasonCode | null;
-  created_at: string;
-};
-
-function mapPrivacyRequestEvent(row: DbPrivacyRequestEvent): PrivacyRequestEvent {
-  return {
-    id: row.id,
-    privacyRequestId: row.request_id_snapshot,
-    action: row.action,
-    fromStatus: row.from_status,
-    toStatus: row.to_status,
-    actorUserId: row.actor_user_id,
-    reasonCode: row.reason_code,
-    createdAt: row.created_at,
-  };
-}
-
-const PRIVACY_REQUEST_REASON_CODES = new Set<PrivacyRequestReasonCode>([
-  "identity_verification_required",
-  "retention_policy_review_required",
-  "legal_hold_review_required",
-  "external_fulfillment_required",
-]);
-
-export async function listPersistentPrivacyRequestsForReview(): Promise<AdminPrivacyRequest[]> {
-  const { data, error } = await getSupabaseAdminClient()
-    .from("girlloop_privacy_requests")
-    .select(ADMIN_PRIVACY_REQUEST_SELECT)
-    .in("status", ["pending_review", "in_review", "awaiting_external_action"])
-    .order("created_at", { ascending: true })
-    .limit(200);
-  if (error) throwDatabaseError(error, "The privacy review queue could not be loaded.");
-  return ((data ?? []) as DbAdminPrivacyRequest[]).map(mapAdminPrivacyRequest);
-}
-
-export async function listPersistentPrivacyRequestEvents(
-  requestId: string,
-): Promise<PrivacyRequestEvent[]> {
-  if (!UUID_PATTERN.test(requestId)) {
-    throw new AppError(400, "Invalid privacy request identifier.", "INVALID_ID");
-  }
-  const { data, error } = await getSupabaseAdminClient()
-    .from("girlloop_privacy_request_events")
-    .select(
-      "id,request_id_snapshot,action,from_status,to_status,actor_user_id,reason_code,created_at",
-    )
-    .eq("request_id_snapshot", requestId)
-    .order("created_at", { ascending: false })
-    .limit(100);
-  if (error) throwDatabaseError(error, "Privacy request history could not be loaded.");
-  return ((data ?? []) as DbPrivacyRequestEvent[]).map(mapPrivacyRequestEvent);
-}
-
-export async function reviewPersistentPrivacyRequest(input: {
-  admin: UserProfile;
-  requestId: string;
-  action: PrivacyRequestAction;
-  reasonCode?: PrivacyRequestReasonCode;
-}): Promise<AdminPrivacyRequest> {
-  if (!["admin", "super_admin"].includes(input.admin.role)) {
-    throw new AppError(403, "Privacy operations require administrator access.", "FORBIDDEN");
-  }
-  if (!UUID_PATTERN.test(input.requestId)) {
-    throw new AppError(400, "Invalid privacy request identifier.", "INVALID_ID");
-  }
-  if (!["claim", "release", "resume", "await_external_action"].includes(input.action)) {
-    throw new AppError(400, "Invalid privacy review action.", "INVALID_PRIVACY_ACTION");
-  }
-  if (
-    input.action === "await_external_action" &&
-    (!input.reasonCode || !PRIVACY_REQUEST_REASON_CODES.has(input.reasonCode))
-  ) {
-    throw new AppError(400, "Choose a reason for external review.", "INVALID_PRIVACY_REASON");
-  }
-  if (input.action !== "await_external_action" && input.reasonCode !== undefined) {
-    throw new AppError(
-      400,
-      "This action does not accept a review reason.",
-      "INVALID_PRIVACY_REASON",
-    );
-  }
-
-  const { data, error } = await getSupabaseAdminClient().rpc("gl_privacy_request_review", {
-    p_request_id: input.requestId,
-    p_actor_user_id: input.admin.id,
-    p_action: input.action,
-    p_reason_code: input.reasonCode ?? null,
-  });
-  if (error) {
-    throwDatabaseError(error, "The privacy request review action could not be saved.");
-  }
-  return mapAdminPrivacyRequest(data as DbAdminPrivacyRequest);
 }
 
 export async function findPersistentAppAccountByEmail(
@@ -795,11 +593,11 @@ export async function checkPersistentAuthStorage(): Promise<void> {
   const requiredTables = [
     "girlloop_app_accounts",
     "girlloop_app_sessions",
-    "girlloop_privacy_requests",
-    "girlloop_privacy_request_events",
     "girlloop_notifications",
     "girlloop_notification_outbox",
     "girlloop_api_rate_limits",
+    "girlloop_call_sessions",
+    "girlloop_call_signals",
     "girlloop_referrals",
     "girlloop_website_settings",
     "girlloop_website_settings_history",
@@ -1172,9 +970,12 @@ export async function requestWalletCredit(input: {
   username: string;
   amountInr: number;
   reason: string;
+  utrNumber: string;
 }): Promise<WalletCreditRequest> {
   const client = getSupabaseAdminClient();
   const amount = Number(input.amountInr);
+  const utrNumber = input.utrNumber.trim().toUpperCase().replace(/\s+/g, "");
+  const reason = input.reason.trim();
 
   if (!Number.isSafeInteger(amount) || amount < 1 || amount > 50000) {
     throw new AppError(
@@ -1183,13 +984,56 @@ export async function requestWalletCredit(input: {
       "INVALID_AMOUNT",
     );
   }
+  if (!/^[A-Z0-9]{10,24}$/.test(utrNumber)) {
+    throw new AppError(
+      400,
+      "Please enter a valid 10–24 character UTR / UPI transaction reference.",
+      "INVALID_UTR",
+    );
+  }
+  if (reason.length < 3 || reason.length > 120) {
+    throw new AppError(
+      400,
+      "Please provide a reason between 3 and 120 characters.",
+      "INVALID_REASON",
+    );
+  }
 
+  const [walletDuplicate, premiumDuplicate] = await Promise.all([
+    client
+      .from("girlloop_wallet_credit_requests")
+      .select("id")
+      .ilike("reason", `UPI UTR: ${utrNumber} |%`)
+      .in("status", ["pending", "approved"])
+      .limit(1),
+    client
+      .from("girlloop_premium_utr_requests")
+      .select("id")
+      .eq("utr_number", utrNumber)
+      .in("status", ["pending", "approved"])
+      .limit(1),
+  ]);
+  if (walletDuplicate.error) {
+    throwDatabaseError(walletDuplicate.error, "Existing wallet references could not be checked.");
+  }
+  if (premiumDuplicate.error) {
+    throwDatabaseError(premiumDuplicate.error, "Existing payment references could not be checked.");
+  }
+  if ((walletDuplicate.data?.length ?? 0) > 0 || (premiumDuplicate.data?.length ?? 0) > 0) {
+    throw new AppError(
+      409,
+      "This UTR / transaction reference has already been submitted.",
+      "DUPLICATE_UTR",
+    );
+  }
+
+  const requestReason = `UPI UTR: ${utrNumber} | ${reason}`;
   const { data, error } = await client.rpc("gl_wallet_request_credit", {
     p_user_email: normalizeEmail(input.email),
     p_app_user_id: input.userId,
     p_username: input.username,
     p_amount_inr: amount,
-    p_reason: input.reason.trim(),
+    p_reason: requestReason,
   });
 
   if (error) throwDatabaseError(error, "Your wallet credit request could not be saved.");
@@ -1375,7 +1219,6 @@ type PersistentDirectMessageRow = {
   body: string;
   created_at: string;
   read_at?: string | null;
-  unsent_at?: string | null;
 };
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -1405,7 +1248,7 @@ export async function resolvePersistentAppAccount(
     return (data as PersistentAppAccountRow | null) ?? null;
   }
 
-  const safePattern = clean.replace(/[\\%_]/g, (character) => `\\${character}`);
+  const safePattern = clean.replace(/[\\%_]/g, (character) => `\${character}`);
   const client = getSupabaseAdminClient();
   const { data, error } = await client
     .from("girlloop_app_accounts")
@@ -1426,6 +1269,25 @@ export async function resolvePersistentAppAccount(
   return matches[0] ?? null;
 }
 
+export async function searchPersistentFriendAccounts(
+  viewerUserId: string,
+  query: string,
+  limit = 20,
+  offset = 0,
+): Promise<PersistentAppAccountRow[]> {
+  assertValidAppUserId(viewerUserId, "viewer");
+  const client = getSupabaseAdminClient();
+  const { data, error } = await client.rpc("gl_search_friend_accounts", {
+    p_viewer_user_id: viewerUserId,
+    p_query: query,
+    p_limit: limit,
+    p_offset: offset,
+  });
+
+  if (error) throwDatabaseError(error, "User search could not be completed.");
+  return (data ?? []) as PersistentAppAccountRow[];
+}
+
 export async function getPersistentAppAccountsByIds(
   userIds: string[],
 ): Promise<PersistentAppAccountRow[]> {
@@ -1438,6 +1300,18 @@ export async function getPersistentAppAccountsByIds(
     .in("app_user_id", ids);
 
   if (error) throwDatabaseError(error, "Friend account profiles could not be loaded.");
+  return (data ?? []) as PersistentAppAccountRow[];
+}
+
+export async function listPersistentAppAccountsForAdmin(): Promise<PersistentAppAccountRow[]> {
+  const client = getSupabaseAdminClient();
+  const { data, error } = await client
+    .from("girlloop_app_accounts")
+    .select("app_user_id,email,username,password_hash,is_guest,profile_data,created_at,updated_at")
+    .order("created_at", { ascending: false })
+    .limit(500);
+
+  if (error) throwDatabaseError(error, "Administrator account records could not be loaded.");
   return (data ?? []) as PersistentAppAccountRow[];
 }
 
@@ -1526,6 +1400,65 @@ export async function respondPersistentFriendship(input: {
     p_action: input.action,
   });
   if (error) throwDatabaseError(error, "The friend request response could not be saved.");
+  return data as PersistentFriendshipRow;
+}
+
+export async function cancelPersistentFriendRequest(input: {
+  friendshipId: string;
+  requesterUserId: string;
+}): Promise<PersistentFriendshipRow> {
+  assertValidAppUserId(input.requesterUserId, "requester");
+  if (!UUID_PATTERN.test(input.friendshipId)) {
+    throw new AppError(400, "Invalid friendship identifier.", "INVALID_ID");
+  }
+
+  const client = getSupabaseAdminClient();
+  const { data, error } = await client
+    .from("girlloop_friendships")
+    .delete()
+    .eq("id", input.friendshipId)
+    .eq("requester_user_id", input.requesterUserId)
+    .eq("status", "pending")
+    .select("id,requester_user_id,addressee_user_id,status,created_at,updated_at")
+    .maybeSingle();
+
+  if (error) throwDatabaseError(error, "The outgoing friend request could not be cancelled.");
+  if (!data) {
+    throw new AppError(
+      404,
+      "Pending outgoing friend request was not found or was already handled.",
+      "REQUEST_NOT_FOUND",
+    );
+  }
+  return data as PersistentFriendshipRow;
+}
+
+export async function removePersistentFriendship(
+  userId: string,
+  friendUserId: string,
+): Promise<PersistentFriendshipRow> {
+  assertValidAppUserId(userId, "account");
+  assertValidAppUserId(friendUserId, "friend");
+  if (userId === friendUserId) {
+    throw new AppError(400, "You cannot remove yourself as a friend.", "INVALID_TARGET");
+  }
+
+  const low = userId < friendUserId ? userId : friendUserId;
+  const high = userId < friendUserId ? friendUserId : userId;
+  const client = getSupabaseAdminClient();
+  const { data, error } = await client
+    .from("girlloop_friendships")
+    .delete()
+    .eq("user_low_id", low)
+    .eq("user_high_id", high)
+    .eq("status", "accepted")
+    .select("id,requester_user_id,addressee_user_id,status,created_at,updated_at")
+    .maybeSingle();
+
+  if (error) throwDatabaseError(error, "The friend connection could not be removed.");
+  if (!data) {
+    throw new AppError(404, "An accepted friend connection was not found.", "NOT_FRIENDS");
+  }
   return data as PersistentFriendshipRow;
 }
 
@@ -1635,7 +1568,7 @@ export async function listPersistentDirectMessages(
   const client = getSupabaseAdminClient();
   const { data, error } = await client
     .from("girlloop_direct_messages")
-    .select("id,sender_user_id,recipient_user_id,body,created_at,read_at,unsent_at")
+    .select("id,sender_user_id,recipient_user_id,body,created_at,read_at")
     .or(
       `and(sender_user_id.eq.${viewerUserId},recipient_user_id.eq.${friendUserId}),and(sender_user_id.eq.${friendUserId},recipient_user_id.eq.${viewerUserId})`,
     )
@@ -1650,7 +1583,6 @@ export async function listPersistentDirectMessages(
     body: row.body,
     createdAt: row.created_at,
     ...(row.read_at ? { readAt: row.read_at } : {}),
-    ...(row.unsent_at ? { unsentAt: row.unsent_at } : {}),
   }));
 }
 
@@ -1669,35 +1601,6 @@ export async function markPersistentDirectMessagesRead(
     p_friend_user_id: friendUserId,
   });
   if (error) throwDatabaseError(error, "Message read status could not be saved.");
-}
-
-export async function unsendPersistentDirectMessage(input: {
-  senderUserId: string;
-  friendUserId: string;
-  messageId: string;
-}): Promise<DirectMessage> {
-  assertValidAppUserId(input.senderUserId, "sender");
-  assertValidAppUserId(input.friendUserId, "recipient");
-  if (!UUID_PATTERN.test(input.messageId)) {
-    throw new AppError(400, "Invalid message identifier.", "INVALID_ID");
-  }
-  await assertPersistentAcceptedFriendship(input.senderUserId, input.friendUserId);
-  const { data, error } = await getSupabaseAdminClient().rpc("gl_direct_message_unsend", {
-    p_sender_user_id: input.senderUserId,
-    p_friend_user_id: input.friendUserId,
-    p_message_id: input.messageId,
-  });
-  if (error) throwDatabaseError(error, "The message could not be unsent.");
-  const row = data as PersistentDirectMessageRow;
-  return {
-    id: row.id,
-    senderId: row.sender_user_id,
-    recipientId: row.recipient_user_id,
-    body: row.body,
-    createdAt: row.created_at,
-    ...(row.read_at ? { readAt: row.read_at } : {}),
-    ...(row.unsent_at ? { unsentAt: row.unsent_at } : {}),
-  };
 }
 
 export async function sendPersistentDirectMessage(input: {
@@ -1725,8 +1628,6 @@ export async function sendPersistentDirectMessage(input: {
     recipientId: row.recipient_user_id,
     body: row.body,
     createdAt: row.created_at,
-    ...(row.read_at ? { readAt: row.read_at } : {}),
-    ...(row.unsent_at ? { unsentAt: row.unsent_at } : {}),
   };
 }
 
@@ -2467,4 +2368,359 @@ export async function reviewPersistentGroupReport(input: {
   const report = (await listPersistentGroupReports()).find((item) => item.id === input.reportId);
   if (!report) throw new AppError(404, "Group report not found.", "NOT_FOUND");
   return report;
+}
+
+type DbPremiumUtrRequest = {
+  id: string;
+  app_user_id: string;
+  user_email: string;
+  username: string;
+  utr_number: string;
+  amount_inr: number | string;
+  kind: "subscription" | "renewal";
+  payment_app: string;
+  status: "pending" | "approved" | "rejected";
+  admin_notes: string;
+  reviewed_by_email: string | null;
+  reviewed_at: string | null;
+  created_at: string;
+};
+
+function mapPremiumUtrRequest(row: DbPremiumUtrRequest): PremiumPaymentRequest {
+  return {
+    id: row.id,
+    userId: row.app_user_id,
+    username: row.username,
+    email: row.user_email,
+    utrNumber: row.utr_number,
+    amountInr: Number(row.amount_inr),
+    kind: row.kind,
+    paymentApp: row.payment_app,
+    status: row.status,
+    adminNotes: row.admin_notes ?? "",
+    createdAt: row.created_at,
+    reviewedAt: row.reviewed_at,
+  };
+}
+
+export async function listPersistentPremiumPaymentRequests(): Promise<PremiumPaymentRequest[]> {
+  const client = getSupabaseAdminClient();
+  const { data, error } = await client
+    .from("girlloop_premium_utr_requests")
+    .select("*")
+    .order("created_at", { ascending: false })
+    .limit(500);
+  if (error) throwDatabaseError(error, "Premium payment requests could not be loaded.");
+  return ((data ?? []) as DbPremiumUtrRequest[]).map(mapPremiumUtrRequest);
+}
+
+export async function submitPersistentPremiumPaymentRequest(input: {
+  userId: string;
+  utrNumber: string;
+  amountInr: number;
+  kind: "subscription" | "renewal";
+  paymentApp?: string;
+}): Promise<{ request: PremiumPaymentRequest; user: UserProfile }> {
+  const client = getSupabaseAdminClient();
+  const { data, error } = await client.rpc("gl_premium_submit_utr", {
+    p_user_id: input.userId,
+    p_utr: input.utrNumber.trim().toUpperCase().replace(/\s+/g, ""),
+    p_amount_inr: input.amountInr,
+    p_kind: input.kind,
+    p_payment_app: input.paymentApp ?? "UPI",
+  });
+  if (error) throwDatabaseError(error, "The premium payment request could not be saved.");
+  const result = data as { request: DbPremiumUtrRequest; user: UserProfile };
+  return { request: mapPremiumUtrRequest(result.request), user: result.user };
+}
+
+export async function reviewPersistentPremiumPaymentRequest(input: {
+  requestId: string;
+  status: "approved" | "rejected";
+  adminNotes?: string;
+  extendDays: number;
+  adminEmail: string;
+}): Promise<{ request: PremiumPaymentRequest; targetUser: UserProfile | null }> {
+  const client = getSupabaseAdminClient();
+  const { data, error } = await client.rpc("gl_premium_review_utr", {
+    p_request_id: input.requestId,
+    p_status: input.status,
+    p_admin_notes: input.adminNotes ?? "",
+    p_extend_days: input.extendDays,
+    p_admin_email: normalizeEmail(input.adminEmail),
+  });
+  if (error) throwDatabaseError(error, "The premium payment request could not be reviewed.");
+  const result = data as { request: DbPremiumUtrRequest; targetUser: UserProfile | null };
+  return { request: mapPremiumUtrRequest(result.request), targetUser: result.targetUser };
+}
+
+type PersistentCallSessionRow = {
+  id: string;
+  caller_user_id: string;
+  callee_user_id: string;
+  call_type: CallType;
+  status: CallStatus;
+  started_at: string;
+  answered_at: string | null;
+  ended_at: string | null;
+  duration_seconds: number | string;
+  end_reason: string | null;
+  caller_last_seen_at: string;
+  callee_last_seen_at: string | null;
+  updated_at: string;
+};
+
+type PersistentCallSignalRow = {
+  id: number | string;
+  call_id: string;
+  sender_user_id: string;
+  recipient_user_id: string;
+  signal_type: CallSignalType;
+  payload: Record<string, unknown>;
+  created_at: string;
+};
+
+export type PersistentCallState = {
+  call: CallSession;
+  updatedAt: string;
+};
+
+export type PersistentCallSignal = {
+  id: number;
+  signal: CallSignalPayload;
+};
+
+const ACTIVE_PERSISTENT_CALL_STATUSES: CallStatus[] = [
+  "calling",
+  "ringing",
+  "connecting",
+  "connected",
+  "reconnecting",
+];
+
+function mapPersistentCall(row: PersistentCallSessionRow): CallSession {
+  return {
+    id: row.id,
+    callerId: row.caller_user_id,
+    calleeId: row.callee_user_id,
+    callType: row.call_type,
+    status: row.status,
+    startedAt: row.started_at,
+    answeredAt: row.answered_at,
+    endedAt: row.ended_at,
+    durationSeconds: Number(row.duration_seconds),
+    endReason: row.end_reason,
+  };
+}
+
+function mapPersistentCallSignal(row: PersistentCallSignalRow): PersistentCallSignal {
+  return {
+    id: Number(row.id),
+    signal: {
+      callId: row.call_id,
+      senderId: row.sender_user_id,
+      recipientId: row.recipient_user_id,
+      signalType: row.signal_type,
+      payload: row.payload,
+      createdAt: row.created_at,
+    },
+  };
+}
+
+function throwPersistentCallError(
+  error: { code?: string; message?: string },
+  fallback: string,
+): never {
+  if (error.code === "42501") {
+    throw new AppError(403, error.message || "This call is not permitted.", "FORBIDDEN");
+  }
+  if (error.code === "22023") {
+    throw new AppError(400, error.message || "Please check the call request.", "INVALID_CALL");
+  }
+  if (error.code === "55000") {
+    throw new AppError(409, error.message || "The call state has changed.", "CALL_CONFLICT");
+  }
+  if (error.code === "P0002") {
+    throw new AppError(404, error.message || "Call session not found.", "CALL_NOT_FOUND");
+  }
+  if (error.code === "23514") {
+    throw new AppError(409, error.message || "The call state is invalid.", "INVALID_CALL_STATE");
+  }
+  throw new AppError(503, fallback, "SECURE_BACKEND_ERROR");
+}
+
+export async function startPersistentFriendCall(
+  callerUserId: string,
+  calleeUserId: string,
+  callType: CallType,
+  ringTimeoutSeconds = 35,
+): Promise<CallSession> {
+  assertValidAppUserId(callerUserId, "caller");
+  assertValidAppUserId(calleeUserId, "recipient");
+  const client = getSupabaseAdminClient();
+  const { data, error } = await client.rpc("gl_call_start", {
+    p_caller_user_id: callerUserId,
+    p_callee_user_id: calleeUserId,
+    p_call_type: callType,
+    p_ring_timeout_seconds: Math.min(90, Math.max(15, Math.round(ringTimeoutSeconds))),
+  });
+  if (error) throwPersistentCallError(error, "The friend call could not be started.");
+  if (!data || typeof data !== "object") {
+    throw new AppError(503, "The saved call session is invalid.", "INVALID_PERSISTED_CALL");
+  }
+  return mapPersistentCall(data as PersistentCallSessionRow);
+}
+
+export async function transitionPersistentFriendCall(
+  actorUserId: string,
+  callId: string,
+  action: "ringing" | "accept" | "decline" | "end" | "heartbeat" | "reconnecting" | "connected",
+  endReason?: string,
+): Promise<CallSession> {
+  assertValidAppUserId(actorUserId, "participant");
+  assertValidAppUserId(callId, "call");
+  const client = getSupabaseAdminClient();
+  const { data, error } = await client.rpc("gl_call_transition", {
+    p_actor_user_id: actorUserId,
+    p_call_id: callId,
+    p_action: action,
+    p_end_reason: endReason ?? null,
+  });
+  if (error) throwPersistentCallError(error, "The call state could not be updated.");
+  if (!data || typeof data !== "object") {
+    throw new AppError(503, "The saved call state is invalid.", "INVALID_PERSISTED_CALL");
+  }
+  return mapPersistentCall(data as PersistentCallSessionRow);
+}
+
+export async function createPersistentFriendCallSignal(
+  callId: string,
+  senderUserId: string,
+  signalType: CallSignalType,
+  payload: Record<string, unknown>,
+): Promise<PersistentCallSignal> {
+  assertValidAppUserId(callId, "call");
+  assertValidAppUserId(senderUserId, "sender");
+  const client = getSupabaseAdminClient();
+  const { data, error } = await client.rpc("gl_call_signal_create", {
+    p_call_id: callId,
+    p_sender_user_id: senderUserId,
+    p_signal_type: signalType,
+    p_payload: payload,
+  });
+  if (error) throwPersistentCallError(error, "The call signal could not be saved.");
+  if (!data || typeof data !== "object") {
+    throw new AppError(503, "The saved call signal is invalid.", "INVALID_PERSISTED_CALL_SIGNAL");
+  }
+  return mapPersistentCallSignal(data as PersistentCallSignalRow);
+}
+
+export async function getPersistentCallSignalCursor(recipientUserId: string): Promise<number> {
+  assertValidAppUserId(recipientUserId, "recipient");
+  const client = getSupabaseAdminClient();
+  const { data, error } = await client
+    .from("girlloop_call_signals")
+    .select("id")
+    .eq("recipient_user_id", recipientUserId)
+    .order("id", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) throwPersistentCallError(error, "The call signal cursor could not be loaded.");
+  const cursor = data ? Number((data as { id: number | string }).id) : 0;
+  if (!Number.isSafeInteger(cursor) || cursor < 0) {
+    throw new AppError(503, "The call signal cursor is invalid.", "INVALID_CALL_CURSOR");
+  }
+  return cursor;
+}
+
+export async function listPersistentFriendCallSignalsAfter(
+  recipientUserId: string,
+  afterId: number,
+  limit = 50,
+): Promise<PersistentCallSignal[]> {
+  assertValidAppUserId(recipientUserId, "recipient");
+  const safeAfterId = Number.isSafeInteger(afterId) && afterId >= 0 ? afterId : 0;
+  const safeLimit = Number.isInteger(limit) ? Math.min(100, Math.max(1, limit)) : 50;
+  const client = getSupabaseAdminClient();
+  const { data, error } = await client.rpc("gl_call_signals_after", {
+    p_recipient_user_id: recipientUserId,
+    p_after_id: safeAfterId,
+    p_limit: safeLimit,
+  });
+  if (error) throwPersistentCallError(error, "Pending call signals could not be loaded.");
+  return ((data ?? []) as PersistentCallSignalRow[]).map(mapPersistentCallSignal);
+}
+
+export async function getPersistentLatestFriendCallForUser(
+  userId: string,
+): Promise<PersistentCallState | null> {
+  assertValidAppUserId(userId, "user");
+  const client = getSupabaseAdminClient();
+  const { data, error } = await client
+    .from("girlloop_call_sessions")
+    .select("*")
+    .or(`caller_user_id.eq.${userId},callee_user_id.eq.${userId}`)
+    .order("updated_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) throwPersistentCallError(error, "The latest call state could not be loaded.");
+  if (!data) return null;
+  const row = data as PersistentCallSessionRow;
+  return { call: mapPersistentCall(row), updatedAt: row.updated_at };
+}
+
+export async function cleanupPersistentStaleFriendCalls(userId: string): Promise<number> {
+  assertValidAppUserId(userId, "user");
+  const client = getSupabaseAdminClient();
+  const { data, error } = await client.rpc("gl_call_cleanup_stale_sessions", {
+    p_user_id: userId,
+    p_limit: 100,
+  });
+  if (error) throwPersistentCallError(error, "Stale call sessions could not be cleaned up.");
+  const count = Number(data ?? 0);
+  if (!Number.isSafeInteger(count) || count < 0) {
+    throw new AppError(503, "The call cleanup result is invalid.", "INVALID_CALL_CLEANUP_RESULT");
+  }
+  return count;
+}
+
+export async function getPersistentActiveFriendCallForUser(
+  userId: string,
+): Promise<CallSession | null> {
+  assertValidAppUserId(userId, "user");
+  const client = getSupabaseAdminClient();
+  const { data, error } = await client
+    .from("girlloop_call_sessions")
+    .select("*")
+    .or(`caller_user_id.eq.${userId},callee_user_id.eq.${userId}`)
+    .in("status", ACTIVE_PERSISTENT_CALL_STATUSES)
+    .order("updated_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) throwPersistentCallError(error, "The active call could not be loaded.");
+  return data ? mapPersistentCall(data as PersistentCallSessionRow) : null;
+}
+
+export async function listPersistentFriendCallHistory(
+  userId: string,
+  friendUserId?: string,
+): Promise<CallSession[]> {
+  assertValidAppUserId(userId, "user");
+  if (friendUserId) assertValidAppUserId(friendUserId, "friend");
+  const client = getSupabaseAdminClient();
+  let query = client
+    .from("girlloop_call_sessions")
+    .select("*")
+    .order("started_at", { ascending: false })
+    .limit(100);
+  if (friendUserId) {
+    query = query.or(
+      `and(caller_user_id.eq.${userId},callee_user_id.eq.${friendUserId}),and(caller_user_id.eq.${friendUserId},callee_user_id.eq.${userId})`,
+    );
+  } else {
+    query = query.or(`caller_user_id.eq.${userId},callee_user_id.eq.${userId}`);
+  }
+  const { data, error } = await query;
+  if (error) throwPersistentCallError(error, "Call history could not be loaded.");
+  return ((data ?? []) as PersistentCallSessionRow[]).map(mapPersistentCall);
 }

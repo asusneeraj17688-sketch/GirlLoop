@@ -500,10 +500,16 @@ export function createDefaultBrandingSettings(): BrandingSettings {
     accentColor: "#60a5fa",
     footerText: "GirlLoop · Age-safe conversations, audio/video calling & genuine friendships.",
     contactEmail: "support@girlloop.app",
+    supportPhone: "",
     supportUrl: "https://girlloop.app/safety",
+    telegramUrl: "",
     instagramUrl: "",
     twitterUrl: "",
+    redditUrl: "",
     discordUrl: "",
+    announcementBarEnabled: false,
+    announcementBarText: "",
+    announcementBarUrl: "/support",
     updatedAt: now,
   };
 }

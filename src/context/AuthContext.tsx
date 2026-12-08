@@ -575,15 +575,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     let source: EventSource | null = null;
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
     let attempt = 0;
+    let lastEventId = "";
 
     const connect = () => {
       if (closed) return;
-      source = new EventSource("/api/realtime/stream", { withCredentials: true });
+      const streamUrl = lastEventId
+        ? `/api/realtime/stream?lastEventId=${encodeURIComponent(lastEventId)}`
+        : "/api/realtime/stream";
+      source = new EventSource(streamUrl, { withCredentials: true });
       source.onopen = () => {
         attempt = 0;
         setRealtimeConnected(true);
       };
       source.onmessage = (msg) => {
+        if (msg.lastEventId) lastEventId = msg.lastEventId;
         try {
           const event = JSON.parse(msg.data) as RealtimeEvent;
           if (event.type === "notification:new") {
@@ -671,9 +676,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       interests?: string[];
       referralCode?: string;
     }) => {
-      // The app's canonical credentials are verified by the server-side account store.
-      // Do not create a second Supabase Auth identity here: no password-recovery bridge
-      // currently synchronizes Supabase Auth credentials with girlloop_app_accounts.
+      if (isSupabaseConfigured) {
+        const sb = getSupabaseClient();
+        if (sb) {
+          await sb.auth.signUp({ email: input.email, password: input.password }).catch(() => null);
+        }
+      }
       const capturedRef = input.referralCode || getStoredReferralToken() || undefined;
       const payload = {
         ...input,
@@ -692,8 +700,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const login = useCallback(async (input: { email: string; password: string }) => {
-    // Authenticate only through the server-side app account store. A parallel
-    // Supabase Auth login would create a second, unsynchronized credential session.
+    if (isSupabaseConfigured) {
+      const sb = getSupabaseClient();
+      if (sb) {
+        await sb.auth
+          .signInWithPassword({ email: input.email, password: input.password })
+          .catch(() => null);
+      }
+    }
     const data = await apiRequest<{ user: UserProfile; token: string }>("/api/auth/login", {
       method: "POST",
       body: JSON.stringify(input),

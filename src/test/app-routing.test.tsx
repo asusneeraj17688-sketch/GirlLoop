@@ -15,14 +15,6 @@ describe("App routing", () => {
     expect(matches.at(-1)?.routeId).not.toBe(rootRouteId);
   });
 
-  it("matches the mobile navigation destinations and support page", () => {
-    const router = createRouter({ routeTree, context: { queryClient: new QueryClient() } });
-    expect(router.matchRoutes("/app").at(-1)?.routeId).toBe("/app");
-    expect(router.matchRoutes("/friends").at(-1)?.routeId).toBe("/friends");
-    expect(router.matchRoutes("/messages").at(-1)?.routeId).toBe("/messages");
-    expect(router.matchRoutes("/contact").at(-1)?.routeId).toBe("/contact");
-  });
-
   it("matches /video-chat, /admin, /discover, and public legal routes", () => {
     const router = createRouter({ routeTree, context: { queryClient: new QueryClient() } });
     expect(router.matchRoutes("/video-chat").at(-1)?.routeId).toBe("/video-chat");

@@ -72,12 +72,80 @@ describe("production safety gates", () => {
     });
   });
 
+  it("rejects stranger entry points for anonymous, guest, authenticated, and Premium access", async () => {
+    const guest = serverStore.verifyAge({ age: 24, name: "RouteGuest", gender: "female" });
+    const member = serverStore.signup({
+      email: "route_member@example.com",
+      password: "password123",
+      username: "RouteMember",
+      gender: "male",
+      age: 24,
+    });
+    const adminAuth = serverStore.signup({
+      email: "route_admin@example.com",
+      password: "password123",
+      username: "RouteAdmin",
+      gender: "female",
+      age: 30,
+    });
+    const premium = serverStore.signup({
+      email: "route_premium@example.com",
+      password: "password123",
+      username: "RoutePremium",
+      gender: "female",
+      age: 27,
+    });
+    const admin = serverStore.requireUser(adminAuth.token);
+    const storedAdmin = serverStore.users.get(admin.id);
+    if (!storedAdmin) throw new Error("Test administrator account missing");
+    storedAdmin.role = "admin";
+    serverStore.adminManageUserPremium(admin, premium.user.id, { action: "activate" });
+
+    const tokens = [null, guest.token, member.token, premium.token];
+    const routes = [
+      ["GET", "/api/random-chat/active"],
+      ["POST", "/api/random-chat/join"],
+      ["POST", "/api/random-chat/next"],
+      ["GET", "/api/random-video/availability"],
+      ["POST", "/api/random-video/join"],
+    ] as const;
+    for (const token of tokens) {
+      for (const [method, path] of routes) {
+        const response = await handleApiRequest(
+          new Request(`https://girlloop.example${path}`, {
+            method,
+            ...(token ? { headers: { authorization: `Bearer ${token}` } } : {}),
+          }),
+        );
+        expect(response?.status).toBe(410);
+        await expect(response?.json()).resolves.toMatchObject({ code: "SAFE_MODE_DISABLED" });
+      }
+    }
+  });
+
+  it("keeps the existing realtime transport authenticated SSE, not a WebSocket matching path", async () => {
+    const member = serverStore.signup({
+      email: "sse_member@example.com",
+      password: "password123",
+      username: "SseMember",
+      gender: "female",
+      age: 24,
+    });
+    const response = await handleApiRequest(
+      new Request("https://girlloop.example/api/realtime/stream", {
+        headers: { authorization: `Bearer ${member.token}` },
+      }),
+    );
+    expect(response?.status).toBe(200);
+    expect(response?.headers.get("content-type")).toContain("text/event-stream");
+    await response?.body?.cancel();
+  });
+
   it.each([
     "/api/payments/webhook",
     "/api/wallet/topup/order",
     "/api/wallet/topup/test-confirm",
     "/api/wallet/topup/upi",
-    "/api/premium/requests",
   ])("rejects removed checkout endpoint %s", async (path) => {
     const response = await handleApiRequest(
       new Request(`https://girlloop.example${path}`, { method: "POST" }),
@@ -93,7 +161,6 @@ describe("production safety gates", () => {
     "/api/premium/pay-wallet",
     "/api/admin/wallet/transactions/tx_1/review",
     "/api/admin/wallet/transactions/tx_1/refund",
-    "/api/admin/premium-requests/req_1",
     "/api/admin/users/user_1/premium",
   ])("keeps unfinished paid feature mutation disabled: %s", async (path) => {
     const account = serverStore.signup({
@@ -147,8 +214,35 @@ describe("production safety gates", () => {
   });
 
   it.each([
+    ["GET", "/api/friends"],
+    ["POST", "/api/friends/request"],
+    ["POST", "/api/friends/respond"],
+    ["POST", "/api/friends/block"],
+    ["POST", "/api/friends/unblock"],
+    ["GET", "/api/realtime/stream"],
+    ["GET", "/api/messages/00000000-0000-4000-8000-000000000001"],
+    ["POST", "/api/messages/00000000-0000-4000-8000-000000000001"],
+  ])(
+    "passes %s %s through the launch hold but still requires authentication",
+    async (method, path) => {
+      vi.stubEnv("NODE_ENV", "production");
+      try {
+        const response = await handleApiRequest(
+          new Request(`https://girlloop.example${path}`, { method }),
+        );
+
+        expect(response?.status).toBe(401);
+        await expect(response?.json()).resolves.toMatchObject({
+          code: "UNAUTHORIZED",
+        });
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
+
+  it.each([
     "/api/age/verify",
-    "/api/friends/request",
     "/api/messages",
     "/api/groups",
     "/api/groups/group_1/join",

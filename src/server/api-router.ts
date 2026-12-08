@@ -7,6 +7,7 @@ import type {
   CallingProviderMode,
   CallReport,
   CallReportStatus,
+  CallSession,
   CallSignalType,
   CallType,
   ChatTheme,
@@ -33,6 +34,19 @@ import {
   isSafeDuringProductionLaunchHold,
 } from "./launch-gates";
 import {
+  isStagingMemberFeatureRoute,
+  isStagingTestCreditModeEnabled,
+  isStagingTesterEmail,
+  isStagingTesterModeEnabled,
+} from "./staging-features";
+import {
+  getStagingTestWalletOverview,
+  isStagingTestWalletRequestId,
+  listStagingTestWalletAdminData,
+  requestStagingTestWalletCredit,
+  reviewStagingTestWalletCreditRequest,
+} from "./staging-test-wallet";
+import {
   adjustWalletBalance,
   assertAccountNotBanned,
   findWalletAccountByAppUserId,
@@ -48,22 +62,37 @@ import {
   persistInitialAdminBootstrap,
   revokePersistentAppSessions,
   listAdminWalletData,
+  listPersistentPremiumPaymentRequests,
+  submitPersistentPremiumPaymentRequest,
+  reviewPersistentPremiumPaymentRequest,
   createPersistentUserReport,
   listPersistentUserReports,
   reviewPersistentUserReport,
   resolvePersistentAppAccount,
+  searchPersistentFriendAccounts,
   getPersistentAppAccountsByIds,
+  cleanupPersistentStaleFriendCalls,
+  getPersistentActiveFriendCallForUser,
+  getPersistentCallSignalCursor,
+  getPersistentLatestFriendCallForUser,
+  listPersistentFriendCallHistory,
+  listPersistentFriendCallSignalsAfter,
+  startPersistentFriendCall,
+  transitionPersistentFriendCall,
+  createPersistentFriendCallSignal,
+  listPersistentAppAccountsForAdmin,
   listPersistentFriendshipsForUser,
   listPersistentBlocksForUser,
   listPersistentlyBannedAppAccountIds,
   requestPersistentFriendship,
   respondPersistentFriendship,
+  cancelPersistentFriendRequest,
+  removePersistentFriendship,
   createPersistentUserBlock,
   removePersistentUserBlock,
   listPersistentDirectMessages,
   sendPersistentDirectMessage,
   markPersistentDirectMessagesRead,
-  unsendPersistentDirectMessage,
   createPersistentNotification,
   listPersistentNotifications,
   listPersistentNotificationsPage,
@@ -86,11 +115,6 @@ import {
   getPersistentReferralRecordsForUser,
   getPersistentWebsiteSettings,
   updatePersistentWebsiteSettings,
-  createPersistentPrivacyRequest,
-  listPersistentPrivacyRequests,
-  listPersistentPrivacyRequestsForReview,
-  listPersistentPrivacyRequestEvents,
-  reviewPersistentPrivacyRequest,
 } from "./supabase-admin";
 
 const SESSION_COOKIE_NAME = "gl_session";
@@ -165,6 +189,34 @@ async function requestTargetsAllowlistedAdmin(request: Request): Promise<boolean
   try {
     const body = await readJson<{ email?: unknown }>(request.clone());
     return isConfiguredAdminEmail(normalizedEmail(body.email));
+  } catch {
+    return false;
+  }
+}
+
+function isAllowlistedStagingLoginEmail(email: unknown): boolean {
+  if (process.env["STAGING_LOGIN_ENABLED"] !== "true") return false;
+  return emailMatchesAllowlist(normalizedEmail(email), process.env["STAGING_LOGIN_EMAILS"]);
+}
+
+function isAllowlistedStagingSignupEmail(email: unknown): boolean {
+  if (!isAllowlistedStagingLoginEmail(email)) return false;
+  return process.env["STAGING_TEST_SIGNUP_ENABLED"] === "true";
+}
+
+async function requestTargetsAllowlistedStagingLogin(request: Request): Promise<boolean> {
+  try {
+    const body = await readJson<{ email?: unknown }>(request.clone());
+    return isAllowlistedStagingLoginEmail(body.email);
+  } catch {
+    return false;
+  }
+}
+
+async function requestTargetsAllowlistedStagingSignup(request: Request): Promise<boolean> {
+  try {
+    const body = await readJson<{ email?: unknown }>(request.clone());
+    return isAllowlistedStagingSignupEmail(body.email);
   } catch {
     return false;
   }
@@ -336,6 +388,54 @@ async function readJson<T = Record<string, unknown>>(request: Request): Promise<
   }
 }
 
+async function hydratePersistentAccountIfMissing(userId: string): Promise<void> {
+  if (!isPersistentAuthConfigured() || serverStore.users.has(userId)) return;
+  const [account] = await getPersistentAppAccountsByIds([userId]);
+  if (account) {
+    serverStore.hydratePersistentAccount(account.profile_data, account.password_hash);
+  }
+}
+
+async function hydratePersistentCallPeers(
+  viewer: ReturnType<typeof serverStore.requireUser>,
+  calls: CallSession[],
+): Promise<CallSession[]> {
+  if (calls.length === 0) return calls;
+  const peerIds = Array.from(
+    new Set(calls.map((call) => (call.callerId === viewer.id ? call.calleeId : call.callerId))),
+  );
+  const accounts = await getPersistentAppAccountsByIds(peerIds);
+  const available = new Set(accounts.map((account) => account.app_user_id));
+  for (const account of accounts) {
+    serverStore.hydratePersistentAccount(account.profile_data, account.password_hash);
+  }
+  return calls.map((call) => {
+    const peerId = call.callerId === viewer.id ? call.calleeId : call.callerId;
+    if (!available.has(peerId)) return call;
+    return { ...call, peer: serverStore.getPublicUserSummary(viewer, peerId) };
+  });
+}
+
+function safePaymentBankDraft(value: Record<string, unknown>): Record<string, unknown> {
+  return {
+    ...value,
+    upiEnabled: false,
+    gatewayEnabled: false,
+    walletEnabled: true,
+    bankTransferEnabled: false,
+    bankAccountHolderName: "",
+    bankName: "",
+    bankAccountNumber: "",
+    maskedBankAccountNumber: "",
+    bankIfscCode: "",
+    bankAccountType: "",
+    bankBranchName: "",
+    bankInstructions: "",
+    minTopupInr: 0,
+    quickTopupAmounts: [],
+  };
+}
+
 async function restorePersistentSession(token: string | null): Promise<void> {
   if (!token || !isPersistentAuthConfigured()) return;
   const saved = await findPersistentAppSession(token);
@@ -396,7 +496,6 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     "/api/wallet/topup/order",
     "/api/wallet/topup/test-confirm",
     "/api/wallet/topup/upi",
-    "/api/premium/requests",
   ]);
   if (method === "POST" && removedGatewayRoutes.has(path)) {
     return jsonResponse(
@@ -409,10 +508,7 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     );
   }
 
-  if (
-    method === "PATCH" &&
-    (path === "/api/admin/premium-settings" || path === "/api/admin/website-settings/payments_bank")
-  ) {
+  if (method === "PATCH" && path === "/api/admin/premium-settings") {
     return jsonResponse(
       {
         error: "Gateway, UPI, QR, and bank payment settings have been removed.",
@@ -429,11 +525,26 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     method === "POST" &&
     path === "/api/auth/login" &&
     (await requestTargetsAllowlistedAdmin(request));
+  const allowlistedStagingLoginDuringHold =
+    isProductionLaunchHeld() &&
+    method === "POST" &&
+    path === "/api/auth/login" &&
+    (await requestTargetsAllowlistedStagingLogin(request));
+  const allowlistedStagingSignupDuringHold =
+    isProductionLaunchHeld() &&
+    method === "POST" &&
+    path === "/api/auth/signup" &&
+    (await requestTargetsAllowlistedStagingSignup(request));
+  const stagingMemberFeatureDuringHold =
+    isProductionLaunchHeld() && isStagingMemberFeatureRoute(method, path);
 
   if (
     isProductionLaunchHeld() &&
     !isSafeDuringProductionLaunchHold(method, path) &&
-    !allowlistedAdminLoginDuringHold
+    !allowlistedAdminLoginDuringHold &&
+    !allowlistedStagingLoginDuringHold &&
+    !allowlistedStagingSignupDuringHold &&
+    !stagingMemberFeatureDuringHold
   ) {
     return jsonResponse(
       {
@@ -451,8 +562,10 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
   const isPaymentMutation =
     path === "/api/premium/pay-wallet" ||
     path.startsWith("/api/admin/wallet/transactions/") ||
-    path.startsWith("/api/admin/premium-requests/") ||
-    (path.startsWith("/api/admin/users/") && path.endsWith("/premium")) ||
+    (path.startsWith("/api/admin/users/") &&
+      path.endsWith("/premium") &&
+      !isPersistentAuthConfigured() &&
+      !isStagingTesterModeEnabled()) ||
     (path.startsWith("/api/admin/referrals/") && path.endsWith("/reverse")) ||
     (!isPersistentAuthConfigured() &&
       ((method === "POST" && path === "/api/groups") ||
@@ -814,6 +927,13 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         interests?: string[];
         referralCode?: string;
       }>(request);
+      if (isProductionLaunchHeld() && !isAllowlistedStagingSignupEmail(body.email)) {
+        throw new AppError(
+          403,
+          "Staging sign-up is limited to configured test email addresses.",
+          "STAGING_SIGNUP_NOT_ALLOWED",
+        );
+      }
       if (body.referralCode !== undefined && typeof body.referralCode !== "string") {
         throw new AppError(400, "The referral code must be text.", "INVALID_REFERRAL");
       }
@@ -885,7 +1005,8 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       if (
         isProductionLaunchHeld() &&
         result.user.role !== "admin" &&
-        result.user.role !== "super_admin"
+        result.user.role !== "super_admin" &&
+        !isAllowlistedStagingLoginEmail(body.email)
       ) {
         serverStore.logout(result.token);
         throw new AppError(
@@ -1005,6 +1126,17 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     const currentUser = serverStore.requireUser(token);
     persistenceUserIds.add(currentUser.id);
     await assertAccountNotBanned(currentUser.email);
+    if (
+      isProductionLaunchHeld() &&
+      isStagingMemberFeatureRoute(method, path) &&
+      !isStagingTesterEmail(currentUser.email)
+    ) {
+      throw new AppError(
+        403,
+        "This member feature is available only to allowlisted staging testers.",
+        "STAGING_TESTER_NOT_ALLOWLISTED",
+      );
+    }
     const isWebsiteSettingsAdminRoute =
       (method === "GET" && path === "/api/admin/website-settings") ||
       (method === "POST" && /^\/api\/admin\/website-settings\/restore\/[^/]+$/.test(path)) ||
@@ -1038,19 +1170,20 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       );
     }
 
-    if (isPersistentAuthConfigured() && ["POST", "PUT", "PATCH", "DELETE"].includes(method)) {
+    const shouldApplyAccountRateLimit =
+      ["POST", "PUT", "PATCH", "DELETE"].includes(method) ||
+      (method === "GET" && path === "/api/friends/search");
+    if (isPersistentAuthConfigured() && shouldApplyAccountRateLimit) {
       const policy =
-        path.includes("/messages") || path.includes("/direct-messages")
-          ? { scope: "message-write-user", limit: 15, windowSeconds: 60 }
-          : path.startsWith("/api/reports") || path.endsWith("/report")
-            ? { scope: "report-write-user", limit: 5, windowSeconds: 60 * 60 }
-            : path === "/api/wallet/credit-requests"
-              ? { scope: "wallet-request-user", limit: 3, windowSeconds: 60 * 60 }
-              : path === "/api/privacy/requests"
-                ? { scope: "privacy-request-user", limit: 3, windowSeconds: 24 * 60 * 60 }
-                : /^\/api\/admin\/privacy-requests\/[^/]+$/.test(path)
-                  ? { scope: "privacy-review-user", limit: 20, windowSeconds: 60 }
-                  : { scope: "mutation-write-user", limit: 60, windowSeconds: 60 };
+        method === "GET" && path === "/api/friends/search"
+          ? { scope: "friend-search-user", limit: 30, windowSeconds: 60 }
+          : path.includes("/messages") || path.includes("/direct-messages")
+            ? { scope: "message-write-user", limit: 15, windowSeconds: 60 }
+            : path.startsWith("/api/reports") || path.endsWith("/report")
+              ? { scope: "report-write-user", limit: 5, windowSeconds: 60 * 60 }
+              : path === "/api/wallet/credit-requests"
+                ? { scope: "wallet-request-user", limit: 3, windowSeconds: 60 * 60 }
+                : { scope: "mutation-write-user", limit: 60, windowSeconds: 60 };
       const limit = await consumeApiRateLimit({
         ...policy,
         identifier: currentUser.id,
@@ -1081,109 +1214,6 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       serverStore.logoutAll(currentUser.id);
       return jsonResponse({ ok: true }, 200, {
         "set-cookie": buildSessionCookie(request, "", 0),
-      });
-    }
-
-    if (path === "/api/privacy/requests" || path === "/api/privacy/export") {
-      if (currentUser.isGuest || !currentUser.email) {
-        throw new AppError(
-          401,
-          "Sign in to a registered GirlLoop account to manage privacy requests.",
-          "ACCOUNT_REQUIRED",
-        );
-      }
-      if (!isPersistentAuthConfigured()) {
-        throw new AppError(
-          503,
-          "Privacy request storage is temporarily unavailable.",
-          "PRIVACY_STORAGE_UNAVAILABLE",
-        );
-      }
-    }
-
-    if (method === "GET" && path === "/api/privacy/requests") {
-      const requests = await listPersistentPrivacyRequests(currentUser.id);
-      return jsonResponse({ requests }, 200, {
-        "cache-control": "private, no-store, max-age=0",
-        pragma: "no-cache",
-      });
-    }
-
-    if (method === "POST" && path === "/api/privacy/requests") {
-      const body = await readJson<{ requestType?: unknown }>(request);
-      if (
-        !body ||
-        typeof body !== "object" ||
-        Array.isArray(body) ||
-        Object.keys(body).some((key) => key !== "requestType") ||
-        (body.requestType !== "access_export" && body.requestType !== "deletion")
-      ) {
-        throw new AppError(400, "Choose a valid privacy request type.", "INVALID_PRIVACY_REQUEST");
-      }
-      const result = await createPersistentPrivacyRequest({
-        userId: currentUser.id,
-        requestType: body.requestType,
-      });
-      return jsonResponse(
-        { request: result.request, alreadyOpen: !result.created },
-        result.created ? 201 : 200,
-        { "cache-control": "private, no-store, max-age=0" },
-      );
-    }
-
-    if (method === "GET" && path === "/api/privacy/export") {
-      const limit = await consumeApiRateLimit({
-        scope: "privacy-export-user",
-        identifier: currentUser.id,
-        limit: 3,
-        windowSeconds: 24 * 60 * 60,
-      });
-      if (!limit.allowed) {
-        return jsonResponse(
-          {
-            error: "You have downloaded your account export recently. Please try again later.",
-            code: "RATE_LIMITED",
-          },
-          429,
-          { "retry-after": String(limit.retryAfterSeconds) },
-        );
-      }
-
-      const profile = serverStore.getProfile(currentUser);
-      const exportData = {
-        schemaVersion: 1,
-        exportedAt: new Date().toISOString(),
-        scope:
-          "This basic export contains only your own account profile and settings. It does not include private messages, group content, safety reports, moderation data, financial records, operational logs, or information about other members. The age group shown is self-declared and is not provider-verified age assurance.",
-        account: {
-          id: profile.id,
-          email: profile.email,
-          createdAt: profile.createdAt,
-        },
-        profile: {
-          username: profile.username,
-          bio: profile.bio,
-          avatarUrl: profile.avatarUrl,
-          ageGroup: profile.ageGroup,
-          ageYears: profile.ageYears ?? null,
-          gender: profile.gender,
-          profileIdentity: profile.profileIdentity,
-          profileIdentityCustom: profile.profileIdentityCustom,
-          showIdentityOnProfile: profile.showIdentityOnProfile,
-          interests: profile.interests,
-          preferredLanguages: profile.preferredLanguages,
-          preferredMatchGender: profile.preferredMatchGender,
-          preferredMatchAgeRange: profile.preferredMatchAgeRange,
-          chatTheme: profile.chatTheme,
-          profileTheme: profile.profileTheme,
-        },
-        privacySettings: profile.privacySettings,
-        notificationPreferences: profile.notificationPreferences,
-      };
-      return jsonResponse(exportData, 200, {
-        "cache-control": "private, no-store, max-age=0",
-        pragma: "no-cache",
-        "content-disposition": 'attachment; filename="girlloop-account-export.json"',
       });
     }
 
@@ -1252,7 +1282,15 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
 
     // ==================== PREMIUM MEMBERSHIP & SUPPORT ====================
     if (method === "GET" && path === "/api/premium/overview") {
-      return jsonResponse(serverStore.getPremiumOverviewForUser(currentUser));
+      const overview = serverStore.getPremiumOverviewForUser(currentUser);
+      if (isPersistentAuthConfigured()) {
+        const requests = await listPersistentPremiumPaymentRequests();
+        return jsonResponse({
+          ...overview,
+          requests: requests.filter((item) => item.userId === currentUser.id),
+        });
+      }
+      return jsonResponse(overview);
     }
 
     if (method === "POST" && path === "/api/premium/requests") {
@@ -1261,6 +1299,39 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         kind?: "subscription" | "renewal";
         paymentApp?: string;
       }>(request);
+      if (isPersistentAuthConfigured()) {
+        const settings = serverStore.getPremiumSettings();
+        if (!settings.premiumEnabled) {
+          throw new AppError(
+            403,
+            "Premium subscriptions are temporarily paused by an administrator.",
+            "PREMIUM_PAUSED",
+          );
+        }
+        const cleanUtr = (body.utrNumber ?? "").trim().toUpperCase().replace(/\s+/g, "");
+        if (!/^[A-Z0-9]{10,24}$/.test(cleanUtr)) {
+          throw new AppError(
+            400,
+            "Please enter a valid 12-digit UTR or 10–24 character UPI transaction reference.",
+            "INVALID_UTR",
+          );
+        }
+        const isActive =
+          currentUser.premiumStatus === "active" &&
+          Boolean(currentUser.premiumExpiresAt) &&
+          Date.parse(currentUser.premiumExpiresAt) > Date.now();
+        const result = await submitPersistentPremiumPaymentRequest({
+          userId: currentUser.id,
+          utrNumber: cleanUtr,
+          amountInr: settings.priceInr,
+          kind:
+            body.kind === "renewal" || isActive || currentUser.premiumStatus === "expired"
+              ? "renewal"
+              : "subscription",
+          ...(body.paymentApp !== undefined ? { paymentApp: body.paymentApp } : {}),
+        });
+        return jsonResponse(result, 201);
+      }
       const result = serverStore.submitPremiumPaymentRequest(currentUser, {
         utrNumber: body.utrNumber ?? "",
         ...(body.kind !== undefined ? { kind: body.kind } : {}),
@@ -1313,6 +1384,68 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
           ...(onlineOnly ? { onlineOnly } : {}),
         }),
       );
+    }
+
+    if (method === "GET" && path === "/api/friends/search") {
+      const query = (url.searchParams.get("q") ?? "").trim();
+      if (query.length < 2 || query.length > 40) {
+        throw new AppError(
+          400,
+          "Enter a username prefix between 2 and 40 characters.",
+          "INVALID_SEARCH_QUERY",
+        );
+      }
+
+      const rawLimit = Number(url.searchParams.get("limit") ?? "20");
+      const rawOffset = Number(url.searchParams.get("offset") ?? "0");
+      if (
+        !Number.isInteger(rawLimit) ||
+        rawLimit < 1 ||
+        rawLimit > 50 ||
+        !Number.isInteger(rawOffset) ||
+        rawOffset < 0 ||
+        rawOffset > 5000
+      ) {
+        throw new AppError(400, "Invalid search page.", "INVALID_SEARCH_PAGE");
+      }
+
+      const limit = rawLimit;
+      const offset = rawOffset;
+      if (!isPersistentAuthConfigured()) {
+        const eligible = serverStore
+          .getDiscovery(currentUser)
+          .users.filter((person) => person.username.toLowerCase().startsWith(query.toLowerCase()))
+          .sort((left, right) => left.username.localeCompare(right.username));
+        const page = eligible.slice(offset, offset + limit);
+        return jsonResponse({
+          users: page,
+          nextOffset: offset + page.length,
+          hasMore: offset + page.length < eligible.length,
+        });
+      }
+
+      const matches = await searchPersistentFriendAccounts(
+        currentUser.id,
+        query,
+        limit + 1,
+        offset,
+      );
+      const page = matches.slice(0, limit);
+      const bannedIds = await listPersistentlyBannedAppAccountIds(
+        page.map((account) => account.app_user_id),
+      );
+      const users: Array<ReturnType<typeof serverStore.getPublicUserSummary>> = [];
+      for (const account of page) {
+        if (bannedIds.has(account.app_user_id)) continue;
+        serverStore.hydratePersistentAccount(account.profile_data, account.password_hash);
+        users.push(serverStore.getPublicUserSummary(currentUser, account.app_user_id));
+      }
+
+      return jsonResponse({
+        users,
+        nextOffset: matches.length > limit ? offset + limit : null,
+        hasMore: matches.length > limit,
+      });
     }
 
     if (method === "GET" && path === "/api/friends") {
@@ -1379,12 +1512,16 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
 
     if (method === "POST" && path === "/api/friends/request") {
       const body = await readJson<{ target?: string }>(request);
+      const target = typeof body.target === "string" ? body.target.trim() : "";
+      if (!target) {
+        throw new AppError(400, "Choose a user to add.", "INVALID_TARGET");
+      }
       if (!isPersistentAuthConfigured()) {
-        const item = serverStore.sendFriendRequest(currentUser, body.target ?? "");
+        const item = serverStore.sendFriendRequest(currentUser, target);
         return jsonResponse({ request: item }, 201);
       }
 
-      const account = await resolvePersistentAppAccount(body.target ?? "");
+      const account = await resolvePersistentAppAccount(target);
       if (!account) throw new AppError(404, "User not found.", "USER_NOT_FOUND");
       serverStore.hydratePersistentAccount(account.profile_data, account.password_hash);
       const friendship = await requestPersistentFriendship(currentUser.id, account.app_user_id);
@@ -1396,10 +1533,10 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
             recipientUserId: account.app_user_id,
             type: "friend_request",
             title: "New friend request",
-            body: `${currentUser.username} sent you a friend request.`,
+            body: currentUser.username + " sent you a friend request.",
             targetUrl: "/friends",
             metadata: { requesterId: currentUser.id, friendshipId: friendship.id },
-            dedupeKey: `friend-request:${friendship.id}`,
+            dedupeKey: "friend-request:" + friendship.id,
           });
           serverStore.publishPersistentNotification(notification);
         } catch (notificationError) {
@@ -1423,7 +1560,10 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       const body = await readJson<{ friendshipId?: string; action?: "accept" | "decline" }>(
         request,
       );
-      const action = body.action === "accept" ? "accept" : "decline";
+      if (body.action !== "accept" && body.action !== "decline") {
+        throw new AppError(400, "Choose accept or decline.", "INVALID_ACTION");
+      }
+      const action = body.action;
       if (!isPersistentAuthConfigured()) {
         serverStore.respondFriendRequest(currentUser, body.friendshipId ?? "", action);
         return jsonResponse({ ok: true });
@@ -1442,14 +1582,57 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       return jsonResponse({ ok: true });
     }
 
-    if (method === "POST" && path === "/api/friends/block") {
-      const body = await readJson<{ userId?: string }>(request);
+    if (method === "POST" && path === "/api/friends/cancel") {
+      const body = await readJson<{ friendshipId?: string }>(request);
+      const friendshipId = typeof body.friendshipId === "string" ? body.friendshipId.trim() : "";
+      if (!friendshipId) {
+        throw new AppError(400, "Choose an outgoing request to cancel.", "INVALID_REQUEST");
+      }
       if (!isPersistentAuthConfigured()) {
-        serverStore.blockUser(currentUser, body.userId ?? "");
+        serverStore.cancelFriendRequest(currentUser, friendshipId);
         return jsonResponse({ ok: true });
       }
 
-      const account = await resolvePersistentAppAccount(body.userId ?? "");
+      const friendship = await cancelPersistentFriendRequest({
+        friendshipId,
+        requesterUserId: currentUser.id,
+      });
+      serverStore.notifyPersistentFriendshipChanged(currentUser.id, friendship.addressee_user_id);
+      return jsonResponse({ ok: true });
+    }
+
+    if (method === "POST" && path === "/api/friends/remove") {
+      const body = await readJson<{ userId?: string }>(request);
+      const friendUserId = typeof body.userId === "string" ? body.userId.trim() : "";
+      if (!friendUserId || friendUserId === currentUser.id) {
+        throw new AppError(400, "Choose another account to remove.", "INVALID_TARGET");
+      }
+      if (!isPersistentAuthConfigured()) {
+        serverStore.removeFriend(currentUser, friendUserId);
+        return jsonResponse({ ok: true });
+      }
+
+      const friendship = await removePersistentFriendship(currentUser.id, friendUserId);
+      const otherId =
+        friendship.requester_user_id === currentUser.id
+          ? friendship.addressee_user_id
+          : friendship.requester_user_id;
+      serverStore.notifyPersistentFriendshipChanged(currentUser.id, otherId);
+      return jsonResponse({ ok: true });
+    }
+
+    if (method === "POST" && path === "/api/friends/block") {
+      const body = await readJson<{ userId?: string }>(request);
+      const targetId = typeof body.userId === "string" ? body.userId.trim() : "";
+      if (!targetId || targetId === currentUser.id) {
+        throw new AppError(400, "Choose another account to block.", "INVALID_TARGET");
+      }
+      if (!isPersistentAuthConfigured()) {
+        serverStore.blockUser(currentUser, targetId);
+        return jsonResponse({ ok: true });
+      }
+
+      const account = await resolvePersistentAppAccount(targetId);
       if (!account) throw new AppError(404, "User not found.", "USER_NOT_FOUND");
       serverStore.hydratePersistentAccount(account.profile_data, account.password_hash);
       await createPersistentUserBlock(currentUser.id, account.app_user_id);
@@ -1459,12 +1642,16 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
 
     if (method === "POST" && path === "/api/friends/unblock") {
       const body = await readJson<{ userId?: string }>(request);
+      const targetId = typeof body.userId === "string" ? body.userId.trim() : "";
+      if (!targetId || targetId === currentUser.id) {
+        throw new AppError(400, "Choose another account to unblock.", "INVALID_TARGET");
+      }
       if (!isPersistentAuthConfigured()) {
-        serverStore.unblockUser(currentUser, body.userId ?? "");
+        serverStore.unblockUser(currentUser, targetId);
         return jsonResponse({ ok: true });
       }
 
-      const account = await resolvePersistentAppAccount(body.userId ?? "");
+      const account = await resolvePersistentAppAccount(targetId);
       if (!account) throw new AppError(404, "User not found.", "USER_NOT_FOUND");
       await removePersistentUserBlock(currentUser.id, account.app_user_id);
       serverStore.unblockUser(currentUser, account.app_user_id);
@@ -1472,35 +1659,14 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     }
 
     // ==================== DIRECT MESSAGES ====================
-    const dmReadMatch = path.match(/^\/api\/messages\/([^/]+)\/read$/);
+    const dmReadMatch = path.match(new RegExp("^/api/messages/([^/]+)/read$"));
     if (method === "POST" && dmReadMatch && dmReadMatch[1]) {
       const friendId = decodeURIComponent(dmReadMatch[1]);
       if (!isPersistentAuthConfigured()) {
-        throw new AppError(
-          503,
-          "Message read receipts require persistent message storage.",
-          "PERSISTENCE_REQUIRED",
-        );
+        throw new AppError(503, "Message read receipts require persistent message storage.", "PERSISTENCE_REQUIRED");
       }
       await markPersistentDirectMessagesRead(currentUser.id, friendId);
       return jsonResponse({ ok: true });
-    }
-
-    const dmUnsendMatch = path.match(/^\/api\/messages\/([^/]+)\/([^/]+)$/);
-    if (method === "DELETE" && dmUnsendMatch && dmUnsendMatch[1] && dmUnsendMatch[2]) {
-      if (!isPersistentAuthConfigured()) {
-        throw new AppError(
-          503,
-          "Message unsend requires persistent message storage.",
-          "PERSISTENCE_REQUIRED",
-        );
-      }
-      const message = await unsendPersistentDirectMessage({
-        senderUserId: currentUser.id,
-        friendUserId: decodeURIComponent(dmUnsendMatch[1]),
-        messageId: decodeURIComponent(dmUnsendMatch[2]),
-      });
-      return jsonResponse({ message });
     }
 
     const dmMatch = path.match(/^\/api\/messages\/([^/]+)$/);
@@ -1594,12 +1760,21 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       const encoder = new TextEncoder();
       let unsubscribe: (() => void) | null = null;
       let pingTimer: ReturnType<typeof setInterval> | null = null;
+      let callPollTimer: ReturnType<typeof setInterval> | null = null;
+      let disposed = false;
+      let polling = false;
+      let lastCallSignature: string | null = null;
+      let lastSignalId = 0;
 
       const stream = new ReadableStream({
         start(controller) {
-          const send = (data: unknown) => {
+          const send = (data: unknown, eventId?: number) => {
             try {
-              controller.enqueue(encoder.encode(`data: ${JSON.stringify(data)}\n\n`));
+              const idLine =
+                eventId !== undefined && Number.isSafeInteger(eventId) && eventId > 0
+                  ? "id: " + eventId + "\n"
+                  : "";
+              controller.enqueue(encoder.encode(idLine + "data: " + JSON.stringify(data) + "\n\n"));
             } catch {
               // ignore
             }
@@ -1613,10 +1788,91 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
               // ignore
             }
           }, 15000);
+
+          if (isPersistentAuthConfigured()) {
+            const pollPersistentEvents = async () => {
+              if (disposed || polling) return;
+              polling = true;
+              try {
+                const latest = await getPersistentLatestFriendCallForUser(currentUser.id);
+                if (latest) {
+                  const call = latest.call;
+                  const signature = [
+                    call.id,
+                    call.status,
+                    call.answeredAt ?? "",
+                    call.endedAt ?? "",
+                  ].join(":");
+                  if (signature !== lastCallSignature) {
+                    const [enriched] = await hydratePersistentCallPeers(currentUser, [call]);
+                    const isIncomingCall =
+                      call.calleeId === currentUser.id &&
+                      (call.status === "calling" || call.status === "ringing") &&
+                      (lastCallSignature === null || !lastCallSignature.startsWith(call.id + ":"));
+                    if (isIncomingCall && enriched.peer) {
+                      send({ type: "call:incoming", call: enriched, caller: enriched.peer });
+                    } else {
+                      send({ type: "call:state", call: enriched });
+                    }
+                    lastCallSignature = signature;
+                  }
+                } else {
+                  lastCallSignature = null;
+                }
+
+                const pendingSignals = await listPersistentFriendCallSignalsAfter(
+                  currentUser.id,
+                  lastSignalId,
+                  100,
+                );
+                for (const entry of pendingSignals) {
+                  if (entry.id <= lastSignalId) continue;
+                  send({ type: "call:signal", signal: entry.signal }, entry.id);
+                  lastSignalId = entry.id;
+                }
+              } catch (error) {
+                console.warn("[realtime] Persistent call event polling failed", {
+                  code: error instanceof AppError ? error.code : "UNKNOWN",
+                });
+              } finally {
+                polling = false;
+              }
+            };
+
+            const initializePersistentStream = async () => {
+              const requestedCursor =
+                request.headers.get("last-event-id") ?? url.searchParams.get("lastEventId");
+              const parsedCursor =
+                requestedCursor && /^\d+$/.test(requestedCursor) ? Number(requestedCursor) : null;
+              try {
+                lastSignalId =
+                  parsedCursor !== null && Number.isSafeInteger(parsedCursor)
+                    ? parsedCursor
+                    : await getPersistentCallSignalCursor(currentUser.id);
+              } catch (error) {
+                console.warn("[realtime] Call signal cursor could not be loaded", {
+                  code: error instanceof AppError ? error.code : "UNKNOWN",
+                });
+                lastSignalId = 0;
+              }
+
+              if (disposed) return;
+              await pollPersistentEvents();
+              if (!disposed) {
+                callPollTimer = setInterval(() => {
+                  void pollPersistentEvents();
+                }, 1200);
+              }
+            };
+
+            void initializePersistentStream();
+          }
         },
         cancel() {
+          disposed = true;
           if (unsubscribe) unsubscribe();
           if (pingTimer) clearInterval(pingTimer);
+          if (callPollTimer) clearInterval(callPollTimer);
         },
       });
 
@@ -1637,21 +1893,72 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     }
 
     if (method === "GET" && path === "/api/calls/active") {
+      if (isPersistentAuthConfigured()) {
+        await cleanupPersistentStaleFriendCalls(currentUser.id);
+        const call = await getPersistentActiveFriendCallForUser(currentUser.id);
+        const [enriched] = call ? await hydratePersistentCallPeers(currentUser, [call]) : [];
+        return jsonResponse({ call: enriched ?? null });
+      }
       return jsonResponse({ call: serverStore.getActiveCall(currentUser) });
     }
 
     if (method === "GET" && path === "/api/calls/history") {
       const friendId = url.searchParams.get("friendId") ?? undefined;
+      if (isPersistentAuthConfigured()) {
+        const calls = await listPersistentFriendCallHistory(currentUser.id, friendId);
+        return jsonResponse({
+          calls: await hydratePersistentCallPeers(currentUser, calls),
+        });
+      }
       return jsonResponse({ calls: serverStore.getCallHistory(currentUser, friendId) });
     }
 
     if (method === "POST" && path === "/api/calls/start") {
       const body = await readJson<{ calleeId?: string; callType?: CallType }>(request);
-      const call = serverStore.startCall(
-        currentUser,
-        body.calleeId ?? "",
-        body.callType === "video" ? "video" : "audio",
-      );
+      const calleeId = typeof body.calleeId === "string" ? body.calleeId.trim() : "";
+      if (!calleeId || calleeId.length > 80) {
+        throw new AppError(400, "Choose a friend to call.", "INVALID_TARGET");
+      }
+      if (body.callType !== "audio" && body.callType !== "video") {
+        throw new AppError(400, "Call type must be audio or video.", "INVALID_CALL_TYPE");
+      }
+
+      if (isPersistentAuthConfigured()) {
+        const account = await resolvePersistentAppAccount(calleeId);
+        if (!account) throw new AppError(404, "Friend not found.", "USER_NOT_FOUND");
+
+        const bannedIds = await listPersistentlyBannedAppAccountIds([account.app_user_id]);
+        if (bannedIds.has(account.app_user_id)) {
+          throw new AppError(404, "Friend not found.", "USER_NOT_FOUND");
+        }
+
+        const settings = serverStore.getCallingSettings();
+        if (body.callType === "audio" && !settings.audioCallingEnabled) {
+          throw new AppError(
+            403,
+            "Audio calling is currently disabled by an admin.",
+            "AUDIO_DISABLED",
+          );
+        }
+        if (body.callType === "video" && !settings.videoCallingEnabled) {
+          throw new AppError(
+            403,
+            "Video calling is currently disabled by an admin.",
+            "VIDEO_DISABLED",
+          );
+        }
+
+        const call = await startPersistentFriendCall(
+          currentUser.id,
+          account.app_user_id,
+          body.callType,
+          settings.maxRingSeconds,
+        );
+        const [enriched] = await hydratePersistentCallPeers(currentUser, [call]);
+        return jsonResponse({ call: enriched ?? call }, 201);
+      }
+
+      const call = serverStore.startCall(currentUser, calleeId, body.callType);
       return jsonResponse({ call }, 201);
     }
 
@@ -1661,6 +1968,39 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     if (method === "POST" && callActionMatch && callActionMatch[1] && callActionMatch[2]) {
       const callId = decodeURIComponent(callActionMatch[1]);
       const action = callActionMatch[2];
+
+      if (isPersistentAuthConfigured()) {
+        if (action === "signal") {
+          const body = await readJson<{
+            signalType?: CallSignalType;
+            payload?: Record<string, unknown>;
+          }>(request);
+          if (!body.signalType) {
+            throw new AppError(400, "signalType is required.", "MISSING_SIGNAL_TYPE");
+          }
+          const payload = body.payload ?? {};
+          serverStore.validateFriendCallSignal(body.signalType, payload);
+          await createPersistentFriendCallSignal(callId, currentUser.id, body.signalType, payload);
+          return jsonResponse({ ok: true });
+        }
+
+        let endReason: string | undefined;
+        if (action === "end") {
+          const body = await readJson<{ reason?: string }>(request).catch(() => ({
+            reason: "hangup",
+          }));
+          endReason = body.reason;
+        }
+        const call = await transitionPersistentFriendCall(
+          currentUser.id,
+          callId,
+          action as
+            "ringing" | "accept" | "decline" | "end" | "heartbeat" | "reconnecting" | "connected",
+          endReason,
+        );
+        const [enriched] = await hydratePersistentCallPeers(currentUser, [call]);
+        return jsonResponse({ call: enriched ?? call });
+      }
 
       if (action === "ringing") {
         return jsonResponse({ call: serverStore.markRinging(currentUser, callId) });
@@ -1862,6 +2202,15 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       if (currentUser.isGuest) {
         throw new AppError(401, "Create an account to use the wallet.", "REGISTRATION_REQUIRED");
       }
+      if (isStagingTestCreditModeEnabled()) {
+        return jsonResponse(
+          getStagingTestWalletOverview({
+            email: currentUser.email,
+            userId: currentUser.id,
+            username: currentUser.username,
+          }),
+        );
+      }
       return jsonResponse(await getWalletOverviewData(currentUser.email));
     }
 
@@ -1873,13 +2222,37 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
           "REGISTRATION_REQUIRED",
         );
       }
-      const body = await readJson<{ amountInr?: number; reason?: string }>(request);
+      const body = await readJson<{
+        amountInr?: number;
+        reason?: string;
+        utrNumber?: string;
+      }>(request);
+      const cleanUtr = (body.utrNumber ?? "").trim().toUpperCase().replace(/\s+/g, "");
+      if (!/^[A-Z0-9]{10,24}$/.test(cleanUtr)) {
+        throw new AppError(
+          400,
+          "Please enter a valid 10–24 character UTR / UPI transaction reference.",
+          "INVALID_UTR",
+        );
+      }
+      if (isStagingTestCreditModeEnabled()) {
+        const requestItem = requestStagingTestWalletCredit({
+          email: currentUser.email,
+          userId: currentUser.id,
+          username: currentUser.username,
+          amountInr: Number(body.amountInr ?? 0),
+          reason: body.reason ?? "",
+          utrNumber: cleanUtr,
+        });
+        return jsonResponse({ request: requestItem }, 201);
+      }
       const creditRequest = await requestWalletCredit({
         email: currentUser.email,
         userId: currentUser.id,
         username: currentUser.username,
         amountInr: Number(body.amountInr ?? 0),
         reason: body.reason ?? "",
+        utrNumber: cleanUtr,
       });
       return jsonResponse({ request: creditRequest }, 201);
     }
@@ -2094,13 +2467,54 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         reason?: string;
         details?: string;
       }>(request);
+      const source = body.source ?? "friend_call";
+      if (!["friend_call", "random_video", "profile"].includes(source)) {
+        throw new AppError(400, "Invalid report source.", "INVALID_SOURCE");
+      }
+      if (typeof body.reportedUserId !== "string" || !body.reportedUserId.trim()) {
+        throw new AppError(400, "Choose a user to report.", "INVALID_TARGET");
+      }
+      if (body.reportedUserId.trim() === currentUser.id) {
+        throw new AppError(400, "You cannot report yourself.", "INVALID_TARGET");
+      }
+      if (
+        typeof body.reason !== "string" ||
+        !body.reason.trim() ||
+        body.reason.trim().length > 120
+      ) {
+        throw new AppError(400, "Please provide a short report reason.", "INVALID_REASON");
+      }
+      if (body.details !== undefined && typeof body.details !== "string") {
+        throw new AppError(400, "Report details must be text.", "INVALID_DETAILS");
+      }
+      if (typeof body.details === "string" && body.details.trim().length > 1000) {
+        throw new AppError(
+          400,
+          "Report details must be 1000 characters or fewer.",
+          "INVALID_DETAILS",
+        );
+      }
+      if (
+        body.callId !== undefined &&
+        body.callId !== null &&
+        (typeof body.callId !== "string" || body.callId.length > 120)
+      ) {
+        throw new AppError(400, "Invalid call reference.", "INVALID_CALL_REFERENCE");
+      }
+      if (
+        body.callType !== undefined &&
+        body.callType !== null &&
+        !["audio", "video", "random_video"].includes(body.callType)
+      ) {
+        throw new AppError(400, "Invalid call type.", "INVALID_CALL_TYPE");
+      }
       const reportInput = {
-        source: body.source ?? "friend_call",
-        reportedUserId: body.reportedUserId ?? "",
+        source,
+        reportedUserId: body.reportedUserId.trim(),
         callId: body.callId ?? null,
         callType: body.callType ?? null,
-        reason: body.reason ?? "",
-        details: body.details ?? "",
+        reason: body.reason.trim(),
+        details: (body.details ?? "").trim(),
       };
       const report = isPersistentAuthConfigured()
         ? await createPersistentUserReport(currentUser, reportInput)
@@ -2126,6 +2540,13 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     }
 
     if (method === "GET" && path === "/api/admin/overview") {
+      if (isPersistentAuthConfigured()) {
+        serverStore.requireSupport(currentUser);
+        const accounts = await listPersistentAppAccountsForAdmin();
+        for (const account of accounts) {
+          serverStore.hydratePersistentAccount(account.profile_data, account.password_hash);
+        }
+      }
       const overview = serverStore.getAdminOverview(currentUser);
       const canReviewGroups =
         currentUser.role === "super_admin" ||
@@ -2141,21 +2562,51 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
             reports: canReviewGroups ? await listPersistentUserReports() : [],
           }
         : {};
-      const isPrivacyOperationsAdmin =
-        currentUser.role === "super_admin" || currentUser.role === "admin";
-      const privacyRequests =
-        isPrivacyOperationsAdmin && isPersistentAuthConfigured()
-          ? await listPersistentPrivacyRequestsForReview()
-          : [];
-      const walletData =
-        currentUser.role === "super_admin" || currentUser.role === "admin"
-          ? await listAdminWalletData()
-          : { wallets: [], walletTransactions: [], walletCreditRequests: [] };
+      const canSeeFinance = currentUser.role === "super_admin" || currentUser.role === "admin";
+      const emptyWalletData = {
+        wallets: [],
+        walletTransactions: [],
+        walletCreditRequests: [],
+      };
+      const persistentWalletData =
+        (canSeeFinance && !isStagingTestCreditModeEnabled() ? await listAdminWalletData() : null) ??
+        emptyWalletData;
+      const stagingWalletData =
+        canSeeFinance && isStagingTestCreditModeEnabled()
+          ? listStagingTestWalletAdminData()
+          : emptyWalletData;
+      const walletData = {
+        wallets: [...persistentWalletData.wallets, ...stagingWalletData.wallets],
+        walletTransactions: [
+          ...persistentWalletData.walletTransactions,
+          ...stagingWalletData.walletTransactions,
+        ],
+        walletCreditRequests: [
+          ...persistentWalletData.walletCreditRequests,
+          ...stagingWalletData.walletCreditRequests,
+        ],
+      };
+      const durablePremiumRequests = isStagingTesterModeEnabled()
+        ? []
+        : isPersistentAuthConfigured() && canSeeFinance
+          ? await listPersistentPremiumPaymentRequests()
+          : overview.premiumRequests;
+      const approvedPremiumRequests = durablePremiumRequests.filter(
+        (item) => item.status === "approved",
+      );
+      const premiumStats = {
+        ...overview.premiumStats,
+        pendingPaymentRequests: durablePremiumRequests.filter((item) => item.status === "pending")
+          .length,
+        approvedPaymentRequests: approvedPremiumRequests.length,
+        totalRevenueInr: approvedPremiumRequests.reduce((sum, item) => sum + item.amountInr, 0),
+      };
       return jsonResponse({
         ...overview,
+        premiumRequests: durablePremiumRequests,
+        premiumStats,
         ...groupData,
         ...walletData,
-        privacyRequests,
         envStatus: getSafeCallingEnvStatus(),
       });
     }
@@ -2197,6 +2648,7 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       if (!body.role) {
         throw new AppError(400, "Role is required.", "MISSING_ROLE");
       }
+      await hydratePersistentAccountIfMissing(targetId);
       const user = serverStore.adminAssignRole(
         currentUser,
         targetId,
@@ -2231,6 +2683,14 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         ageGroup?: AgeGroup;
         role?: UserRole;
       }>(request);
+      if (body.ageGroup !== undefined) {
+        throw new AppError(
+          403,
+          "Age-group changes require verified age assurance and cannot be changed by manual moderation.",
+          "AGE_ASSURANCE_REQUIRED",
+        );
+      }
+      await hydratePersistentAccountIfMissing(targetId);
       const targetBefore = serverStore.users.get(targetId);
       if (!targetBefore) throw new AppError(404, "User not found.", "USER_NOT_FOUND");
       const shouldPersistBan =
@@ -2270,75 +2730,6 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       return jsonResponse({ user });
     }
 
-    const adminPrivacyEventsMatch = path.match(/^\/api\/admin\/privacy-requests\/([^/]+)\/events$/);
-    if (method === "GET" && adminPrivacyEventsMatch && adminPrivacyEventsMatch[1]) {
-      if (currentUser.role !== "admin" && currentUser.role !== "super_admin") {
-        throw new AppError(403, "Privacy operations require administrator access.", "FORBIDDEN");
-      }
-      if (!isPersistentAuthConfigured()) {
-        throw new AppError(
-          503,
-          "Privacy review storage is temporarily unavailable.",
-          "PRIVACY_STORAGE_UNAVAILABLE",
-        );
-      }
-      const requestId = decodeURIComponent(adminPrivacyEventsMatch[1]);
-      const events = await listPersistentPrivacyRequestEvents(requestId);
-      return jsonResponse({ events }, 200, {
-        "cache-control": "private, no-store, max-age=0",
-        pragma: "no-cache",
-      });
-    }
-
-    const adminPrivacyRequestMatch = path.match(/^\/api\/admin\/privacy-requests\/([^/]+)$/);
-    if (method === "PATCH" && adminPrivacyRequestMatch && adminPrivacyRequestMatch[1]) {
-      if (currentUser.role !== "admin" && currentUser.role !== "super_admin") {
-        throw new AppError(403, "Privacy operations require administrator access.", "FORBIDDEN");
-      }
-      if (!isPersistentAuthConfigured()) {
-        throw new AppError(
-          503,
-          "Privacy review storage is temporarily unavailable.",
-          "PRIVACY_STORAGE_UNAVAILABLE",
-        );
-      }
-      const body = await readJson<{ action?: unknown; reasonCode?: unknown }>(request);
-      if (
-        !body ||
-        typeof body !== "object" ||
-        Array.isArray(body) ||
-        Object.keys(body).some((key) => key !== "action" && key !== "reasonCode") ||
-        !["claim", "release", "resume", "await_external_action"].includes(String(body.action))
-      ) {
-        throw new AppError(400, "Invalid privacy review action.", "INVALID_PRIVACY_ACTION");
-      }
-      const action = body.action as "claim" | "release" | "resume" | "await_external_action";
-      const reasonCodes = [
-        "identity_verification_required",
-        "retention_policy_review_required",
-        "legal_hold_review_required",
-        "external_fulfillment_required",
-      ] as const;
-      if (
-        (action === "await_external_action" &&
-          !reasonCodes.includes(body.reasonCode as (typeof reasonCodes)[number])) ||
-        (action !== "await_external_action" && body.reasonCode !== undefined)
-      ) {
-        throw new AppError(400, "Invalid privacy review reason.", "INVALID_PRIVACY_REASON");
-      }
-      const requestItem = await reviewPersistentPrivacyRequest({
-        admin: currentUser,
-        requestId: decodeURIComponent(adminPrivacyRequestMatch[1]),
-        action,
-        ...(action === "await_external_action"
-          ? { reasonCode: body.reasonCode as (typeof reasonCodes)[number] }
-          : {}),
-      });
-      return jsonResponse({ request: requestItem }, 200, {
-        "cache-control": "private, no-store, max-age=0",
-      });
-    }
-
     const adminReportMatch = path.match(/^\/api\/admin\/reports\/([^/]+)$/);
     if (method === "PATCH" && adminReportMatch && adminReportMatch[1]) {
       const reportId = decodeURIComponent(adminReportMatch[1]);
@@ -2349,6 +2740,14 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         restrictRandomVideo?: boolean;
         banUser?: boolean;
       }>(request);
+      for (const flag of [body.restrictCalls, body.restrictRandomVideo, body.banUser]) {
+        if (flag !== undefined && typeof flag !== "boolean") {
+          throw new AppError(400, "Moderation actions must be true or false.", "INVALID_ACTION");
+        }
+      }
+      if (body.adminNotes !== undefined && typeof body.adminNotes !== "string") {
+        throw new AppError(400, "Moderator notes must be text.", "INVALID_ADMIN_NOTES");
+      }
       const reviewInput = {
         admin: currentUser,
         reportId,
@@ -2411,6 +2810,24 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         adminNotes?: string;
         extendDays?: number;
       }>(request);
+      if (isStagingTesterModeEnabled()) {
+        throw new AppError(
+          403,
+          "Paid Premium payment review is disabled in staging tester mode. Use the admin test-entitlement control instead.",
+          "STAGING_PREMIUM_PAYMENT_DISABLED",
+        );
+      }
+      if (isPersistentAuthConfigured()) {
+        serverStore.requireAdmin(currentUser);
+        const result = await reviewPersistentPremiumPaymentRequest({
+          requestId: reqId,
+          status: body.status === "approved" ? "approved" : "rejected",
+          ...(body.adminNotes !== undefined ? { adminNotes: body.adminNotes } : {}),
+          extendDays: body.extendDays ?? serverStore.getPremiumSettings().durationDays,
+          adminEmail: currentUser.email,
+        });
+        return jsonResponse(result);
+      }
       const result = serverStore.reviewPremiumPaymentRequest(currentUser, reqId, {
         status: body.status === "approved" ? "approved" : "rejected",
         ...(body.adminNotes !== undefined ? { adminNotes: body.adminNotes } : {}),
@@ -2426,11 +2843,32 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         action?: "activate" | "extend" | "revoke";
         days?: number;
       }>(request);
+      const premiumAction = body.action ?? "activate";
+      if (!["activate", "extend", "revoke"].includes(premiumAction)) {
+        throw new AppError(400, "Invalid Premium action.", "INVALID_ACTION");
+      }
+      await hydratePersistentAccountIfMissing(targetId);
+      const target = serverStore.users.get(targetId);
+      if (isStagingTesterModeEnabled()) {
+        if (!target || !isStagingTesterEmail(target.email)) {
+          throw new AppError(
+            403,
+            "Staging Premium test access can only be granted to allowlisted tester accounts.",
+            "STAGING_PREMIUM_TESTER_ONLY",
+          );
+        }
+        const user = serverStore.adminManageStagingTestPremium(currentUser, targetId, {
+          action: premiumAction,
+          ...(body.days !== undefined ? { days: body.days } : {}),
+        });
+        if (isPersistentAuthConfigured()) persistenceUserIds.add(targetId);
+        return jsonResponse({ user, stagingTestEntitlement: true });
+      }
       const user = serverStore.adminManageUserPremium(currentUser, targetId, {
-        action:
-          body.action === "revoke" ? "revoke" : body.action === "extend" ? "extend" : "activate",
+        action: premiumAction,
         ...(body.days !== undefined ? { days: body.days } : {}),
       });
+      if (isPersistentAuthConfigured()) persistenceUserIds.add(targetId);
       return jsonResponse({ user });
     }
 
@@ -2483,6 +2921,13 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
 
     if (method === "POST" && path === "/api/admin/wallet/adjust") {
       serverStore.requireAdmin(currentUser);
+      if (isStagingTestCreditModeEnabled()) {
+        throw new AppError(
+          403,
+          "Cash wallet adjustments are disabled in staging test-credit mode.",
+          "STAGING_TEST_WALLET_ISOLATED",
+        );
+      }
       const body = await readJson<{
         userId?: string;
         kind?: "credit" | "debit";
@@ -2490,6 +2935,7 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         reason?: string;
         idempotencyKey?: string;
       }>(request);
+      await hydratePersistentAccountIfMissing(body.userId ?? "");
       const target = serverStore.users.get(body.userId ?? "");
       if (target?.isGuest) {
         throw new AppError(404, "Registered user not found.", "USER_NOT_FOUND");
@@ -2522,8 +2968,29 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       const body = await readJson<{ status?: "approved" | "rejected"; adminNote?: string }>(
         request,
       );
+      const requestId = decodeURIComponent(creditReviewMatch[1]);
+      if (isStagingTestWalletRequestId(requestId)) {
+        if (!isStagingTestCreditModeEnabled()) {
+          throw new AppError(404, "Staging test credit request not found.", "NOT_FOUND");
+        }
+        return jsonResponse(
+          reviewStagingTestWalletCreditRequest({
+            requestId,
+            approve: body.status === "approved",
+            adminNote: body.adminNote,
+            adminEmail: currentUser.email,
+          }),
+        );
+      }
+      if (isStagingTestCreditModeEnabled()) {
+        throw new AppError(
+          403,
+          "Only isolated staging test-credit requests can be reviewed in this mode.",
+          "STAGING_TEST_WALLET_ISOLATED",
+        );
+      }
       const result = await reviewWalletCreditRequest({
-        requestId: decodeURIComponent(creditReviewMatch[1]),
+        requestId,
         approve: body.status === "approved",
         adminNote: body.adminNote,
         adminEmail: currentUser.email,
@@ -2700,17 +3167,23 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       const { patch: explicitPatch, note, confirmSecret, ...rest } = body;
       const payloadPatch =
         explicitPatch && typeof explicitPatch === "object" ? explicitPatch : rest;
+      const isPaymentDraft = section === "payments_bank";
+      const patchToApply = isPaymentDraft ? safePaymentBankDraft(payloadPatch) : payloadPatch;
       const expectedVersion = serverStore.settingsVersions[section];
-      const previousValue = serverStore.getWebsiteSettingsSectionSnapshot(section);
+      const previousSnapshot = serverStore.getWebsiteSettingsSectionSnapshot(section);
+      const previousValue = isPaymentDraft
+        ? safePaymentBankDraft(previousSnapshot)
+        : previousSnapshot;
       const changeNote = typeof note === "string" ? note : "";
       const websiteConfig = serverStore.adminUpdateWebsiteSettingsSection(
         currentUser,
         section,
-        payloadPatch,
+        patchToApply,
         changeNote,
         typeof confirmSecret === "string" ? confirmSecret : undefined,
       );
-      const value = serverStore.getWebsiteSettingsSectionSnapshot(section);
+      const currentSnapshot = serverStore.getWebsiteSettingsSectionSnapshot(section);
+      const value = isPaymentDraft ? safePaymentBankDraft(currentSnapshot) : currentSnapshot;
       await persistWebsiteSettingsSection({
         section,
         expectedVersion,

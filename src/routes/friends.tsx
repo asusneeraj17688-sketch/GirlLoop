@@ -3,7 +3,6 @@ import { useCallback, useEffect, useState } from "react";
 import {
   Ban,
   Check,
-  Crown,
   Flag,
   MessageCircle,
   Phone,
@@ -48,9 +47,14 @@ function Friends() {
   const [tab, setTab] = useState<"friends" | "requests">("friends");
   const [friends, setFriends] = useState<PublicUserSummary[]>([]);
   const [requests, setRequests] = useState<FriendRequestItem[]>([]);
-  const [discoverable, setDiscoverable] = useState<PublicUserSummary[]>([]);
   const [selectedFriend, setSelectedFriend] = useState<PublicUserSummary | null>(null);
-  const [targetUsername, setTargetUsername] = useState("");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchResults, setSearchResults] = useState<PublicUserSummary[]>([]);
+  const [searchOffset, setSearchOffset] = useState(0);
+  const [searchHasMore, setSearchHasMore] = useState(false);
+  const [searchLoading, setSearchLoading] = useState(false);
+  const [searchError, setSearchError] = useState("");
+  const [friendLoadError, setFriendLoadError] = useState("");
   const [busy, setBusy] = useState(false);
 
   const [reportTarget, setReportTarget] = useState<PublicUserSummary | null>(null);
@@ -60,22 +64,72 @@ function Friends() {
   const loadData = useCallback(async () => {
     if (!user) return;
     try {
-      const [fr, disc] = await Promise.all([
-        apiRequest<{ friends: PublicUserSummary[]; requests: FriendRequestItem[] }>("/api/friends"),
-        apiRequest<{ users: PublicUserSummary[] }>("/api/discovery"),
-      ]);
+      // Friend state must not depend on discovery/search availability. During the
+      // production launch hold, only the allowlisted friend routes are enabled.
+      const fr = await apiRequest<{
+        friends: PublicUserSummary[];
+        requests: FriendRequestItem[];
+      }>("/api/friends");
       setFriends(fr.friends);
       setRequests(fr.requests);
-      const friendIds = new Set(fr.friends.map((f) => f.id));
-      const pendingIds = new Set(fr.requests.map((r) => r.user.id));
-      setDiscoverable(disc.users.filter((u) => !friendIds.has(u.id) && !pendingIds.has(u.id)));
+      setFriendLoadError("");
       setSelectedFriend((prev) =>
         prev ? (fr.friends.find((f) => f.id === prev.id) ?? null) : null,
       );
     } catch {
-      // ignore
+      setFriendLoadError("Friends and requests could not be refreshed. Please retry.");
     }
   }, [user]);
+
+  useEffect(() => {
+    const query = searchQuery.trim();
+    if (query.length < 2) {
+      setSearchResults([]);
+      setSearchHasMore(false);
+      setSearchOffset(0);
+      setSearchError("");
+      setSearchLoading(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      setSearchLoading(true);
+      setSearchError("");
+      const params = new URLSearchParams({
+        q: query,
+        limit: "20",
+        offset: String(searchOffset),
+      });
+      void apiRequest<{
+        users: PublicUserSummary[];
+        nextOffset: number | null;
+        hasMore: boolean;
+      }>(`/api/friends/search?${params.toString()}`, { signal: controller.signal })
+        .then((result) => {
+          if (controller.signal.aborted) return;
+          setSearchResults((previous) => {
+            const combined = searchOffset === 0 ? result.users : [...previous, ...result.users];
+            return Array.from(new Map(combined.map((person) => [person.id, person])).values());
+          });
+          setSearchHasMore(result.hasMore);
+        })
+        .catch((error: unknown) => {
+          if (controller.signal.aborted) return;
+          setSearchError(
+            error instanceof ApiRequestError ? error.message : "Search is temporarily unavailable.",
+          );
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setSearchLoading(false);
+        });
+    }, 300);
+
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [searchQuery, searchOffset]);
 
   useEffect(() => {
     void loadData();
@@ -108,13 +162,17 @@ function Friends() {
     if (!target.trim()) return;
     setBusy(true);
     try {
-      await apiRequest("/api/friends/request", {
+      const result = await apiRequest<{ request: FriendRequestItem }>("/api/friends/request", {
         method: "POST",
         body: JSON.stringify({ target: target.trim() }),
       });
-      toast.success(`Friend request sent to ${target.trim()}.`);
-      setTargetUsername("");
-      await loadData();
+      setRequests((previous) => [
+        result.request,
+        ...previous.filter((request) => request.id !== result.request.id),
+      ]);
+      toast.success("Friend request sent.");
+      // Refresh in the background so the send action is not held up by a full list reload.
+      void loadData();
     } catch (err) {
       toast.error(err instanceof ApiRequestError ? err.message : "Could not send request.");
     } finally {
@@ -123,29 +181,82 @@ function Friends() {
   };
 
   const respondRequest = async (friendshipId: string, action: "accept" | "decline") => {
+    const request = requests.find((item) => item.id === friendshipId);
+    setRequests((previous) => previous.filter((item) => item.id !== friendshipId));
+    if (action === "accept" && request) {
+      setFriends((previous) =>
+        previous.some((friend) => friend.id === request.user.id)
+          ? previous
+          : [request.user, ...previous],
+      );
+    }
     try {
       await apiRequest("/api/friends/respond", {
         method: "POST",
         body: JSON.stringify({ friendshipId, action }),
       });
-      toast.success(action === "accept" ? "Friend request accepted." : "Request declined.");
-      await loadData();
+      toast.success(action === "accept" ? "Friend request accepted." : "Request rejected.");
+      void loadData();
     } catch (err) {
+      if (request) setRequests((previous) => [request, ...previous]);
+      if (action === "accept" && request) {
+        setFriends((previous) => previous.filter((friend) => friend.id !== request.user.id));
+      }
       toast.error(err instanceof ApiRequestError ? err.message : "Action failed.");
     }
   };
 
   const blockFriend = async (friend: PublicUserSummary) => {
+    setRequests((previous) => previous.filter((request) => request.user.id !== friend.id));
+    setFriends((previous) => previous.filter((item) => item.id !== friend.id));
+    setSelectedFriend(null);
     try {
       await apiRequest("/api/friends/block", {
         method: "POST",
         body: JSON.stringify({ userId: friend.id }),
       });
       toast.success(`Blocked ${friend.username}.`);
-      setSelectedFriend(null);
-      await loadData();
+      void loadData();
     } catch {
+      void loadData();
       toast.error("Could not block user.");
+    }
+  };
+
+  const cancelRequest = async (request: FriendRequestItem) => {
+    setRequests((previous) => previous.filter((item) => item.id !== request.id));
+    try {
+      await apiRequest("/api/friends/cancel", {
+        method: "POST",
+        body: JSON.stringify({ friendshipId: request.id }),
+      });
+      toast.success(`Request to ${request.user.username} cancelled.`);
+      void loadData();
+    } catch (err) {
+      setRequests((previous) => [request, ...previous]);
+      toast.error(
+        err instanceof ApiRequestError ? err.message : "Could not cancel friend request.",
+      );
+    }
+  };
+
+  const removeFriend = async (friend: PublicUserSummary) => {
+    if (!window.confirm(`Remove ${friend.username} from your friends?`)) return;
+
+    setFriends((previous) => previous.filter((item) => item.id !== friend.id));
+    setSelectedFriend(null);
+    try {
+      await apiRequest("/api/friends/remove", {
+        method: "POST",
+        body: JSON.stringify({ userId: friend.id }),
+      });
+      toast.success(`${friend.username} was removed from your friends.`);
+      void loadData();
+    } catch (err) {
+      setFriends((previous) =>
+        previous.some((item) => item.id === friend.id) ? previous : [friend, ...previous],
+      );
+      toast.error(err instanceof ApiRequestError ? err.message : "Could not remove friend.");
     }
   };
 
@@ -211,28 +322,32 @@ function Friends() {
             ))}
           </div>
 
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              void sendRequest(targetUsername);
-            }}
-            className="flex gap-2"
-          >
+          <div className="w-full sm:max-w-sm">
             <input
-              value={targetUsername}
-              onChange={(e) => setTargetUsername(e.target.value)}
-              placeholder="Add friend by username"
-              className="w-48 rounded-lg border border-input bg-card px-3 py-1.5 text-sm outline-hidden focus:border-primary sm:w-56"
+              value={searchQuery}
+              onChange={(event) => {
+                setSearchQuery(event.target.value);
+                setSearchOffset(0);
+                setSearchResults([]);
+                setSearchHasMore(false);
+                setSearchError("");
+              }}
+              placeholder="Search users by username"
+              aria-label="Search users by username"
+              autoComplete="off"
+              className="w-full min-w-0 rounded-lg border border-input bg-card px-3 py-2 text-sm outline-hidden focus:border-primary"
             />
-            <button
-              type="submit"
-              disabled={busy || !targetUsername.trim()}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-brand px-3.5 py-1.5 text-sm font-medium text-primary-foreground disabled:opacity-50"
-            >
-              <UserPlus className="h-4 w-4" /> Add
-            </button>
-          </form>
+          </div>
         </div>
+
+        {friendLoadError && (
+          <p
+            role="status"
+            className="rounded-xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-xs text-destructive"
+          >
+            {friendLoadError}
+          </p>
+        )}
 
         {user.callRestricted && (
           <p className="flex items-center gap-2 rounded-xl border border-destructive/40 bg-destructive/15 px-4 py-3 text-xs text-destructive">
@@ -241,8 +356,77 @@ function Friends() {
           </p>
         )}
 
+        {searchQuery.trim().length >= 2 && (
+          <Panel title="Search results">
+            {searchLoading && searchResults.length === 0 ? (
+              <p className="py-3 text-sm text-muted-foreground">Searching users…</p>
+            ) : searchError ? (
+              <p role="alert" className="py-3 text-sm text-destructive">
+                {searchError}
+              </p>
+            ) : searchResults.length === 0 ? (
+              <p className="py-3 text-sm text-muted-foreground">No matching users found.</p>
+            ) : (
+              <ul className="divide-y divide-border">
+                {searchResults.map((person) => {
+                  const isFriend = friends.some((friend) => friend.id === person.id);
+                  const request = requests.find((item) => item.user.id === person.id);
+                  return (
+                    <li
+                      key={person.id}
+                      className="flex min-w-0 flex-wrap items-center justify-between gap-3 py-3"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-medium">{person.username}</p>
+                        <p className="truncate text-xs text-muted-foreground">
+                          {person.ageGroup === "teen" ? "13–17" : "18+"}
+                          {person.bio ? ` · ${person.bio}` : ""}
+                        </p>
+                      </div>
+                      {isFriend ? (
+                        <span className="shrink-0 text-xs text-muted-foreground">Friends</span>
+                      ) : request?.direction === "incoming" ? (
+                        <button
+                          type="button"
+                          onClick={() => void respondRequest(request.id, "accept")}
+                          className="min-h-10 shrink-0 rounded-lg bg-success px-3 py-2 text-xs font-medium text-background"
+                        >
+                          Accept request
+                        </button>
+                      ) : request?.direction === "outgoing" ? (
+                        <span className="shrink-0 text-xs text-muted-foreground">Request sent</span>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void sendRequest(person.id)}
+                          className="inline-flex min-h-10 shrink-0 items-center gap-1 rounded-lg bg-gradient-brand px-3 py-2 text-xs font-medium text-primary-foreground disabled:opacity-50"
+                        >
+                          <UserPlus className="h-3.5 w-3.5" /> Add friend
+                        </button>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+            {searchHasMore && (
+              <div className="pt-3">
+                <button
+                  type="button"
+                  disabled={searchLoading}
+                  onClick={() => setSearchOffset(searchResults.length)}
+                  className="min-h-10 w-full rounded-lg border border-border px-3 py-2 text-xs font-medium hover:bg-accent disabled:opacity-50"
+                >
+                  {searchLoading ? "Loading…" : "Load more"}
+                </button>
+              </div>
+            )}
+          </Panel>
+        )}
+
         {tab === "friends" ? (
-          <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
+          <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
             <div>
               {friends.length === 0 ? (
                 <EmptyState
@@ -476,20 +660,27 @@ function Friends() {
                     <MessageCircle className="h-4 w-4" /> Open Direct Messages
                   </button>
 
-                  <div className="flex gap-2 border-t border-border pt-3">
+                  <div className="grid grid-cols-3 gap-2 border-t border-border pt-3">
                     <button
                       type="button"
                       onClick={() => setReportTarget(selectedFriend)}
-                      className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-border py-1.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
+                      className="flex items-center justify-center gap-1 rounded-lg border border-border py-2 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
                     >
                       <Flag className="h-3.5 w-3.5" /> Report
                     </button>
                     <button
                       type="button"
                       onClick={() => void blockFriend(selectedFriend)}
-                      className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-destructive/40 py-1.5 text-xs text-destructive hover:bg-destructive/15"
+                      className="flex items-center justify-center gap-1 rounded-lg border border-destructive/40 py-2 text-xs text-destructive hover:bg-destructive/15"
                     >
                       <Ban className="h-3.5 w-3.5" /> Block
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void removeFriend(selectedFriend)}
+                      className="flex items-center justify-center gap-1 rounded-lg border border-border py-2 text-xs text-muted-foreground hover:bg-accent"
+                    >
+                      <X className="h-3.5 w-3.5" /> Remove
                     </button>
                   </div>
                 </div>
@@ -535,7 +726,14 @@ function Friends() {
                               onClick={() => void respondRequest(req.id, "decline")}
                               className="inline-flex items-center gap-1 rounded-lg border border-border px-3 py-1.5 text-xs text-muted-foreground hover:bg-accent"
                             >
-                              <X className="h-3.5 w-3.5" /> Decline
+                              <X className="h-3.5 w-3.5" /> Reject
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void blockFriend(req.user)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-destructive/40 px-3 py-1.5 text-xs text-destructive hover:bg-destructive/10"
+                            >
+                              <Ban className="h-3.5 w-3.5" /> Block
                             </button>
                           </div>
                         </li>
@@ -550,57 +748,27 @@ function Friends() {
                   ) : (
                     <ul className="divide-y divide-border">
                       {outgoingRequests.map((req) => (
-                        <li key={req.id} className="flex items-center justify-between py-3 text-sm">
-                          <span>{req.user.username}</span>
-                          <span className="text-xs text-muted-foreground">Pending</span>
+                        <li
+                          key={req.id}
+                          className="flex items-center justify-between gap-3 py-3 text-sm"
+                        >
+                          <div className="min-w-0">
+                            <p className="truncate">{req.user.username}</p>
+                            <p className="text-xs text-muted-foreground">Pending</p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => void cancelRequest(req)}
+                            className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-border px-2.5 py-1.5 text-xs text-muted-foreground hover:bg-accent"
+                          >
+                            <X className="h-3.5 w-3.5" /> Cancel
+                          </button>
                         </li>
                       ))}
                     </ul>
                   )}
                 </Panel>
               </div>
-            )}
-
-            {discoverable.length > 0 && (
-              <Panel
-                title={
-                  user.interests.length > 0
-                    ? "Eligible members (ranked by shared interests)"
-                    : "Eligible members (general discovery)"
-                }
-              >
-                <ul className="divide-y divide-border">
-                  {discoverable.map((person) => (
-                    <li
-                      key={person.id}
-                      className="flex items-center justify-between gap-3 py-3 text-sm"
-                    >
-                      <div>
-                        <p className="flex items-center gap-1.5 font-medium">
-                          <span>{person.username}</span>
-                          {person.isPremium && (
-                            <span className="inline-flex items-center gap-0.5 rounded-full border border-amber-400/40 bg-amber-400/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
-                              <Crown className="h-2.5 w-2.5" /> PRO
-                            </span>
-                          )}
-                        </p>
-                        <p className="text-xs text-muted-foreground">
-                          {person.sharedInterests.length > 0
-                            ? `Shared: ${person.sharedInterests.join(", ")}`
-                            : person.bio || "Same age group"}
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => void sendRequest(person.username)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-border px-3 py-1.5 text-xs hover:bg-accent"
-                      >
-                        <UserPlus className="h-3.5 w-3.5" /> Add friend
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </Panel>
             )}
           </div>
         )}
