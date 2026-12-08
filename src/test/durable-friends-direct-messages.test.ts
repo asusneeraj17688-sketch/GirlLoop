@@ -362,6 +362,7 @@ describe("durable friend, block and direct-message routes", () => {
     expect(response.data.code).toBe("INVALID_NOTIFICATION_LIMIT");
     expect(secureAdmin.listPersistentNotificationsPage).not.toHaveBeenCalled();
   });
+
   it("marks incoming direct messages read only for the signed-in accepted friend conversation", async () => {
     const viewer = createAccount("ReadReceiptViewer");
     const friend = createAccount("ReadReceiptFriend");
