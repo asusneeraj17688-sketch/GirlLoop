@@ -3,11 +3,43 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { handleApiRequest } from "@/server/api-router";
 import { consumeApiRateLimit } from "@/server/api-rate-limit";
 import * as secureAdmin from "@/server/supabase-admin";
+import { serverStore } from "@/server/store";
+
+function createAuthenticatedAccount() {
+  const suffix = crypto.randomUUID().replace(/-/g, "").slice(0, 8);
+  const created = serverStore.signup({
+    email: `rate-limit-${suffix}@example.test`,
+    password: "ValidTestPassword123!",
+    username: `RateUser${suffix}`,
+    gender: "female",
+    age: 24,
+  });
+  const expiresAt = serverStore.getSessionExpiry(created.token);
+  const snapshot = serverStore.getPersistentAccountSnapshot(created.user.id);
+  if (!expiresAt || !snapshot) throw new Error("Test account session could not be created.");
+
+  vi.mocked(secureAdmin.findPersistentAppSession).mockResolvedValue({
+    app_user_id: created.user.id,
+    expires_at: new Date(expiresAt).toISOString(),
+    account: {
+      app_user_id: created.user.id,
+      email: String(snapshot.profileData["email"]),
+      username: String(snapshot.profileData["username"]),
+      password_hash: snapshot.passwordHash,
+      is_guest: Boolean(snapshot.profileData["isGuest"]),
+      profile_data: snapshot.profileData,
+      created_at: String(snapshot.profileData["createdAt"]),
+      updated_at: String(snapshot.profileData["updatedAt"]),
+    },
+  });
+  return created;
+}
 
 describe("API rate-limit enforcement", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(secureAdmin.isPersistentAuthConfigured).mockReturnValue(true);
+    vi.mocked(secureAdmin.findPersistentAppSession).mockResolvedValue(null);
     vi.mocked(consumeApiRateLimit).mockResolvedValue({
       allowed: false,
       retryAfterSeconds: 137,
@@ -16,6 +48,7 @@ describe("API rate-limit enforcement", () => {
 
   afterEach(() => {
     vi.mocked(secureAdmin.isPersistentAuthConfigured).mockReturnValue(false);
+    vi.mocked(secureAdmin.findPersistentAppSession).mockResolvedValue(null);
     vi.mocked(consumeApiRateLimit).mockResolvedValue({
       allowed: true,
       retryAfterSeconds: 60,
@@ -72,6 +105,26 @@ describe("API rate-limit enforcement", () => {
       limit: 10,
       windowSeconds: 900,
     });
+  });
+
+  it("rate limits friend search by authenticated account before querying profiles", async () => {
+    const account = createAuthenticatedAccount();
+    const response = await handleApiRequest(
+      new Request("https://girlloop.example/api/friends/search?q=ab", {
+        headers: { authorization: `Bearer ${account.token}` },
+      }),
+    );
+
+    expect(response?.status).toBe(429);
+    expect(response?.headers.get("retry-after")).toBe("137");
+    await expect(response?.json()).resolves.toMatchObject({ code: "RATE_LIMITED" });
+    expect(consumeApiRateLimit).toHaveBeenCalledWith({
+      scope: "friend-search-user",
+      identifier: account.user.id,
+      limit: 30,
+      windowSeconds: 60,
+    });
+    expect(secureAdmin.searchPersistentFriendAccounts).not.toHaveBeenCalled();
   });
 
   it("does not apply auth IP limits to ordinary health checks", async () => {

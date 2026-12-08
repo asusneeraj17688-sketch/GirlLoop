@@ -302,10 +302,10 @@ export function CallOverlay() {
           role="dialog"
           aria-modal="true"
           aria-label={activeCall.callType === "video" ? "Video call" : "Audio call"}
-          className="fixed inset-0 z-50 flex flex-col bg-background"
+          className="fixed inset-0 z-50 flex h-dvh min-h-0 flex-col overflow-hidden bg-background"
         >
           {/* Top Bar */}
-          <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-card/80 px-4 py-3 backdrop-blur md:px-6">
+          <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border bg-card/80 px-4 pb-3 pt-[calc(0.75rem+env(safe-area-inset-top))] backdrop-blur md:px-6">
             <div className="flex items-center gap-3">
               <span className="inline-flex items-center gap-1.5 rounded-full bg-accent px-2.5 py-1 text-xs font-medium">
                 {activeCall.callType === "video" ? (
@@ -414,7 +414,7 @@ export function CallOverlay() {
               )}
             </div>
           ) : (
-            <div className="relative flex-1 overflow-hidden bg-black/90">
+            <div className="relative min-h-0 flex-1 overflow-hidden bg-black/90">
               {/* Remote Video */}
               <video
                 ref={(el) => {
@@ -458,7 +458,7 @@ export function CallOverlay() {
               )}
 
               {/* Small Local Camera Preview */}
-              <div className="absolute bottom-4 right-4 h-36 w-28 overflow-hidden rounded-2xl border border-border bg-card shadow-xl sm:h-44 sm:w-36 md:h-48 md:w-64">
+              <div className="absolute bottom-3 right-3 h-28 w-20 overflow-hidden rounded-2xl border border-border bg-card shadow-xl sm:bottom-4 sm:right-4 sm:h-44 sm:w-36 md:h-48 md:w-64">
                 <video
                   ref={localVideoRef}
                   autoPlay
@@ -481,7 +481,7 @@ export function CallOverlay() {
           )}
 
           {/* Call Controls Bar */}
-          <footer className="flex flex-wrap items-center justify-center gap-3 border-t border-border bg-card/90 px-4 py-4 backdrop-blur">
+          <footer className="flex shrink-0 flex-wrap items-center justify-center gap-2 border-t border-border bg-card/90 px-3 pt-3 pb-[calc(1rem+env(safe-area-inset-bottom))] backdrop-blur sm:gap-3 sm:px-4">
             <button
               type="button"
               onClick={toggleMute}

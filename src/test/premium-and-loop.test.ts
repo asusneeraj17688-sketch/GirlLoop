@@ -3,9 +3,10 @@ import { AppError, serverStore } from "@/server/store";
 
 describe("₹99/month Premium Membership, Feature Gating, Minor Safety, Admin Controls & Real Session Counts", () => {
   afterEach(() => vi.unstubAllEnvs());
-  it("reports real activeSessionsCount without simulated loop padding when enabled", () => {
+  it("keeps stranger-video availability disabled pending safety approval", () => {
     const avail = serverStore.getRandomVideoAvailability(null);
-    expect(avail.enabled).toBe(true);
+    expect(avail.enabled).toBe(false);
+    expect(avail.eligible).toBe(false);
     expect(avail.activeSessionsCount).toBe(0);
   });
 

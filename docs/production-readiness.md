@@ -367,104 +367,51 @@ Branch: `stage-29-account-scoped-login-rate-limits`
 
 Rate limiting is defense-in-depth, not account takeover prevention or production launch approval. The production launch hold, stranger chat/video disablement, and payment gateway removal must remain active. Provider-backed age assurance, independent teen-safety approval, and privacy/jurisdiction review remain outstanding. Staging and CI validation do not authorize public release.
 
+## 2026-12-07 continuation update — staging verification
 
-# Stage 30 — privacy data inventory and account-deletion risk audit
+This addendum supersedes older branch-specific counts above where they differ. It records only work and observations verified on 7 December 2026.
 
-Date: 6 December 2026  
-Branch: `stage-30-privacy-retention-deletion-audit`
+### Latest tested staging revision
 
-## Change
+- Staging branch: `stage-29-account-scoped-login-rate-limits`
+- Tested commit: `86a957fe8b6cf25fc95c33dee8ad6106997c6b4b`
+- CI push run #983 and PR run #984 both passed:
+  - Formatting: passed.
+  - ESLint: passed (existing react-refresh warnings remain; no lint errors).
+  - Production build: passed.
+  - Production launch-hold smoke test: passed.
+  - Staging QA: 12 files, 146 tests passed.
+  - Unit suite: 25 files, 202 tests passed.
+- Render staging deployment `dep-dcbf4bl6e07s73e309kg` is confirmed live for commit `86a957f`. The instance log reports it listening on port 10000. External HTTP checks from this environment could not resolve the staging hostname, so the public health endpoint has not been independently verified here.
 
-- Added a staging-schema inventory of account-linked data and foreign-key delete behavior.
-- Documented destructive cascades, restrictive references, identifier snapshots, and moderation-evidence retention risks.
-- Defined a safe implementation sequence: reviewed privacy-request intake first, scoped data export second, and approved transactional deletion/anonymization only after a retention policy exists.
-- No application route, migration, database object, secret, or user record was changed.
+### Additional application changes
 
-## Verification
+- Friend workflows now include request send, accept, reject, cancel and remove coverage. The latest staging QA suite passed these cases.
+- Profile-photo selection now accepts JPG, PNG and WebP, resizes to a maximum 320-pixel dimension, tries WebP compression qualities, targets approximately 10 KB where feasible, and falls back only up to the existing 300 KB stored-image limit. The UI reports the actual compressed size and supports removing the photo.
+- Profile photos are still stored as base64 in the existing profile record. This is **not** Supabase Storage integration; no Storage bucket exists in the staging project. A Storage implementation still needs a deliberate ownership/read-access design and end-to-end upload/retrieval testing.
+- Direct-message read receipts are not implemented. The direct-message table has no recipient-read timestamp; the UI must not display a fabricated “Seen” state.
+- Presence counters remain based on real presence records. No fabricated accounts or activity counts were inserted.
 
-- Read-only foreign-key inventory was queried against the separate staging Supabase project.
-- No production project was queried or modified.
-- The inventory did not inspect user message contents or other row-level personal data.
-- CI workflow is updated to validate this stage branch and format-check the new audit document.
+### Staging Supabase observations
 
-## Release decision
+- Staging project: `suciwzjforsnhklfwcvm`. Production project `bobrhaixjifhxjsxeabj` was not modified.
+- Staging migration history contains 27 recorded migrations through `20261207145531_friend_username_prefix_search`.
+- The Storage bucket query returned zero buckets. Profile-picture Storage work is therefore incomplete.
+- Supabase security advisors report:
+  - 26 informational `RLS Enabled No Policy` findings on private server-side tables. These tables are intended to be accessed by the trusted server using the service-role client, not directly by browser roles; do not add broad public policies just to silence the advisory.
+  - Leaked Password Protection is disabled (warning).
+- Performance advisors report four foreign keys without covering indexes: two on `girlloop_call_signals`, one on `girlloop_premium_utr_requests`, and one on `girlloop_user_reports`. Review and apply through a reviewed staging migration before production; unused-index notices should not trigger automatic deletion.
+- No Storage bucket, production migration, or production data change was made during this continuation.
 
-This is an engineering inventory, not a privacy legal sign-off. Public signup, stranger chat/video, and online payments remain disabled. Do not add an irreversible account-delete route until the adult accountable operator and qualified privacy counsel approve a jurisdiction-specific retention and deletion policy.
+### Production launch decision
 
+**Still not approved for public production launch.** The automated launch-hold smoke test confirms the production-mode server keeps launch readiness closed until all three blockers are resolved: age-assurance provider integration, teen-safety review sign-off, and privacy/jurisdiction review sign-off. Random stranger chat/video and online checkout/UPI/QR funding remain disabled. This application should continue as a moderated, accepted-friend community until the safety and legal review is complete.
 
-# Stage 31 — canonical authentication and password-recovery boundary
+### Remaining technical verification
 
-Date: 6 December 2026  
-Branch: `stage-31-canonical-auth-and-recovery-boundary`
-
-## Change
-
-- Removed the browser-side Supabase Auth signup and password-login calls that ran in parallel with GirlLoop's custom account API and silently ignored errors.
-- The server-side GirlLoop account store remains the single credential authority: its stored scrypt password hash is what the login endpoint verifies.
-- Added a regression test to prevent reintroducing duplicate Supabase Auth signup/login or a Supabase-only password-reset implementation.
-- Added an auth/recovery assessment documenting the safe recovery requirements and the provider dependency.
-
-## Verification and limits
-
-- Full CI is required for formatting, lint, production build, launch-hold smoke checks and unit tests.
-- No password-reset route, reset-token store, email sender, SMTP configuration, or recovery screen was added. A Supabase Auth recovery link by itself changes the Supabase Auth identity, not GirlLoop's independent app password hash.
-- Existing Supabase Auth identities, if any, were not inspected, enumerated, changed, or deleted.
-- No Supabase database, production service, environment variable, or deployed service was changed.
-
-## Release decision
-
-Secure account recovery remains incomplete until the canonical app account store is reset through a verified email-delivery flow and the full flow is tested. Public signup remains held. Provider-backed age assurance, independent adult-led teen-safety review, privacy/jurisdiction approval, and staffed moderation remain launch blockers. Random stranger chat/video and online payments remain disabled.
-
-
-# Stage 32 — privacy requests and basic account export
-
-Date: 6 December 2026  
-Branch: `stage-32-privacy-requests-and-account-export`
-
-## Change
-
-- Added an authenticated privacy request intake for full data-access/export review and account-deletion review.
-- Requests are stored in a private RLS-enabled table; the account reference uses `ON DELETE SET NULL`, and a partial unique index prevents duplicate active requests of the same type.
-- Added a basic JSON export limited to the signed-in account's own profile and preferences, with private/no-store headers and an account-scoped rate limit.
-- Added settings controls for downloading the basic export, submitting access/deletion review requests, and viewing the user's own request status.
-- The new privacy request table is included in the operational readiness probe.
-
-## Verification and limitations
-
-- This stage implements intake and member-visible request history only; it does not provide the staffed moderator review queue or response delivery. Requests remain pending until an adult accountable operator and approved handling process are in place.
-- Migration `20261206174641_privacy_requests_and_account_export` was applied to staging only. RLS and service-role-only access were verified; no test or production data was inserted.
-- The basic export excludes messages, group content, safety reports, moderation notes, financial records, referrals, operational logs, and other members' information. It is not a complete legal export of all records.
-- Deletion intake does not delete or anonymize accounts or linked data. A reviewed jurisdiction-specific retention policy, legal-hold process, and adult accountable operator are required first.
-- No Render deploy, production database change, or environment-variable change was made.
-
-## Release decision
-
-This implementation does not satisfy the outstanding privacy/jurisdiction sign-off. Public signup remains held; stranger chat/video and payments remain disabled. Provider-backed age assurance, independent teen-safety review, privacy/jurisdiction approval, staffed moderation, secure account recovery, and approved deletion handling remain mandatory release gates.
-
-
-# Stage 33 — supervised privacy-request triage
-
-Date: 6 December 2026  
-Branch: `stage-33-privacy-request-triage-workflow`
-
-## Change
-
-- Added an administrator-only privacy queue with controlled claim, release, resume, and external-review pause actions.
-- Queue access is limited to active `admin` and `super_admin` accounts; moderators and support agents are denied.
-- The database independently verifies the current actor role, account status, request state, and reviewer assignment under row locks.
-- Each triage state transition writes an audit event in the same transaction using fixed reason codes only.
-- Added member-visible status support for `awaiting_external_action`.
-- No completion, rejection, export expansion, user response, deletion approval, erasure, or anonymization capability was introduced.
-
-## Verification and limitations
-
-- Migrations `20261206180512_privacy_request_staff_review_workflow` and `20261206180536_privacy_request_review_fk_indexes` were applied to staging Supabase only.
-- A rollback-only SQL rehearsal confirmed claim, assignment enforcement, escalation, resume, release, and four audit events. The transaction rolled back; both privacy tables remained empty.
-- Browser roles cannot select event rows or execute the review RPC. Server-side `service_role` access remains private.
-- The admin UI and authenticated endpoints are covered by Stage 33 unit tests and production launch-hold smoke tests in CI.
-- Requests remain pending/in review/awaiting external action until a separately approved and staffed response process exists.
-- No Render deploy, production database change, or environment-variable change was made.
-
-## Release decision
-
-This stage does not deliver a staffed privacy response service and does not satisfy the outstanding privacy/jurisdiction sign-off. Public signup remains held; stranger chat/video and payments remain disabled. Provider-backed age assurance, independent teen-safety review, privacy/jurisdiction approval, adult accountable moderation and privacy operations, secure account recovery, approved deletion handling, monitoring/restore, and final release verification remain required.
+- Independently verify staging `/api/health` and `/api/ready` from a normal browser/network; this execution environment could not resolve the staging hostname.
+- Configure and test Supabase Storage with a documented profile-image access model.
+- Add message read receipts only with a recipient-authorized database field/API and multi-user integration tests.
+- Review the four missing FK indexes and leaked-password protection setting.
+- Exercise admin operations with an authorized staging admin account and verify all audit-log paths.
+- Complete migration/rollback rehearsal, production environment review, backup verification, and operational monitoring before any production release.

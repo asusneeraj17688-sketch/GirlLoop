@@ -324,6 +324,64 @@ export class AppError extends Error {
   }
 }
 
+function normalizeProfileTextList(
+  value: unknown,
+  label: string,
+  maxItems: number,
+  maxLength: number,
+  errorCode: string,
+): string[] {
+  if (!Array.isArray(value) || value.length > 100) {
+    throw new AppError(400, `${label} must be a list with no more than 100 entries.`, errorCode);
+  }
+
+  const normalized: string[] = [];
+  const seen = new Set<string>();
+  for (const item of value) {
+    if (typeof item !== "string") {
+      throw new AppError(400, `${label} entries must be text.`, errorCode);
+    }
+    const clean = item.trim();
+    if (!clean) continue;
+    const containsControlCharacter = Array.from(clean).some((character) => {
+      const codePoint = character.codePointAt(0) ?? 0;
+      return codePoint < 32 || codePoint === 127;
+    });
+    if (clean.length > maxLength || containsControlCharacter) {
+      throw new AppError(
+        400,
+        `${label} entries must be no more than ${maxLength} characters.`,
+        errorCode,
+      );
+    }
+    const key = clean.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      normalized.push(clean);
+    }
+  }
+  return normalized.slice(0, maxItems);
+}
+
+function mergeBooleanPreferences<T extends object>(
+  current: T,
+  patch: Partial<T>,
+  errorCode: string,
+  label: string,
+): T {
+  if (!patch || typeof patch !== "object" || Array.isArray(patch)) {
+    throw new AppError(400, `${label} must be an object.`, errorCode);
+  }
+
+  const allowedKeys = new Set(Object.keys(current));
+  for (const [key, value] of Object.entries(patch as Record<string, unknown>)) {
+    if (!allowedKeys.has(key) || typeof value !== "boolean") {
+      throw new AppError(400, `${label} contains an invalid setting.`, errorCode);
+    }
+  }
+  return { ...current, ...patch };
+}
+
 type EventListener = (event: RealtimeEvent) => void;
 
 class GirlLoopStore {
@@ -906,6 +964,7 @@ class GirlLoopStore {
   private validateUploadedImageUrl(
     raw: string | null | undefined,
     allowHttps = false,
+    maxDataBytes?: number,
   ): string | null {
     if (raw === undefined || raw === null || raw.trim() === "") return null;
     const trimmed = raw.trim();
@@ -917,6 +976,26 @@ class GirlLoopStore {
       );
     }
     if (/^data:image\/(png|jpeg|jpg|webp);base64,/i.test(trimmed)) {
+      if (maxDataBytes !== undefined) {
+        const payload = trimmed.slice(trimmed.indexOf(",") + 1);
+        const validBase64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(payload);
+        if (!validBase64) {
+          throw new AppError(
+            400,
+            "Please upload a valid PNG, JPEG, or WebP image.",
+            "INVALID_IMAGE_FORMAT",
+          );
+        }
+        const padding = payload.endsWith("==") ? 2 : payload.endsWith("=") ? 1 : 0;
+        const decodedBytes = (payload.length / 4) * 3 - padding;
+        if (decodedBytes > maxDataBytes) {
+          throw new AppError(
+            400,
+            "Profile photo must be 5 KB or smaller after compression.",
+            "IMAGE_TOO_LARGE",
+          );
+        }
+      }
       if (trimmed.length > 440_000) {
         throw new AppError(400, "Image must be under 300 KB.", "IMAGE_TOO_LARGE");
       }
@@ -1529,13 +1608,67 @@ class GirlLoopStore {
       profileTheme?: ProfileTheme;
     },
   ): UserProfile {
+    if (!patch || typeof patch !== "object" || Array.isArray(patch)) {
+      throw new AppError(400, "Profile update must be an object.", "INVALID_PROFILE");
+    }
+
+    const previousUsername = user.username.trim().toLowerCase();
+    if (patch.username !== undefined && typeof patch.username === "string") {
+      const requestedUsername = this.validateDisplayName(patch.username);
+      const existingOwner = this.usernameToUserId.get(requestedUsername.toLowerCase());
+      if (existingOwner && existingOwner !== user.id) {
+        throw new AppError(409, "That username is already in use.", "USERNAME_TAKEN");
+      }
+    }
+
+    // Apply and validate the entire patch on a detached copy. A rejected field
+    // must never leave earlier profile fields partially changed in memory.
+    const draft = { ...user };
+    this.applyProfilePatch(draft, patch);
+    const nextUsername = draft.username.trim().toLowerCase();
+
+    Object.assign(user, draft);
+    if (nextUsername !== previousUsername) {
+      if (this.usernameToUserId.get(previousUsername) === user.id) {
+        this.usernameToUserId.delete(previousUsername);
+      }
+      this.usernameToUserId.set(nextUsername, user.id);
+    }
+
+    return this.sanitizeUser(user);
+  }
+
+  private applyProfilePatch(
+    user: StoredUser,
+    patch: {
+      username?: string;
+      bio?: string;
+      avatarUrl?: string | null;
+      ageGroup?: AgeGroup;
+      gender?: GenderCategory | string;
+      profileIdentity?: ProfileIdentity | null;
+      profileIdentityCustom?: string;
+      showIdentityOnProfile?: boolean;
+      interests?: string[];
+      preferredLanguages?: string[];
+      preferredMatchGender?: PreferredMatchGender;
+      preferredMatchAgeRange?: PreferredAdultAgeRange;
+      chatTheme?: ChatTheme;
+      profileTheme?: ProfileTheme;
+    },
+  ): void {
     if (patch.username !== undefined) {
+      if (typeof patch.username !== "string") {
+        throw new AppError(400, "Username must be text.", "INVALID_USERNAME");
+      }
       const clean = this.validateDisplayName(patch.username);
       user.username = clean;
-      this.usernameToUserId.set(clean.toLowerCase(), user.id);
     }
 
     if (patch.gender !== undefined) {
+      if (typeof patch.gender !== "string") {
+        throw new AppError(400, "Invalid profile category.", "INVALID_GENDER");
+      }
       user.gender = parseGenderCategory(patch.gender);
     }
 
@@ -1554,6 +1687,9 @@ class GirlLoopStore {
     }
 
     if (patch.profileIdentityCustom !== undefined) {
+      if (typeof patch.profileIdentityCustom !== "string") {
+        throw new AppError(400, "Custom profile identity must be text.", "INVALID_IDENTITY");
+      }
       user.profileIdentityCustom =
         user.profileIdentity === "self_described"
           ? patch.profileIdentityCustom.trim().slice(0, 40)
@@ -1561,34 +1697,59 @@ class GirlLoopStore {
     }
 
     if (patch.showIdentityOnProfile !== undefined) {
-      user.showIdentityOnProfile = Boolean(patch.showIdentityOnProfile);
+      if (typeof patch.showIdentityOnProfile !== "boolean") {
+        throw new AppError(
+          400,
+          "Profile identity visibility must be a boolean.",
+          "INVALID_IDENTITY",
+        );
+      }
+      user.showIdentityOnProfile = patch.showIdentityOnProfile;
     }
 
     if (patch.bio !== undefined) {
+      if (typeof patch.bio !== "string") {
+        throw new AppError(400, "Profile bio must be text.", "INVALID_BIO");
+      }
       user.bio = patch.bio.slice(0, 160);
     }
 
     if (patch.avatarUrl !== undefined) {
-      user.avatarUrl = this.validateUploadedImageUrl(patch.avatarUrl, true);
+      if (patch.avatarUrl !== null && typeof patch.avatarUrl !== "string") {
+        throw new AppError(400, "Profile image must be a URL or null.", "INVALID_AVATAR");
+      }
+      user.avatarUrl = this.validateUploadedImageUrl(patch.avatarUrl, true, 5 * 1024);
+    }
+
+    if (patch.ageGroup !== undefined && patch.ageGroup !== "teen" && patch.ageGroup !== "adult") {
+      throw new AppError(400, "Invalid age category.", "INVALID_AGE_GROUP");
     }
 
     if (patch.ageGroup !== undefined && !user.ageLocked && !user.ageVerified) {
-      user.ageGroup = patch.ageGroup === "teen" ? "teen" : "adult";
+      user.ageGroup = patch.ageGroup;
       user.ageLocked = true;
       user.ageVerified = true;
       user.ageVerifiedAt = new Date().toISOString();
     }
 
     if (patch.interests !== undefined) {
-      user.interests = Array.from(
-        new Set(patch.interests.map((x) => x.trim()).filter(Boolean)),
-      ).slice(0, 20);
+      user.interests = normalizeProfileTextList(
+        patch.interests,
+        "Interests",
+        20,
+        64,
+        "INVALID_INTERESTS",
+      );
     }
 
     if (patch.preferredLanguages !== undefined) {
-      const langs = Array.from(
-        new Set(patch.preferredLanguages.map((x) => x.trim()).filter(Boolean)),
-      ).slice(0, 8);
+      const langs = normalizeProfileTextList(
+        patch.preferredLanguages,
+        "Preferred languages",
+        8,
+        48,
+        "INVALID_PREFERRED_LANGUAGES",
+      );
       user.preferredLanguages = langs.length > 0 ? langs : ["English"];
     }
 
@@ -1653,14 +1814,16 @@ class GirlLoopStore {
       user.profileTheme = patch.profileTheme;
     }
 
-    return this.sanitizeUser(user);
+    return;
   }
 
   updatePrivacy(user: StoredUser, patch: Partial<PrivacySettings>): UserProfile {
-    user.privacySettings = {
-      ...user.privacySettings,
-      ...patch,
-    };
+    user.privacySettings = mergeBooleanPreferences(
+      user.privacySettings,
+      patch,
+      "INVALID_PRIVACY_SETTINGS",
+      "Privacy settings",
+    );
     return this.sanitizeUser(user);
   }
 
@@ -1668,10 +1831,12 @@ class GirlLoopStore {
     user: StoredUser,
     patch: Partial<NotificationPreferences>,
   ): UserProfile {
-    user.notificationPreferences = {
-      ...user.notificationPreferences,
-      ...patch,
-    };
+    user.notificationPreferences = mergeBooleanPreferences(
+      user.notificationPreferences,
+      patch,
+      "INVALID_NOTIFICATION_PREFERENCES",
+      "Notification preferences",
+    );
     return this.sanitizeUser(user);
   }
 
@@ -1719,6 +1884,80 @@ class GirlLoopStore {
       }
     }
     return undefined;
+  }
+
+  hydratePersistentFriendRelationship(
+    firstUserId: string,
+    secondUserId: string,
+    friendship: {
+      id: string;
+      requester_user_id: string;
+      addressee_user_id: string;
+      status: "pending" | "accepted" | "declined";
+      created_at: string;
+      updated_at: string;
+    } | null,
+    blockedByFirst: boolean,
+    blockedBySecond: boolean,
+  ): void {
+    if (
+      !firstUserId ||
+      !secondUserId ||
+      firstUserId === secondUserId ||
+      typeof blockedByFirst !== "boolean" ||
+      typeof blockedBySecond !== "boolean"
+    ) {
+      throw new AppError(400, "The saved friend relationship is invalid.", "INVALID_RELATIONSHIP");
+    }
+
+    if (
+      friendship &&
+      (!friendship.id ||
+        !["pending", "accepted", "declined"].includes(friendship.status) ||
+        !(
+          (friendship.requester_user_id === firstUserId &&
+            friendship.addressee_user_id === secondUserId) ||
+          (friendship.requester_user_id === secondUserId &&
+            friendship.addressee_user_id === firstUserId)
+        ) ||
+        !Number.isFinite(Date.parse(friendship.created_at)) ||
+        !Number.isFinite(Date.parse(friendship.updated_at)))
+    ) {
+      throw new AppError(
+        503,
+        "The saved friend relationship could not be verified.",
+        "INVALID_PERSISTED_RELATIONSHIP",
+      );
+    }
+
+    for (const [id, existing] of this.friendships) {
+      const samePair =
+        (existing.requesterId === firstUserId && existing.addresseeId === secondUserId) ||
+        (existing.requesterId === secondUserId && existing.addresseeId === firstUserId);
+      if (samePair) this.friendships.delete(id);
+    }
+
+    if (friendship) {
+      this.friendships.set(friendship.id, {
+        id: friendship.id,
+        requesterId: friendship.requester_user_id,
+        addresseeId: friendship.addressee_user_id,
+        status: friendship.status,
+        createdAt: friendship.created_at,
+        updatedAt: friendship.updated_at,
+      });
+    }
+
+    // Replace both directions from the database snapshot so a stale in-memory
+    // block cannot incorrectly deny or permit a call after a block change.
+    this.blockedPairs.delete(this.blockKey(firstUserId, secondUserId));
+    this.blockedPairs.delete(this.blockKey(secondUserId, firstUserId));
+    if (blockedByFirst) {
+      this.blockedPairs.add(this.blockKey(firstUserId, secondUserId));
+    }
+    if (blockedBySecond) {
+      this.blockedPairs.add(this.blockKey(secondUserId, firstUserId));
+    }
   }
 
   areAcceptedFriends(u1: string, u2: string): boolean {
@@ -2045,6 +2284,25 @@ class GirlLoopStore {
     if (f.status !== "pending") {
       throw new AppError(400, "This request was already handled.", "ALREADY_HANDLED");
     }
+    if (action !== "accept" && action !== "decline") {
+      throw new AppError(400, "Choose accept or decline.", "INVALID_ACTION");
+    }
+    if (action === "accept") {
+      const requester = this.users.get(f.requesterId);
+      if (!requester || requester.isBanned) {
+        throw new AppError(404, "Friend request sender not found.", "USER_NOT_FOUND");
+      }
+      if (requester.ageGroup !== user.ageGroup) {
+        throw new AppError(
+          403,
+          "Teens and adults use separate spaces and cannot connect.",
+          "AGE_GROUP_MISMATCH",
+        );
+      }
+      if (this.areBlocked(user.id, requester.id)) {
+        throw new AppError(403, "Cannot accept a request from a blocked user.", "USER_BLOCKED");
+      }
+    }
 
     f.status = action === "accept" ? "accepted" : "declined";
     f.updatedAt = new Date().toISOString();
@@ -2060,6 +2318,35 @@ class GirlLoopStore {
 
     this.emit(user.id, { type: "friend:update" });
     this.emit(f.requesterId, { type: "friend:update" });
+  }
+
+  cancelFriendRequest(user: StoredUser, friendshipId: string): void {
+    const friendship = this.friendships.get(friendshipId);
+    if (!friendship) {
+      throw new AppError(404, "Friend request not found.", "REQUEST_NOT_FOUND");
+    }
+    if (friendship.requesterId !== user.id) {
+      throw new AppError(403, "Only the sender can cancel this request.", "FORBIDDEN");
+    }
+    if (friendship.status !== "pending") {
+      throw new AppError(409, "This friend request is no longer pending.", "ALREADY_HANDLED");
+    }
+
+    this.friendships.delete(friendshipId);
+    this.notifyPersistentFriendshipChanged(user.id, friendship.addresseeId);
+  }
+
+  removeFriend(user: StoredUser, friendUserId: string): void {
+    if (!friendUserId || friendUserId === user.id) {
+      throw new AppError(400, "Choose another account to remove.", "INVALID_TARGET");
+    }
+    const friendship = this.findFriendship(user.id, friendUserId);
+    if (!friendship || friendship.status !== "accepted") {
+      throw new AppError(404, "An accepted friend connection was not found.", "NOT_FRIENDS");
+    }
+
+    this.friendships.delete(friendship.id);
+    this.notifyPersistentFriendshipChanged(user.id, friendUserId);
   }
 
   blockUser(user: StoredUser, targetId: string) {
@@ -2273,6 +2560,7 @@ class GirlLoopStore {
 
   startCall(caller: StoredUser, calleeId: string, callType: CallType): CallSession {
     this.cleanupStaleCalls();
+    this.assertAccountActive(caller);
 
     if (callType !== "audio" && callType !== "video") {
       throw new AppError(400, "Call type must be audio or video.", "INVALID_CALL_TYPE");
@@ -2295,6 +2583,7 @@ class GirlLoopStore {
     if (!callee || callee.isBanned) {
       throw new AppError(404, "Friend not found.", "USER_NOT_FOUND");
     }
+    this.assertAccountActive(callee);
     if (callee.id === caller.id) {
       throw new AppError(400, "You cannot call yourself.", "SELF_CALL");
     }
@@ -2477,12 +2766,74 @@ class GirlLoopStore {
     return this.toPublicCall(user, call);
   }
 
+  validateFriendCallSignal(signalType: CallSignalType, payload: Record<string, unknown>): void {
+    const allowedTypes = new Set<CallSignalType>([
+      "offer",
+      "answer",
+      "ice-candidate",
+      "ringing",
+      "renegotiate",
+      "media-state",
+      "hangup",
+    ]);
+    if (!allowedTypes.has(signalType)) {
+      throw new AppError(400, "Unsupported call signal type.", "INVALID_SIGNAL_TYPE");
+    }
+    if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+      throw new AppError(400, "Call signal payload must be an object.", "INVALID_SIGNAL_PAYLOAD");
+    }
+
+    let serialized: string;
+    try {
+      const encoded = JSON.stringify(payload);
+      if (typeof encoded !== "string") {
+        throw new Error("Call signal payload did not serialize.");
+      }
+      serialized = encoded;
+    } catch {
+      throw new AppError(400, "Call signal payload is invalid.", "INVALID_SIGNAL_PAYLOAD");
+    }
+    if (new TextEncoder().encode(serialized).byteLength > 64 * 1024) {
+      throw new AppError(413, "Call signal payload exceeds 64 KB.", "SIGNAL_TOO_LARGE");
+    }
+
+    if (signalType === "offer" || signalType === "answer" || signalType === "renegotiate") {
+      const sdp = payload["sdp"];
+      if (
+        !sdp ||
+        typeof sdp !== "object" ||
+        Array.isArray(sdp) ||
+        !["offer", "answer", "pranswer", "rollback"].includes(
+          String((sdp as Record<string, unknown>)["type"]),
+        ) ||
+        typeof (sdp as Record<string, unknown>)["sdp"] !== "string" ||
+        ((sdp as Record<string, unknown>)["sdp"] as string).length > 48 * 1024
+      ) {
+        throw new AppError(400, "Call SDP payload is malformed.", "INVALID_SIGNAL_PAYLOAD");
+      }
+    }
+
+    if (signalType === "ice-candidate") {
+      const candidate = payload["candidate"];
+      if (
+        !candidate ||
+        typeof candidate !== "object" ||
+        Array.isArray(candidate) ||
+        typeof (candidate as Record<string, unknown>)["candidate"] !== "string" ||
+        ((candidate as Record<string, unknown>)["candidate"] as string).length > 8 * 1024
+      ) {
+        throw new AppError(400, "ICE candidate payload is malformed.", "INVALID_SIGNAL_PAYLOAD");
+      }
+    }
+  }
+
   relaySignal(
     user: StoredUser,
     callId: string,
     signalType: CallSignalType,
     payload: Record<string, unknown>,
   ): void {
+    this.validateFriendCallSignal(signalType, payload);
     const call = this.requireCallParticipant(user, callId);
     if (!ACTIVE_CALL_STATUSES.has(call.status) && signalType !== "hangup") {
       throw new AppError(409, "Call is no longer active.", "CALL_INACTIVE");
@@ -2580,101 +2931,29 @@ class GirlLoopStore {
     }
   }
 
+  private assertStrangerInteractionsDisabled(): never {
+    throw new AppError(
+      410,
+      "Random stranger chat and video are unavailable while the safety launch gate is active.",
+      "SAFE_MODE_DISABLED",
+    );
+  }
+
   // ==================== RANDOM VIDEO CHAT (ADULT-ONLY WEBRTC) ====================
 
   getRandomVideoAvailability(user: StoredUser | null): RandomVideoAvailability {
-    this.cleanupStaleRandomVideo();
-    let realActiveSessions = 0;
-    for (const s of this.randomVideoSessions.values()) {
-      if (ACTIVE_RANDOM_VIDEO_STATUSES.has(s.status)) realActiveSessions++;
-    }
-    const activeSessionsCount = this.callingSettings.randomVideoEnabled ? realActiveSessions : 0;
-
-    if (!this.callingSettings.randomVideoEnabled) {
-      return {
-        enabled: false,
-        eligible: false,
-        reasonIfBlocked: "Random Video Chat is currently disabled by an administrator.",
-        waitingCount: this.randomVideoQueue.length,
-        activeSessionsCount,
-      };
-    }
-
-    if (!user) {
-      return {
-        enabled: true,
-        eligible: false,
-        reasonIfBlocked: "Verify your age (18+) to start Random Video Chat.",
-        waitingCount: this.randomVideoQueue.length,
-        activeSessionsCount,
-      };
-    }
-
-    if (!user.ageVerified) {
-      return {
-        enabled: true,
-        eligible: false,
-        reasonIfBlocked: "Complete age verification to unlock Random Video Chat.",
-        waitingCount: this.randomVideoQueue.length,
-        activeSessionsCount,
-      };
-    }
-
-    if (this.moderationSettings.randomVideoAdultOnly && user.ageGroup !== "adult") {
-      return {
-        enabled: true,
-        eligible: false,
-        reasonIfBlocked:
-          "Random Video Chat is strictly 18+ only. Teen accounts use moderated text chats and community rooms for safety.",
-        waitingCount: this.randomVideoQueue.length,
-        activeSessionsCount,
-      };
-    }
-
-    if (user.isBanned || user.callRestricted || user.randomVideoRestricted) {
-      return {
-        enabled: true,
-        eligible: false,
-        reasonIfBlocked: "Video chat access is currently restricted on your account.",
-        waitingCount: this.randomVideoQueue.length,
-        activeSessionsCount,
-      };
-    }
-
     return {
-      enabled: true,
-      eligible: true,
-      reasonIfBlocked: null,
-      waitingCount: this.randomVideoQueue.length,
-      activeSessionsCount,
+      enabled: false,
+      eligible: false,
+      reasonIfBlocked:
+        "Random stranger video is disabled pending independent age-assurance and safety approval.",
+      waitingCount: 0,
+      activeSessionsCount: 0,
     };
   }
 
   private assertRandomVideoEligible(user: StoredUser) {
-    if (!this.callingSettings.randomVideoEnabled) {
-      throw new AppError(
-        403,
-        "Random Video Chat is currently disabled by an administrator.",
-        "RANDOM_VIDEO_DISABLED",
-      );
-    }
-    if (!user.ageVerified) {
-      throw new AppError(403, "Age verification is required.", "AGE_VERIFICATION_REQUIRED");
-    }
-    if (this.moderationSettings.randomVideoAdultOnly && user.ageGroup !== "adult") {
-      throw new AppError(
-        403,
-        "Random Video Chat is restricted to verified adults (18+) only. Minors are never matched into stranger video chat.",
-        "ADULT_ONLY_FEATURE",
-      );
-    }
-    if (user.isBanned || user.callRestricted || user.randomVideoRestricted) {
-      throw new AppError(
-        403,
-        "Your Random Video Chat access is restricted by moderation.",
-        "RANDOM_VIDEO_RESTRICTED",
-      );
-    }
+    return this.assertStrangerInteractionsDisabled();
   }
 
   private findActiveRandomVideoForUser(userId: string): StoredRandomVideoSession | undefined {
@@ -2730,8 +3009,13 @@ class GirlLoopStore {
       preferredAgeRange?: PreferredAdultAgeRange | string;
     },
   ): { preferredGender: PreferredMatchGender; preferredAgeRange: PreferredAdultAgeRange } {
-    const rawGender = (input?.preferredGender ?? "any").trim().toLowerCase();
-    const rawAgeRange = (input?.preferredAgeRange ?? "any").trim();
+    const genderValue = input?.preferredGender ?? "any";
+    const ageRangeValue = input?.preferredAgeRange ?? "any";
+    if (typeof genderValue !== "string" || typeof ageRangeValue !== "string") {
+      throw new AppError(400, "Invalid preference filter.", "INVALID_FILTER");
+    }
+    const rawGender = genderValue.trim().toLowerCase();
+    const rawAgeRange = ageRangeValue.trim();
     const validGenderSet = new Set<string>(["any", "male", "female", "gay", "lesbian", "both"]);
     const validAgeSet = new Set<string>(["any", "18-22", "23-27", "28-35", "36+"]);
 
@@ -2805,133 +3089,15 @@ class GirlLoopStore {
       preferredAgeRange?: PreferredAdultAgeRange | string;
     },
   ): { status: "searching" | "matched"; session: RandomVideoSession | null } {
-    this.cleanupStaleRandomVideo();
-    this.assertRandomVideoEligible(user);
-    const { preferredGender, preferredAgeRange } = this.resolveMatchFilters(user, prefs);
-
-    const existingActive = this.findActiveRandomVideoForUser(user.id);
-    if (existingActive) {
-      return { status: "matched", session: this.toPublicRandomVideo(user, existingActive) };
-    }
-
-    const now = Date.now();
-    this.randomVideoQueue = this.randomVideoQueue.filter((q) => q.userId !== user.id);
-
-    const myRecentSkips = new Map<string, number>();
-    if (excludePeerId) myRecentSkips.set(excludePeerId, now + 30_000);
-
-    let matchIdx = -1;
-    let bestScore = -1;
-    for (let i = 0; i < this.randomVideoQueue.length; i++) {
-      const candidate = this.randomVideoQueue[i];
-      if (!candidate || candidate.userId === user.id) continue;
-      const other = this.users.get(candidate.userId);
-      if (
-        !other ||
-        other.isBanned ||
-        other.callRestricted ||
-        other.randomVideoRestricted ||
-        !other.ageVerified ||
-        other.ageGroup !== "adult"
-      ) {
-        continue;
-      }
-      if (this.areBlocked(user.id, other.id)) continue;
-      if (this.findActiveRandomVideoForUser(other.id)) continue;
-
-      if (!this.matchesDirectionalPreference(user, preferredGender, preferredAgeRange, other)) {
-        continue;
-      }
-      if (
-        !this.matchesDirectionalPreference(
-          other,
-          candidate.preferredGender,
-          candidate.preferredAgeRange,
-          user,
-        )
-      ) {
-        continue;
-      }
-
-      const skipUntilMe = myRecentSkips.get(other.id) ?? 0;
-      const skipUntilOther = candidate.recentSkippedIds.get(user.id) ?? 0;
-      if (skipUntilMe > now || skipUntilOther > now) continue;
-
-      let score = 1;
-      if (preferredGender !== "any" || preferredAgeRange !== "any") score += 20;
-      if (this.isUserPremiumActive(other) && this.premiumSettings.features.priorityConnections) {
-        score += 10;
-      }
-      if (
-        this.premiumSettings.features.interestConnections &&
-        user.interests.length > 0 &&
-        other.interests.length > 0
-      ) {
-        const shared = other.interests.filter((x) => user.interests.includes(x)).length;
-        score += shared * 3;
-      }
-      if (score > bestScore) {
-        bestScore = score;
-        matchIdx = i;
-      }
-    }
-
-    if (matchIdx !== -1) {
-      const [partnerEntry] = this.randomVideoQueue.splice(matchIdx, 1);
-      const partner = partnerEntry ? this.users.get(partnerEntry.userId) : undefined;
-      if (partner) {
-        const nowIso = new Date(now).toISOString();
-        const session: StoredRandomVideoSession = {
-          id: crypto.randomUUID(),
-          callerId: partner.id,
-          calleeId: user.id,
-          status: "connecting",
-          startedAt: nowIso,
-          connectedAt: null,
-          endedAt: null,
-          durationSeconds: 0,
-          endReason: null,
-          callerLastSeenAt: now,
-          calleeLastSeenAt: now,
-        };
-        this.randomVideoSessions.set(session.id, session);
-
-        const callerView = this.toPublicRandomVideo(partner, session);
-        const calleeView = this.toPublicRandomVideo(user, session);
-
-        this.emit(partner.id, { type: "random-video:matched", session: callerView });
-        this.emit(user.id, { type: "random-video:matched", session: calleeView });
-
-        return { status: "matched", session: calleeView };
-      }
-    }
-
-    const queueEntry: QueueEntry = {
-      userId: user.id,
-      joinedAt: now,
-      lastSeenAt: now,
-      preferredGender,
-      preferredAgeRange,
-      recentSkippedIds: myRecentSkips,
-    };
-    if (this.isUserPremiumActive(user) && this.premiumSettings.features.priorityConnections) {
-      this.randomVideoQueue.unshift(queueEntry);
-    } else {
-      this.randomVideoQueue.push(queueEntry);
-    }
-
-    return { status: "searching", session: null };
+    return this.assertStrangerInteractionsDisabled();
   }
 
   leaveRandomVideoQueue(user: StoredUser): void {
-    this.randomVideoQueue = this.randomVideoQueue.filter((q) => q.userId !== user.id);
+    return this.assertStrangerInteractionsDisabled();
   }
 
   heartbeatRandomVideoQueue(user: StoredUser): { waiting: boolean; queueCount: number } {
-    this.cleanupStaleRandomVideo();
-    const entry = this.randomVideoQueue.find((q) => q.userId === user.id);
-    if (entry) entry.lastSeenAt = Date.now();
-    return { waiting: Boolean(entry), queueCount: this.randomVideoQueue.length };
+    return this.assertStrangerInteractionsDisabled();
   }
 
   nextRandomVideo(
@@ -2942,17 +3108,7 @@ class GirlLoopStore {
       preferredAgeRange?: PreferredAdultAgeRange | string;
     },
   ): { status: "searching" | "matched"; session: RandomVideoSession | null } {
-    let previousPeerId: string | undefined;
-    if (sessionId) {
-      const s = this.randomVideoSessions.get(sessionId);
-      if (s && (s.callerId === user.id || s.calleeId === user.id)) {
-        previousPeerId = s.callerId === user.id ? s.calleeId : s.callerId;
-        if (ACTIVE_RANDOM_VIDEO_STATUSES.has(s.status)) {
-          this.forceEndRandomVideo(s, "ended", "next_skipped");
-        }
-      }
-    }
-    return this.joinRandomVideoQueue(user, previousPeerId, prefs);
+    return this.assertStrangerInteractionsDisabled();
   }
 
   endRandomVideoSession(
@@ -2960,38 +3116,19 @@ class GirlLoopStore {
     sessionId: string,
     reason = "hangup",
   ): RandomVideoSession {
-    const s = this.requireRandomVideoParticipant(user, sessionId);
-    if (ACTIVE_RANDOM_VIDEO_STATUSES.has(s.status)) {
-      this.forceEndRandomVideo(s, "ended", reason);
-    }
-    return this.toPublicRandomVideo(user, s);
+    return this.assertStrangerInteractionsDisabled();
   }
 
   markRandomVideoConnected(user: StoredUser, sessionId: string): RandomVideoSession {
-    const s = this.requireRandomVideoParticipant(user, sessionId);
-    if (ACTIVE_RANDOM_VIDEO_STATUSES.has(s.status)) {
-      if (!s.connectedAt) s.connectedAt = new Date().toISOString();
-      s.status = "connected";
-      this.touchRandomVideoHeartbeat(user.id, s);
-      this.broadcastRandomVideoState(s);
-    }
-    return this.toPublicRandomVideo(user, s);
+    return this.assertStrangerInteractionsDisabled();
   }
 
   markRandomVideoReconnecting(user: StoredUser, sessionId: string): RandomVideoSession {
-    const s = this.requireRandomVideoParticipant(user, sessionId);
-    if (s.status === "connected" || s.status === "connecting") {
-      s.status = "reconnecting";
-      this.touchRandomVideoHeartbeat(user.id, s);
-      this.broadcastRandomVideoState(s);
-    }
-    return this.toPublicRandomVideo(user, s);
+    return this.assertStrangerInteractionsDisabled();
   }
 
   heartbeatRandomVideoSession(user: StoredUser, sessionId: string): RandomVideoSession {
-    const s = this.requireRandomVideoParticipant(user, sessionId);
-    this.touchRandomVideoHeartbeat(user.id, s);
-    return this.toPublicRandomVideo(user, s);
+    return this.assertStrangerInteractionsDisabled();
   }
 
   relayRandomVideoSignal(
@@ -3000,22 +3137,7 @@ class GirlLoopStore {
     signalType: Exclude<CallSignalType, "ringing">,
     payload: Record<string, unknown>,
   ): void {
-    const s = this.requireRandomVideoParticipant(user, sessionId);
-    if (!ACTIVE_RANDOM_VIDEO_STATUSES.has(s.status) && signalType !== "hangup") {
-      throw new AppError(409, "Video chat session has ended.", "SESSION_INACTIVE");
-    }
-    const recipientId = s.callerId === user.id ? s.calleeId : s.callerId;
-    this.touchRandomVideoHeartbeat(user.id, s);
-
-    const signal: RandomVideoSignalPayload = {
-      sessionId,
-      senderId: user.id,
-      recipientId,
-      signalType,
-      payload,
-      createdAt: new Date().toISOString(),
-    };
-    this.emit(recipientId, { type: "random-video:signal", signal });
+    return this.assertStrangerInteractionsDisabled();
   }
 
   private requireRandomVideoParticipant(
@@ -3098,7 +3220,36 @@ class GirlLoopStore {
       details?: string;
     },
   ): CallReport {
-    const target = this.users.get(input.reportedUserId);
+    if (
+      input.source !== undefined &&
+      !["friend_call", "random_video", "profile"].includes(input.source)
+    ) {
+      throw new AppError(400, "Invalid report source.", "INVALID_SOURCE");
+    }
+    if (typeof input.reportedUserId !== "string" || !input.reportedUserId.trim()) {
+      throw new AppError(400, "Choose a user to report.", "INVALID_TARGET");
+    }
+    if (typeof input.reason !== "string") {
+      throw new AppError(400, "Please provide a short report reason.", "INVALID_REASON");
+    }
+    if (input.details !== undefined && typeof input.details !== "string") {
+      throw new AppError(400, "Report details must be text.", "INVALID_DETAILS");
+    }
+    if (
+      input.callId !== undefined &&
+      input.callId !== null &&
+      (typeof input.callId !== "string" || input.callId.length > 120)
+    ) {
+      throw new AppError(400, "Invalid call reference.", "INVALID_CALL_REFERENCE");
+    }
+    if (
+      input.callType !== undefined &&
+      input.callType !== null &&
+      !["audio", "video", "random_video"].includes(input.callType)
+    ) {
+      throw new AppError(400, "Invalid call type.", "INVALID_CALL_TYPE");
+    }
+    const target = this.users.get(input.reportedUserId.trim());
     if (!target) throw new AppError(404, "Reported user not found.", "USER_NOT_FOUND");
     if (target.id === reporter.id) {
       throw new AppError(400, "You cannot report yourself.", "INVALID_TARGET");
@@ -3106,6 +3257,14 @@ class GirlLoopStore {
     const reason = input.reason.trim();
     if (!reason || reason.length > 120) {
       throw new AppError(400, "Please provide a short report reason.", "INVALID_REASON");
+    }
+    const details = input.details ?? "";
+    if (details.trim().length > 1000) {
+      throw new AppError(
+        400,
+        "Report details must be 1000 characters or fewer.",
+        "INVALID_DETAILS",
+      );
     }
 
     const report: CallReport = {
@@ -3118,7 +3277,7 @@ class GirlLoopStore {
       callId: input.callId ?? null,
       callType: input.callType ?? null,
       reason,
-      details: (input.details ?? "").trim().slice(0, 1000),
+      details: details.trim(),
       status: "open",
       adminNotes: "",
       createdAt: new Date().toISOString(),
@@ -3747,6 +3906,17 @@ class GirlLoopStore {
     },
   ): CallReport {
     this.requireModerator(admin);
+    if (!["open", "reviewed", "dismissed", "action_taken"].includes(input.status)) {
+      throw new AppError(400, "Invalid report status.", "INVALID_STATUS");
+    }
+    if (input.adminNotes !== undefined && typeof input.adminNotes !== "string") {
+      throw new AppError(400, "Moderator notes must be text.", "INVALID_ADMIN_NOTES");
+    }
+    for (const flag of [input.restrictCalls, input.restrictRandomVideo, input.banUser]) {
+      if (flag !== undefined && typeof flag !== "boolean") {
+        throw new AppError(400, "Moderation actions must be true or false.", "INVALID_ACTION");
+      }
+    }
     const report = this.reports.get(reportId);
     if (!report) throw new AppError(404, "Report not found.", "REPORT_NOT_FOUND");
 
@@ -4168,6 +4338,87 @@ class GirlLoopStore {
     return { request: req, targetUser: null };
   }
 
+  /**
+   * Staging-only, no-payment Premium entitlement for allowlisted QA accounts.
+   * This never debits a wallet or creates a payment/revenue record.
+   */
+  adminManageStagingTestPremium(
+    admin: StoredUser,
+    targetUserId: string,
+    input: { action: "activate" | "extend" | "revoke"; days?: number },
+  ): UserProfile {
+    this.requireAdmin(admin);
+    const target = this.users.get(targetUserId);
+    if (!target) throw new AppError(404, "User not found.", "USER_NOT_FOUND");
+    if (target.isGuest) {
+      throw new AppError(
+        400,
+        "Guest sessions must create an account before receiving Premium.",
+        "ACCOUNT_REQUIRED",
+      );
+    }
+
+    if (target.isBanned || target.accountStatus !== "active") {
+      throw new AppError(
+        403,
+        "Premium test access is unavailable for restricted accounts.",
+        "ACCOUNT_RESTRICTED",
+      );
+    }
+    const days = input.days === undefined ? 30 : Number(input.days);
+    if (!Number.isSafeInteger(days) || days < 1 || days > 90) {
+      throw new AppError(
+        400,
+        "Staging Premium test access must be between 1 and 90 days.",
+        "INVALID_DURATION",
+      );
+    }
+    if (input.action === "revoke") {
+      target.premiumStatus = "revoked";
+      target.premiumExpiresAt = new Date().toISOString();
+      target.isPremium = false;
+      target.premiumAutoRenew = false;
+      target.chatTheme = "default";
+      target.profileTheme = "default";
+      this.pushNotification(target.id, {
+        type: "premium_expiring",
+        title: "Premium test access updated",
+        body: "Your staging Premium test access was revoked by an administrator.",
+        targetUrl: "/profile",
+      });
+    } else {
+      const nowMs = Date.now();
+      const existingExpiry =
+        target.premiumStatus === "active" && target.premiumExpiresAt
+          ? Date.parse(target.premiumExpiresAt)
+          : 0;
+      const baseMs =
+        Number.isFinite(existingExpiry) && existingExpiry > nowMs ? existingExpiry : nowMs;
+      target.premiumActivatedAt =
+        target.premiumStatus === "active" && target.premiumActivatedAt
+          ? target.premiumActivatedAt
+          : new Date(nowMs).toISOString();
+      target.premiumStatus = "active";
+      target.premiumPlanName = "GirlLoop Premium (Staging Test)";
+      target.premiumExpiresAt = new Date(baseMs + days * 24 * 60 * 60 * 1000).toISOString();
+      target.premiumAutoRenew = false;
+      target.isPremium = !target.isBanned;
+      this.pushNotification(target.id, {
+        type: "premium_approved",
+        title: "Premium test access activated",
+        body: `Staging Premium test access is active through ${new Date(target.premiumExpiresAt).toLocaleDateString()}.`,
+        targetUrl: "/profile",
+      });
+    }
+
+    this.recordAuditLog(admin, `staging_test_premium_${input.action}`, "user", target.id, {
+      days,
+      noPayment: true,
+      stagingOnly: true,
+    });
+    return this.sanitizeUser(target, true);
+  }
+
   adminManageUserPremium(
     admin: StoredUser,
     targetUserId: string,
@@ -4277,9 +4528,7 @@ class GirlLoopStore {
   }
 
   getActiveRandomChat(user: StoredUser): RandomChatSession | null {
-    this.cleanupStaleRandomChat();
-    const s = this.findActiveRandomChatForUser(user.id);
-    return s ? this.toPublicRandomChat(user, s) : null;
+    return null;
   }
 
   joinRandomChatQueue(
@@ -4290,119 +4539,11 @@ class GirlLoopStore {
       preferredAgeRange?: PreferredAdultAgeRange | string;
     },
   ): { status: "searching" | "matched"; session: RandomChatSession | null } {
-    this.cleanupStaleRandomChat();
-    if (user.chatRestricted) {
-      throw new AppError(403, "Your chat access is restricted by moderation.", "CHAT_RESTRICTED");
-    }
-    if (!user.ageVerified) {
-      throw new AppError(403, "Age verification is required.", "AGE_VERIFICATION_REQUIRED");
-    }
-    const { preferredGender, preferredAgeRange } = this.resolveMatchFilters(user, prefs);
-
-    const existing = this.findActiveRandomChatForUser(user.id);
-    if (existing) {
-      return { status: "matched", session: this.toPublicRandomChat(user, existing) };
-    }
-
-    const now = Date.now();
-    this.randomChatQueue = this.randomChatQueue.filter((q) => q.userId !== user.id);
-
-    const myRecentSkips = new Map<string, number>();
-    if (excludePeerId) myRecentSkips.set(excludePeerId, now + 30_000);
-
-    let matchIdx = -1;
-    let bestScore = -1;
-    for (let i = 0; i < this.randomChatQueue.length; i++) {
-      const candidate = this.randomChatQueue[i];
-      if (!candidate || candidate.userId === user.id) continue;
-      const other = this.users.get(candidate.userId);
-      if (!other || other.isBanned || !other.ageVerified) continue;
-      if (this.moderationSettings.strictAgeSeparation && other.ageGroup !== user.ageGroup) continue;
-      if (this.areBlocked(user.id, other.id)) continue;
-      if (this.findActiveRandomChatForUser(other.id)) continue;
-
-      if (!this.matchesDirectionalPreference(user, preferredGender, preferredAgeRange, other)) {
-        continue;
-      }
-      if (
-        !this.matchesDirectionalPreference(
-          other,
-          candidate.preferredGender,
-          candidate.preferredAgeRange,
-          user,
-        )
-      ) {
-        continue;
-      }
-
-      const skipUntilMe = myRecentSkips.get(other.id) ?? 0;
-      const skipUntilOther = candidate.recentSkippedIds.get(user.id) ?? 0;
-      if (skipUntilMe > now || skipUntilOther > now) continue;
-
-      let score = 1;
-      if (preferredGender !== "any" || preferredAgeRange !== "any") score += 20;
-      if (this.isUserPremiumActive(other) && this.premiumSettings.features.priorityConnections) {
-        score += 10;
-      }
-      if (
-        this.premiumSettings.features.interestConnections &&
-        user.interests.length > 0 &&
-        other.interests.length > 0
-      ) {
-        const shared = other.interests.filter((x) => user.interests.includes(x)).length;
-        score += shared * 3;
-      }
-      if (score > bestScore) {
-        bestScore = score;
-        matchIdx = i;
-      }
-    }
-
-    if (matchIdx !== -1) {
-      const [partnerEntry] = this.randomChatQueue.splice(matchIdx, 1);
-      const partner = partnerEntry ? this.users.get(partnerEntry.userId) : undefined;
-      if (partner) {
-        const session: StoredRandomChatSession = {
-          id: crypto.randomUUID(),
-          userAId: partner.id,
-          userBId: user.id,
-          status: "connected",
-          startedAt: new Date(now).toISOString(),
-          endedAt: null,
-          endReason: null,
-          messages: [],
-          userALastSeenAt: now,
-          userBLastSeenAt: now,
-        };
-        this.randomChatSessions.set(session.id, session);
-        this.emit(partner.id, {
-          type: "random-chat:matched",
-          session: this.toPublicRandomChat(partner, session),
-        });
-        const myView = this.toPublicRandomChat(user, session);
-        this.emit(user.id, { type: "random-chat:matched", session: myView });
-        return { status: "matched", session: myView };
-      }
-    }
-
-    const queueEntry: QueueEntry = {
-      userId: user.id,
-      joinedAt: now,
-      lastSeenAt: now,
-      preferredGender,
-      preferredAgeRange,
-      recentSkippedIds: myRecentSkips,
-    };
-    if (this.isUserPremiumActive(user) && this.premiumSettings.features.priorityConnections) {
-      this.randomChatQueue.unshift(queueEntry);
-    } else {
-      this.randomChatQueue.push(queueEntry);
-    }
-    return { status: "searching", session: null };
+    return this.assertStrangerInteractionsDisabled();
   }
 
   leaveRandomChatQueue(user: StoredUser) {
-    this.randomChatQueue = this.randomChatQueue.filter((q) => q.userId !== user.id);
+    return this.assertStrangerInteractionsDisabled();
   }
 
   heartbeatRandomChatQueue(user: StoredUser): {
@@ -4410,69 +4551,15 @@ class GirlLoopStore {
     queueCount: number;
     session: RandomChatSession | null;
   } {
-    this.cleanupStaleRandomChat();
-    const active = this.findActiveRandomChatForUser(user.id);
-    if (active) {
-      const now = Date.now();
-      if (active.userAId === user.id) active.userALastSeenAt = now;
-      if (active.userBId === user.id) active.userBLastSeenAt = now;
-      return {
-        waiting: false,
-        queueCount: this.randomChatQueue.length,
-        session: this.toPublicRandomChat(user, active),
-      };
-    }
-    const entry = this.randomChatQueue.find((q) => q.userId === user.id);
-    if (entry) entry.lastSeenAt = Date.now();
-    return { waiting: Boolean(entry), queueCount: this.randomChatQueue.length, session: null };
+    return this.assertStrangerInteractionsDisabled();
   }
 
   sendRandomChatMessage(user: StoredUser, sessionId: string, body: string): RandomChatMessage {
-    const s = this.randomChatSessions.get(sessionId);
-    if (!s || (s.userAId !== user.id && s.userBId !== user.id)) {
-      throw new AppError(404, "Chat session not found.", "SESSION_NOT_FOUND");
-    }
-    if (s.status !== "connected") {
-      throw new AppError(409, "Chat session has ended.", "SESSION_ENDED");
-    }
-    const clean = body.trim();
-    if (!clean || clean.length > 2000) {
-      throw new AppError(400, "Message must be 1–2000 characters.", "INVALID_MESSAGE");
-    }
-    if (this.moderationSettings.blockStrangersLinks && /https?:\/\/|www\./i.test(clean)) {
-      throw new AppError(
-        400,
-        "Links are disabled in stranger chat for your safety.",
-        "LINKS_BLOCKED",
-      );
-    }
-    const now = Date.now();
-    if (s.userAId === user.id) s.userALastSeenAt = now;
-    if (s.userBId === user.id) s.userBLastSeenAt = now;
-
-    const msg: RandomChatMessage = {
-      id: crypto.randomUUID(),
-      sessionId: s.id,
-      senderId: user.id,
-      body: clean,
-      createdAt: new Date(now).toISOString(),
-    };
-    s.messages.push(msg);
-    this.emit(s.userAId, { type: "random-chat:message", message: msg });
-    this.emit(s.userBId, { type: "random-chat:message", message: msg });
-    return msg;
+    return this.assertStrangerInteractionsDisabled();
   }
 
   endRandomChatSession(user: StoredUser, sessionId: string, reason = "ended") {
-    const s = this.randomChatSessions.get(sessionId);
-    if (!s || (s.userAId !== user.id && s.userBId !== user.id)) return;
-    if (s.status !== "ended") {
-      s.status = "ended";
-      s.endedAt = new Date().toISOString();
-      s.endReason = reason;
-      this.emit(s.userAId, { type: "random-chat:ended", sessionId: s.id, reason });
-      this.emit(s.userBId, { type: "random-chat:ended", sessionId: s.id, reason });
-    }
+    return this.assertStrangerInteractionsDisabled();
   }
 
   private pickSkipTransitionMessage(): { skipMessage: string | null; skipDurationMs: number } {
@@ -4499,51 +4586,7 @@ class GirlLoopStore {
       countSkip?: boolean;
     },
   ): RandomChatSkipResult {
-    let previousPeerId: string | undefined;
-    let counted = false;
-    if (sessionId) {
-      const s = this.randomChatSessions.get(sessionId);
-      if (s && (s.userAId === user.id || s.userBId === user.id)) {
-        previousPeerId = s.userAId === user.id ? s.userBId : s.userAId;
-        if (s.status === "connected") {
-          counted = true;
-        }
-        this.endRandomChatSession(user, sessionId, "next_skipped");
-      }
-    }
-    if (!counted && prefs?.countSkip) {
-      counted = true;
-    }
-
-    if (counted) {
-      user.chatSkipCount = (user.chatSkipCount ?? 0) + 1;
-    }
-
-    const everyN = Math.max(1, this.chatExperienceSettings.promoEveryNSkips || 5);
-    const isFreeUser = !this.isUserPremiumActive(user);
-    const lastPromoAt = this.lastSkipPromoAtCount.get(user.id) ?? 0;
-    const showPremiumPromo =
-      counted &&
-      isFreeUser &&
-      this.chatExperienceSettings.promoEnabled &&
-      user.chatSkipCount > 0 &&
-      user.chatSkipCount % everyN === 0 &&
-      lastPromoAt !== user.chatSkipCount;
-
-    if (showPremiumPromo) {
-      this.lastSkipPromoAtCount.set(user.id, user.chatSkipCount);
-    }
-
-    const joinRes = this.joinRandomChatQueue(user, previousPeerId, prefs);
-    const transition = this.pickSkipTransitionMessage();
-
-    return {
-      ...joinRes,
-      chatSkipCount: user.chatSkipCount,
-      showPremiumPromo,
-      skipMessage: transition.skipMessage,
-      skipDurationMs: transition.skipDurationMs,
-    };
+    return this.assertStrangerInteractionsDisabled();
   }
 
   cleanupStaleRandomChat() {
@@ -6047,7 +6090,11 @@ class GirlLoopStore {
   }
 
   private validateOptionalUrl(raw: string | null | undefined, field: string): string {
-    if (!raw || raw.trim() === "") return "";
+    if (raw === undefined || raw === null || raw === "") return "";
+    if (typeof raw !== "string") {
+      throw new AppError(400, `${field} must be an HTTPS URL.`, "INVALID_URL");
+    }
+    if (raw.trim() === "") return "";
     return this.validateHttpsUrl(raw, field) ?? "";
   }
 
@@ -6223,8 +6270,21 @@ class GirlLoopStore {
         skipMessages: [...this.chatExperienceSettings.skipMessages],
       },
       paymentBank: {
-        ...this.getPublicWebsiteConfig().paymentSummary,
+        ...this.paymentBankSettings,
+        upiEnabled: false,
+        gatewayEnabled: false,
+        walletEnabled: true,
+        bankTransferEnabled: false,
+        bankAccountHolderName: "",
+        bankName: "",
         bankAccountNumber: "",
+        maskedBankAccountNumber: "",
+        bankIfscCode: "",
+        bankAccountType: "",
+        bankBranchName: "",
+        bankInstructions: "",
+        minTopupInr: 0,
+        quickTopupAmounts: [],
       },
       referralConfig: {
         ...this.referralConfigSettings,
@@ -6397,7 +6457,74 @@ class GirlLoopStore {
       if (p.footerText !== undefined)
         this.brandingSettings.footerText = p.footerText.trim().slice(0, 180);
       if (p.contactEmail !== undefined) {
-        this.brandingSettings.contactEmail = p.contactEmail.trim().slice(0, 120);
+        if (typeof p.contactEmail !== "string") {
+          throw new AppError(400, "Enter a valid support email address.", "INVALID_SUPPORT_EMAIL");
+        }
+        const email = p.contactEmail.trim().slice(0, 120);
+        if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+          throw new AppError(400, "Enter a valid support email address.", "INVALID_SUPPORT_EMAIL");
+        }
+        this.brandingSettings.contactEmail = email;
+      }
+      if (p.supportPhone !== undefined) {
+        if (typeof p.supportPhone !== "string") {
+          throw new AppError(400, "Enter a valid support phone number.", "INVALID_SUPPORT_PHONE");
+        }
+        const phone = p.supportPhone
+          .trim()
+          .replace(/[^\d+().\-\s]/g, "")
+          .slice(0, 32);
+        const digits = phone.replace(/\D/g, "").length;
+        if (phone && (!/^\+?[\d\s().-]{7,32}$/.test(phone) || digits < 7 || digits > 15)) {
+          throw new AppError(400, "Enter a valid support phone number.", "INVALID_SUPPORT_PHONE");
+        }
+        this.brandingSettings.supportPhone = phone;
+      }
+      if (p.telegramUrl !== undefined) {
+        this.brandingSettings.telegramUrl = this.validateOptionalUrl(p.telegramUrl, "Telegram URL");
+      }
+      if (p.redditUrl !== undefined) {
+        this.brandingSettings.redditUrl = this.validateOptionalUrl(p.redditUrl, "Reddit URL");
+      }
+      if (p.announcementBarEnabled !== undefined) {
+        if (typeof p.announcementBarEnabled !== "boolean") {
+          throw new AppError(
+            400,
+            "Announcement bar enabled must be true or false.",
+            "INVALID_ANNOUNCEMENT",
+          );
+        }
+        this.brandingSettings.announcementBarEnabled = p.announcementBarEnabled;
+      }
+      if (p.announcementBarText !== undefined) {
+        if (typeof p.announcementBarText !== "string") {
+          throw new AppError(400, "Announcement text must be plain text.", "INVALID_ANNOUNCEMENT");
+        }
+        this.brandingSettings.announcementBarText = p.announcementBarText.trim().slice(0, 180);
+      }
+      if (p.announcementBarUrl !== undefined) {
+        if (typeof p.announcementBarUrl !== "string") {
+          throw new AppError(
+            400,
+            "Announcement links must stay inside the app.",
+            "INVALID_ANNOUNCEMENT_URL",
+          );
+        }
+        const target = p.announcementBarUrl.trim().slice(0, 180);
+        if (
+          target &&
+          (!target.startsWith("/") ||
+            target.startsWith("//") ||
+            target.includes(String.fromCharCode(92)) ||
+            /[\r\n]/.test(target))
+        ) {
+          throw new AppError(
+            400,
+            "Announcement links must stay inside the app.",
+            "INVALID_ANNOUNCEMENT_URL",
+          );
+        }
+        this.brandingSettings.announcementBarUrl = target || "/support";
       }
       if (p.supportUrl !== undefined) {
         this.brandingSettings.supportUrl = this.validateOptionalUrl(p.supportUrl, "Support URL");

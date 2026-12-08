@@ -40,6 +40,7 @@ function WalletPage() {
   const [wallet, setWallet] = useState<WalletData | null>(null);
   const [amount, setAmount] = useState("100");
   const [reason, setReason] = useState("");
+  const [utrNumber, setUtrNumber] = useState("");
   const [loadingWallet, setLoadingWallet] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
@@ -77,15 +78,25 @@ function WalletPage() {
       setError("Please explain why you are requesting this balance credit.");
       return;
     }
+    const cleanUtr = utrNumber.trim().toUpperCase().replace(/\s+/g, "");
+    if (!/^[A-Z0-9]{10,24}$/.test(cleanUtr)) {
+      setError("Enter a valid 10–24 character UTR / UPI transaction reference.");
+      return;
+    }
 
     setSubmitting(true);
     setError("");
     try {
       await apiRequest("/api/wallet/credit-requests", {
         method: "POST",
-        body: JSON.stringify({ amountInr: amountNumber, reason: reason.trim() }),
+        body: JSON.stringify({
+          amountInr: amountNumber,
+          reason: reason.trim(),
+          utrNumber: cleanUtr,
+        }),
       });
       setReason("");
+      setUtrNumber("");
       await loadWallet();
     } catch (err) {
       setError(
@@ -184,11 +195,27 @@ function WalletPage() {
                     />
                   </label>
                   <label className="block text-sm font-medium">
+                    UTR / UPI transaction reference
+                    <input
+                      type="text"
+                      required
+                      minLength={10}
+                      maxLength={24}
+                      autoComplete="off"
+                      value={utrNumber}
+                      onChange={(event) =>
+                        setUtrNumber(event.target.value.replace(/[^a-z0-9]/gi, "").toUpperCase())
+                      }
+                      placeholder="Enter your 10–24 character UTR"
+                      className="mt-1.5 w-full rounded-lg border border-input bg-background px-3 py-2.5"
+                    />
+                  </label>
+                  <label className="block text-sm font-medium">
                     Reason for the request
                     <textarea
                       required
                       minLength={3}
-                      maxLength={160}
+                      maxLength={120}
                       rows={3}
                       value={reason}
                       onChange={(event) => setReason(event.target.value)}
@@ -199,6 +226,11 @@ function WalletPage() {
                   <p className="text-xs leading-5 text-muted-foreground">
                     Submitting this form does not add money. Your balance changes only after an
                     administrator approves the request.
+                  </p>
+                  <p className="text-xs leading-5 text-muted-foreground">
+                    Manual UTR verification usually takes around 30–40 seconds after submission.
+                    Your wallet is credited after an administrator verifies and approves the
+                    request; actual timing may vary.
                   </p>
                   <button
                     type="submit"

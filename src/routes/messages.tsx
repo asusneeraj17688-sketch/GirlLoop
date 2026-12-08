@@ -2,6 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Ban,
+  CheckCheck,
   Crown,
   Flag,
   History,
@@ -109,6 +110,12 @@ function Messages() {
       ]);
       setMessages(msgRes.messages);
       setCallHistory(callRes.calls);
+      if (document.visibilityState === "visible") {
+        void apiRequest(
+          `/api/messages/${encodeURIComponent(selectedId)}/read`,
+          { method: "POST" },
+        ).catch(() => {});
+      }
     } catch {
       // ignore
     }
@@ -117,6 +124,26 @@ function Messages() {
   useEffect(() => {
     void loadConversation();
   }, [loadConversation]);
+
+  useEffect(() => {
+    if (!user || !selectedId) return;
+    const pollMessages = () => {
+      if (document.visibilityState !== "visible") return;
+      void apiRequest<{ messages: DirectMessage[] }>(
+        `/api/messages/${encodeURIComponent(selectedId)}`,
+      )
+        .then(({ messages: latestMessages }) => {
+          setMessages(latestMessages);
+          return apiRequest(
+            `/api/messages/${encodeURIComponent(selectedId)}/read`,
+            { method: "POST" },
+          );
+        })
+        .catch(() => {});
+    };
+    const intervalId = window.setInterval(pollMessages, 5000);
+    return () => window.clearInterval(intervalId);
+  }, [selectedId, user]);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: "end" });
@@ -274,7 +301,7 @@ function Messages() {
 
   return (
     <AppShell title="Messages">
-      <div className="mx-auto grid max-w-5xl gap-4 md:grid-cols-[280px_minmax(0,1fr)]">
+      <div className="mx-auto grid min-w-0 max-w-5xl gap-4 md:grid-cols-[280px_minmax(0,1fr)]">
         <div className="rounded-2xl border border-border bg-card p-3">
           <input
             value={search}
@@ -344,7 +371,7 @@ function Messages() {
           />
         ) : (
           <div
-            className={`flex h-[calc(100vh-12rem)] flex-col rounded-2xl border transition-colors md:h-[calc(100vh-9rem)] ${activeChatTheme.surfaceClass}`}
+            className={`flex h-[calc(100dvh-12rem)] min-h-0 flex-col rounded-2xl border transition-colors md:h-[calc(100dvh-9rem)] ${activeChatTheme.surfaceClass}`}
           >
             {/* DM Header with Separate Audio & Video Call Controls */}
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
@@ -544,7 +571,7 @@ function Messages() {
               </div>
             )}
 
-            <div className="flex-1 space-y-2 overflow-y-auto p-4">
+            <div className="min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain p-4">
               {messages.length === 0 ? (
                 <p className="py-10 text-center text-sm text-muted-foreground">
                   Say hello to {activeFriend.username} or start an audio/video call above.
@@ -553,7 +580,10 @@ function Messages() {
                 messages.map((m) => {
                   const mine = m.senderId === user.id;
                   return (
-                    <div key={m.id} className={`flex ${mine ? "justify-end" : "justify-start"}`}>
+                    <div
+                      key={m.id}
+                      className={`flex flex-col ${mine ? "items-end" : "items-start"}`}
+                    >
                       <p
                         className={`max-w-[75%] rounded-2xl px-4 py-2 text-sm ${
                           mine
@@ -563,6 +593,15 @@ function Messages() {
                       >
                         {m.body}
                       </p>
+                      {mine && (
+                        <span className="mt-1 flex items-center justify-end gap-1 px-1 text-[10px] text-muted-foreground">
+                          <CheckCheck
+                            className={"h-3 w-3 " + (m.readAt ? "text-sky-300" : "text-current")}
+                            aria-label={m.readAt ? "Seen" : "Sent"}
+                          />
+                          {m.readAt ? "Seen" : "Sent"}
+                        </span>
+                      )}
                     </div>
                   );
                 })
@@ -572,7 +611,7 @@ function Messages() {
 
             <form
               onSubmit={(e) => void sendMessage(e)}
-              className="flex gap-2 border-t border-border p-3"
+              className="flex gap-2 border-t border-border p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]"
             >
               <input
                 value={draft}
