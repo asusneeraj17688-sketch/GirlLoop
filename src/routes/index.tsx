@@ -209,7 +209,9 @@ function Landing() {
           <Link to="/privacy" className="hover:text-foreground">
             Privacy
           </Link>
-          <a href="/contact" className="hover:text-foreground">Contact &amp; Support</a>
+          <a href="/contact" className="hover:text-foreground">
+            Contact &amp; Support
+          </a>
           <Link to="/download" className="hover:text-foreground">
             Get App
           </Link>
