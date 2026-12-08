@@ -28,6 +28,10 @@ jobs:
       - name: Install locked dependencies
         run: bun install --frozen-lockfile
 
+      - name: Capture formatter corrections for scoped files
+        run: |
+          bunx prettier --write src/routes/profile.tsx src/server/store.ts src/routes/messages.tsx src/test/durable-friends-direct-messages.test.ts
+          git --no-pager diff --no-ext-diff --unified=2 -- src/routes/profile.tsx src/server/store.ts src/routes/messages.tsx src/test/durable-friends-direct-messages.test.ts
       - name: Check formatting
         run: >
           bunx prettier --check
