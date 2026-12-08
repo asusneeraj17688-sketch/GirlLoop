@@ -110,7 +110,9 @@ function Messages() {
       ]);
       setMessages(msgRes.messages);
       setCallHistory(callRes.calls);
-      void apiRequest(`/api/messages/${encodeURIComponent(selectedId)}/read`, { method: "POST" }).catch(() => {});
+      void apiRequest(`/api/messages/${encodeURIComponent(selectedId)}/read`, {
+        method: "POST",
+      }).catch(() => {});
     } catch {
       // ignore
     }
@@ -574,16 +576,30 @@ function Messages() {
                     <div key={m.id} className={`flex ${mine ? "justify-end" : "justify-start"}`}>
                       <div
                         className={`max-w-[85%] rounded-2xl px-4 py-2 text-sm sm:max-w-[75%] ${
-                          mine ? `rounded-br-md ${activeChatTheme.bubbleClass}` : "rounded-bl-md bg-accent text-foreground"
+                          mine
+                            ? `rounded-br-md ${activeChatTheme.bubbleClass}`
+                            : "rounded-bl-md bg-accent text-foreground"
                         }`}
                       >
-                        <p className={m.unsentAt ? "italic text-muted-foreground" : "whitespace-pre-wrap break-words"}>
+                        <p
+                          className={
+                            m.unsentAt ? "italic text-muted-foreground" : "whitespace-pre-wrap break-words"
+                          }
+                        >
                           {m.body}
                         </p>
                         {mine && !m.unsentAt && (
                           <div className="mt-1 flex items-center justify-end gap-1 text-[10px] opacity-75">
-                            <span>{new Date(m.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
-                            <CheckCheck className={`h-3 w-3 ${m.readAt ? "text-sky-300" : "text-current"}`} aria-label={m.readAt ? "Seen" : "Sent"} />
+                            <span>
+                              {new Date(m.createdAt).toLocaleTimeString([], {
+                                hour: "2-digit",
+                                minute: "2-digit",
+                              })}
+                            </span>
+                            <CheckCheck
+                              className={`h-3 w-3 ${m.readAt ? "text-sky-300" : "text-current"}`}
+                              aria-label={m.readAt ? "Seen" : "Sent"}
+                            />
                             <span>{m.readAt ? "Seen" : "Sent"}</span>
                             <button
                               type="button"
@@ -596,7 +612,10 @@ function Messages() {
                         )}
                         {!mine && (
                           <p className="mt-1 text-right text-[10px] text-muted-foreground">
-                            {new Date(m.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                            {new Date(m.createdAt).toLocaleTimeString([], {
+                              hour: "2-digit",
+                              minute: "2-digit",
+                            })}
                           </p>
                         )}
                       </div>
