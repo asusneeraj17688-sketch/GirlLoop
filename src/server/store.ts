@@ -920,11 +920,7 @@ class GirlLoopStore {
     if (/^data:image\/(png|jpeg|jpg|webp);base64,/i.test(trimmed)) {
       if (maxDataBytes !== undefined) {
         const payload = trimmed.slice(trimmed.indexOf(",") + 1);
-        if (
-          !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(
-            payload,
-          )
-        ) {
+        if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(payload)) {
           throw new AppError(
             400,
             "Please upload a valid PNG, JPEG, or WebP image.",
@@ -6909,3 +6905,5 @@ class GirlLoopStore {
 const globalKey = Symbol.for("girlloop.server.store.v2");
 const g = globalThis as Record<symbol, GirlLoopStore | undefined>;
 export const serverStore = g[globalKey] ?? (g[globalKey] = new GirlLoopStore());
+
+[executed on device: Neeraj-PC (219657e7-5196-4486-98c9-ee60c1241523)]

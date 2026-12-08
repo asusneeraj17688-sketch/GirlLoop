@@ -332,7 +332,9 @@ function Profile() {
                 className="hidden"
               />
             </label>
-            <p className="text-[11px] text-muted-foreground">Auto-compressed to a maximum of 5 KB.</p>
+            <p className="text-[11px] text-muted-foreground">
+              Auto-compressed to a maximum of 5 KB.
+            </p>
           </div>
           <label className="block text-sm">
             Name
@@ -687,3 +689,5 @@ function Profile() {
     </div>
   );
 }
+
+[executed on device: Neeraj-PC (219657e7-5196-4486-98c9-ee60c1241523)]

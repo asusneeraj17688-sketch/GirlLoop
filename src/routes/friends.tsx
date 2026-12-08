@@ -242,7 +242,7 @@ function Friends() {
         )}
 
         {tab === "friends" ? (
-          <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
+          <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
             <div>
               {friends.length === 0 ? (
                 <EmptyState
