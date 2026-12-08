@@ -372,8 +372,8 @@ describe("durable friend, block and direct-message routes", () => {
   });
 
   it("marks incoming direct messages read only for the signed-in accepted friend conversation", async () => {
-    const viewer = createAccount("ReadReceiptViewer");
-    const friend = createAccount("ReadReceiptFriend");
+    const viewer = createAccount("ReadView");
+    const friend = createAccount("ReadPeer");
     enableStoredSession(viewer);
 
     const response = await apiJson<{ ok: boolean }>(`/api/messages/${friend.user.id}/read`, {
@@ -390,8 +390,8 @@ describe("durable friend, block and direct-message routes", () => {
   });
 
   it("allows a sender to unsend their own message through the persistent service", async () => {
-    const sender = createAccount("UnsendSender");
-    const friend = createAccount("UnsendFriend");
+    const sender = createAccount("UnsendFrom");
+    const friend = createAccount("UnsendPeer");
     enableStoredSession(sender);
     const message = {
       id: crypto.randomUUID(),
