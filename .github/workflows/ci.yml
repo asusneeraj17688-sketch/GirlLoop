@@ -46,6 +46,8 @@ jobs:
           src/lib/types.ts
           src/routes/profile.tsx
           src/routes/messages.tsx
+          src/routes/contact.tsx
+          src/components/gl/AppShell.tsx
           src/routes/settings.tsx
           src/server/ice-config.ts
           src/server/supabase-admin.ts
