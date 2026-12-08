@@ -362,4 +362,50 @@ describe("durable friend, block and direct-message routes", () => {
     expect(response.data.code).toBe("INVALID_NOTIFICATION_LIMIT");
     expect(secureAdmin.listPersistentNotificationsPage).not.toHaveBeenCalled();
   });
+  it("marks incoming direct messages read only for the signed-in accepted friend conversation", async () => {
+    const viewer = createAccount("ReadReceiptViewer");
+    const friend = createAccount("ReadReceiptFriend");
+    enableStoredSession(viewer);
+
+    const response = await apiJson<{ ok: boolean }>(`/api/messages/${friend.user.id}/read`, {
+      method: "POST",
+      token: viewer.token,
+    });
+
+    expect(response.status).toBe(200);
+    expect(response.data.ok).toBe(true);
+    expect(secureAdmin.markPersistentDirectMessagesRead).toHaveBeenCalledWith(
+      viewer.user.id,
+      friend.user.id,
+    );
+  });
+
+  it("allows a sender to unsend their own message through the persistent service", async () => {
+    const sender = createAccount("UnsendSender");
+    const friend = createAccount("UnsendFriend");
+    enableStoredSession(sender);
+    const message = {
+      id: crypto.randomUUID(),
+      senderId: sender.user.id,
+      recipientId: friend.user.id,
+      body: "This message was unsent.",
+      createdAt: new Date().toISOString(),
+      unsentAt: new Date().toISOString(),
+    };
+    vi.mocked(secureAdmin.unsendPersistentDirectMessage).mockResolvedValue(message);
+
+    const response = await apiJson<{ message: typeof message }>(
+      `/api/messages/${friend.user.id}/${message.id}`,
+      { method: "DELETE", token: sender.token },
+    );
+
+    expect(response.status).toBe(200);
+    expect(response.data.message).toEqual(message);
+    expect(secureAdmin.unsendPersistentDirectMessage).toHaveBeenCalledWith({
+      senderUserId: sender.user.id,
+      friendUserId: friend.user.id,
+      messageId: message.id,
+    });
+  });
+
 });
