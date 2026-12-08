@@ -1389,6 +1389,23 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       serverStore.hydratePersistentAccount(account.profile_data, account.password_hash);
       const friendship = await requestPersistentFriendship(currentUser.id, account.app_user_id);
       serverStore.notifyPersistentFriendshipChanged(currentUser.id, account.app_user_id);
+      const targetUser = serverStore.users.get(account.app_user_id);
+      if (targetUser?.notificationPreferences?.friendRequests !== false) {
+        try {
+          const notification = await createPersistentNotification({
+            recipientUserId: account.app_user_id,
+            type: "friend_request",
+            title: "New friend request",
+            body: `${currentUser.username} sent you a friend request.`,
+            targetUrl: "/friends",
+            metadata: { requesterId: currentUser.id, friendshipId: friendship.id },
+            dedupeKey: `friend-request:${friendship.id}`,
+          });
+          serverStore.publishPersistentNotification(notification);
+        } catch (notificationError) {
+          console.error("[GirlLoop friend request notification]", notificationError);
+        }
+      }
       const item = {
         id: friendship.id,
         direction:
