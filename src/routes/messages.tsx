@@ -111,7 +111,10 @@ function Messages() {
       setMessages(msgRes.messages);
       setCallHistory(callRes.calls);
       if (document.visibilityState === "visible") {
-        void apiRequest(`/api/messages/${encodeURIComponent(selectedId)}/read`, { method: "POST" }).catch(() => {});
+        void apiRequest(
+          `/api/messages/${encodeURIComponent(selectedId)}/read`,
+          { method: "POST" },
+        ).catch(() => {});
       }
     } catch {
       // ignore
@@ -126,10 +129,15 @@ function Messages() {
     if (!user || !selectedId) return;
     const pollMessages = () => {
       if (document.visibilityState !== "visible") return;
-      void apiRequest<{ messages: DirectMessage[] }>(`/api/messages/${encodeURIComponent(selectedId)}`)
+      void apiRequest<{ messages: DirectMessage[] }>(
+        `/api/messages/${encodeURIComponent(selectedId)}`,
+      )
         .then(({ messages: latestMessages }) => {
           setMessages(latestMessages);
-          return apiRequest(`/api/messages/${encodeURIComponent(selectedId)}/read`, { method: "POST" });
+          return apiRequest(
+            `/api/messages/${encodeURIComponent(selectedId)}/read`,
+            { method: "POST" },
+          );
         })
         .catch(() => {});
     };

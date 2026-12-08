@@ -326,23 +326,26 @@ describe("durable friend, block and direct-message routes", () => {
     );
   });
 
-  it("marks incoming direct messages read for the signed-in accepted-friend conversation", async () => {
-    const viewer = createAccount("ReadView");
-    const friend = createAccount("ReadPeer");
-    enableStoredSession(viewer);
+  it(
+    "marks incoming direct messages read for the signed-in accepted-friend conversation",
+    async () => {
+      const viewer = createAccount("ReadView");
+      const friend = createAccount("ReadPeer");
+      enableStoredSession(viewer);
 
-    const response = await apiJson<{ ok: boolean }>(
-      "/api/messages/" + friend.user.id + "/read",
-      { method: "POST", token: viewer.token },
-    );
+      const response = await apiJson<{ ok: boolean }>(
+        "/api/messages/" + friend.user.id + "/read",
+        { method: "POST", token: viewer.token },
+      );
 
-    expect(response.status).toBe(200);
-    expect(response.data.ok).toBe(true);
-    expect(secureAdmin.markPersistentDirectMessagesRead).toHaveBeenCalledWith(
-      viewer.user.id,
-      friend.user.id,
-    );
-  });
+      expect(response.status).toBe(200);
+      expect(response.data.ok).toBe(true);
+      expect(secureAdmin.markPersistentDirectMessagesRead).toHaveBeenCalledWith(
+        viewer.user.id,
+        friend.user.id,
+      );
+    },
+  );
 
   it("cancels only the authenticated sender's pending friend request", async () => {
     const viewer = createAccount("CancelSender");

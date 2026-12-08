@@ -978,13 +978,22 @@ class GirlLoopStore {
     if (/^data:image\/(png|jpeg|jpg|webp);base64,/i.test(trimmed)) {
       if (maxDataBytes !== undefined) {
         const payload = trimmed.slice(trimmed.indexOf(",") + 1);
-        if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(payload)) {
-          throw new AppError(400, "Please upload a valid PNG, JPEG, or WebP image.", "INVALID_IMAGE_FORMAT");
+        const validBase64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(payload);
+        if (!validBase64) {
+          throw new AppError(
+            400,
+            "Please upload a valid PNG, JPEG, or WebP image.",
+            "INVALID_IMAGE_FORMAT",
+          );
         }
         const padding = payload.endsWith("==") ? 2 : payload.endsWith("=") ? 1 : 0;
         const decodedBytes = (payload.length / 4) * 3 - padding;
         if (decodedBytes > maxDataBytes) {
-          throw new AppError(400, "Profile photo must be 5 KB or smaller after compression.", "IMAGE_TOO_LARGE");
+          throw new AppError(
+            400,
+            "Profile photo must be 5 KB or smaller after compression.",
+            "IMAGE_TOO_LARGE",
+          );
         }
       }
       if (trimmed.length > 440_000) {

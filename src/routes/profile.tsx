@@ -103,9 +103,18 @@ function Profile() {
   const addCustomInterest = () => {
     const value = customInterest.trim().replace(/\s+/g, " ");
     if (!value) return;
-    if (value.length > 64) { toast.error("Interests must be 64 characters or fewer."); return; }
-    if (interests.some((item) => item.toLowerCase() === value.toLowerCase())) { toast.error("That interest is already in your profile."); return; }
-    if (interests.length >= 20) { toast.error("You can add up to 20 interests."); return; }
+    if (value.length > 64) {
+      toast.error("Interests must be 64 characters or fewer.");
+      return;
+    }
+    if (interests.some((item) => item.toLowerCase() === value.toLowerCase())) {
+      toast.error("That interest is already in your profile.");
+      return;
+    }
+    if (interests.length >= 20) {
+      toast.error("You can add up to 20 interests.");
+      return;
+    }
     setInterests((prev) => [...prev, value]);
     setCustomInterest("");
   };
@@ -521,7 +530,10 @@ function Profile() {
                 value={customInterest}
                 onChange={(event) => setCustomInterest(event.target.value)}
                 onKeyDown={(event) => {
-                  if (event.key === "Enter") { event.preventDefault(); addCustomInterest(); }
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    addCustomInterest();
+                  }
                 }}
                 maxLength={64}
                 placeholder="Type a custom interest"
