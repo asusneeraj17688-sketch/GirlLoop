@@ -1458,9 +1458,14 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     const dmReadMatch = path.match(/^\/api\/messages\/([^/]+)\/read$/);
     if (method === "POST" && dmReadMatch && dmReadMatch[1]) {
       const friendId = decodeURIComponent(dmReadMatch[1]);
-      if (isPersistentAuthConfigured()) {
-        await markPersistentDirectMessagesRead(currentUser.id, friendId);
+      if (!isPersistentAuthConfigured()) {
+        throw new AppError(
+          503,
+          "Message read receipts require persistent message storage.",
+          "PERSISTENCE_REQUIRED",
+        );
       }
+      await markPersistentDirectMessagesRead(currentUser.id, friendId);
       return jsonResponse({ ok: true });
     }
 
