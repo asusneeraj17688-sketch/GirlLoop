@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { Lock, Shield, Sparkles, UsersRound, Video } from "lucide-react";
 import { AdSlot } from "@/components/gl/AdSlot";
-import { ThemeToggleButton } from "@/components/gl/AppShell";
+import { AnnouncementBar, ThemeToggleButton } from "@/components/gl/AppShell";
 import { LiveActiveUsersCounter } from "@/components/gl/LiveActiveUsersCounter";
 import { Logo } from "@/components/gl/Logo";
 import { useAuth } from "@/context/AuthContext";
@@ -63,7 +63,7 @@ const FEATURES = [
 
 function Landing() {
   const { websiteConfig } = useAuth();
-  const { branding, contentPages, downloadMaintenance } = websiteConfig;
+  const { branding, contentPages, downloadMaintenance, chatExperience } = websiteConfig;
 
   return (
     <div
@@ -115,6 +115,8 @@ function Landing() {
           </Link>
         </nav>
       </header>
+
+      <AnnouncementBar message={chatExperience.maintenanceNotice} />
 
       {downloadMaintenance.maintenanceMode && (
         <div className="relative mx-auto max-w-4xl px-5">

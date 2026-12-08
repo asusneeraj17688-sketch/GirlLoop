@@ -9,6 +9,8 @@ import {
   Home,
   Layers,
   LogOut,
+  Mail,
+  Megaphone,
   MessageCircle,
   Moon,
   Settings,
@@ -44,9 +46,29 @@ const NAV = [
 
 const MOBILE = [
   { to: "/app", label: "Home", icon: Home },
-  { to: "/discover", label: "Explore", icon: Sparkles },
+  { to: "/friends", label: "Friends", icon: Users },
+  { to: "/messages", label: "Messages", icon: MessageCircle },
   { to: "/wallet", label: "Wallet", icon: Wallet },
+  { to: "/contact", label: "Support", icon: Mail },
 ] as const;
+
+export function AnnouncementBar({ message }: { message?: string | null }) {
+  const cleanMessage = message?.trim();
+  if (!cleanMessage) return null;
+
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className="border-b border-primary/25 bg-primary/10 px-3 py-2 text-foreground md:px-6"
+    >
+      <div className="mx-auto flex max-w-6xl items-center justify-center gap-2 text-center text-xs">
+        <Megaphone className="h-3.5 w-3.5 shrink-0 text-primary" />
+        <span className="min-w-0 break-words">{cleanMessage}</span>
+      </div>
+    </div>
+  );
+}
 
 export function ThemeToggleButton({ className = "" }: { className?: string }) {
   const { theme, toggleTheme } = useTheme();
@@ -219,10 +241,11 @@ export function AppShell({
     : null;
 
   const isMaintenanceActive = websiteConfig.downloadMaintenance.maintenanceMode;
+  const announcementMessage = websiteConfig.chatExperience.maintenanceNotice;
 
   return (
-    <div className="min-h-screen bg-background md:grid md:grid-cols-[248px_minmax(0,1fr)]">
-      <aside className="sticky top-0 hidden h-screen flex-col border-r border-sidebar-border bg-sidebar p-4 md:flex">
+    <div className="min-h-screen bg-background lg:grid lg:grid-cols-[248px_minmax(0,1fr)]">
+      <aside className="sticky top-0 hidden h-screen flex-col border-r border-sidebar-border bg-sidebar p-4 lg:flex">
         <div className="px-2 pb-4">
           <Logo />
         </div>
@@ -310,8 +333,10 @@ export function AppShell({
           ) : null}
         </div>
       </aside>
-      <div className="flex min-h-screen flex-col pb-16 md:pb-0">
-        <header className="sticky top-0 z-10 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 border-b border-border bg-background/85 px-4 py-3 backdrop-blur md:px-8">
+      <div className="flex min-h-screen min-w-0 flex-col pb-16 lg:pb-0">
+        <div className="sticky top-0 z-10 min-w-0">
+          <AnnouncementBar message={announcementMessage} />
+          <header className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 border-b border-border bg-background/85 px-3 py-3 backdrop-blur sm:px-4 lg:px-8">
           <h1 className="truncate font-display text-xl font-semibold">{title}</h1>
           <div className="flex items-center gap-2">
             <HeaderNotificationBell />
@@ -326,9 +351,10 @@ export function AppShell({
             )}
             {actions}
           </div>
-        </header>
+          </header>
+        </div>
         {isMaintenanceActive && (
-          <div className="border-b border-amber-500/35 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-300 md:px-8">
+          <div className="border-b border-amber-500/35 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-300 lg:px-8">
             <div className="flex flex-wrap items-center gap-2">
               <AlertTriangle className="h-4 w-4 shrink-0" />
               <span className="font-semibold">Scheduled Maintenance:</span>
@@ -341,8 +367,8 @@ export function AppShell({
             </div>
           </div>
         )}
-        <main className="flex-1 px-4 py-6 md:px-8">{children}</main>
-        <footer className="border-t border-border px-4 py-4 text-xs text-muted-foreground md:px-8">
+        <main className="min-w-0 flex-1 px-4 py-6 lg:px-8">{children}</main>
+        <footer className="border-t border-border px-4 py-4 text-xs text-muted-foreground lg:px-8">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p>{websiteConfig.branding.footerText}</p>
             <div className="flex flex-wrap items-center gap-4">
@@ -373,7 +399,7 @@ export function AppShell({
           </div>
         </footer>
       </div>
-      <nav className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-5 border-t border-border bg-sidebar md:hidden">
+      <nav aria-label="Mobile navigation" className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-5 border-t border-border bg-sidebar lg:hidden">
         {MOBILE.map(({ to, label, icon: Icon }) => (
           <Link
             key={to}

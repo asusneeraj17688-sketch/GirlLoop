@@ -42,6 +42,84 @@ export const Route = createFileRoute("/profile")({
   component: Profile,
 });
 
+const MAX_PROFILE_PHOTO_BYTES = 5 * 1024;
+const MAX_PROFILE_PHOTO_SOURCE_BYTES = 12 * 1024 * 1024;
+
+async function compressProfilePhoto(file: File): Promise<string> {
+  if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) {
+    throw new Error("Choose a PNG, JPEG or WebP image.");
+  }
+  if (file.size > MAX_PROFILE_PHOTO_SOURCE_BYTES) {
+    throw new Error("Choose an image smaller than 12 MB so it can be compressed safely.");
+  }
+
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const image = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const element = new Image();
+      element.onload = () => resolve(element);
+      element.onerror = () => reject(new Error("The selected image could not be opened."));
+      element.src = objectUrl;
+    });
+
+    const sourceWidth = Math.max(1, image.naturalWidth);
+    const sourceHeight = Math.max(1, image.naturalHeight);
+    const initialScale = Math.min(1, 320 / Math.max(sourceWidth, sourceHeight));
+    let width = Math.max(1, Math.round(sourceWidth * initialScale));
+    let height = Math.max(1, Math.round(sourceHeight * initialScale));
+    let quality = 0.82;
+    const canvas = document.createElement("canvas");
+
+    for (let attempt = 0; attempt < 36; attempt += 1) {
+      canvas.width = width;
+      canvas.height = height;
+      const context = canvas.getContext("2d");
+      if (!context) throw new Error("Image compression is unavailable in this browser.");
+      context.fillStyle = "#ffffff";
+      context.fillRect(0, 0, width, height);
+      context.drawImage(image, 0, 0, width, height);
+
+      const blob = await new Promise<Blob>((resolve, reject) => {
+        canvas.toBlob(
+          (result) =>
+            result
+              ? resolve(result)
+              : reject(new Error("The selected image could not be compressed.")),
+          "image/jpeg",
+          quality,
+        );
+      });
+
+      if (blob.size <= MAX_PROFILE_PHOTO_BYTES) {
+        return await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () =>
+            typeof reader.result === "string"
+              ? resolve(reader.result)
+              : reject(new Error("The compressed image could not be read."));
+          reader.onerror = () => reject(new Error("The compressed image could not be read."));
+          reader.readAsDataURL(blob);
+        });
+      }
+
+      if (quality > 0.28) {
+        quality = Math.max(0.28, quality - 0.12);
+      } else {
+        const nextWidth = Math.max(48, Math.round(width * 0.82));
+        const nextHeight = Math.max(48, Math.round(height * 0.82));
+        if (nextWidth === width && nextHeight === height) break;
+        width = nextWidth;
+        height = nextHeight;
+        quality = 0.72;
+      }
+    }
+
+    throw new Error("This image cannot be reduced below 5 KB. Try a simpler photo.");
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
 function Profile() {
   const navigate = useNavigate();
   const { user, premiumSettings, updateProfile, logoutAllSessions } = useAuth();
@@ -106,18 +184,23 @@ function Profile() {
     });
   };
 
-  const handlePhotoSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+  const handlePhotoSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const input = e.currentTarget;
+    const file = input.files?.[0];
     if (!file) return;
-    if (file.size > 300_000) {
-      toast.error("Please pick an image smaller than 300 KB.");
-      return;
+    try {
+      const compressed = await compressProfilePhoto(file);
+      setAvatarUrl(compressed);
+      toast.success("Profile photo compressed to 5 KB or less.");
+    } catch (photoError) {
+      toast.error(
+        photoError instanceof Error
+          ? photoError.message
+          : "The profile photo could not be compressed.",
+      );
+    } finally {
+      input.value = "";
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === "string") setAvatarUrl(reader.result);
-    };
-    reader.readAsDataURL(file);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -242,8 +325,14 @@ function Profile() {
             </span>
             <label className="cursor-pointer rounded-lg border border-border px-3 py-2 text-sm hover:bg-accent">
               Upload photo
-              <input type="file" accept="image/*" onChange={handlePhotoSelect} className="hidden" />
+              <input
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                onChange={handlePhotoSelect}
+                className="hidden"
+              />
             </label>
+            <p className="text-[11px] text-muted-foreground">Auto-compressed to a maximum of 5 KB.</p>
           </div>
           <label className="block text-sm">
             Name

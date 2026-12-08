@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { ArrowLeft, ExternalLink, Mail } from "lucide-react";
-import { ThemeToggleButton } from "@/components/gl/AppShell";
+import { AnnouncementBar, ThemeToggleButton } from "@/components/gl/AppShell";
 import { Logo } from "@/components/gl/Logo";
 import { useAuth } from "@/context/AuthContext";
 import { pageHead } from "@/lib/seo";
@@ -12,7 +12,7 @@ export const Route = createFileRoute("/contact")({
 
 function ContactPage() {
   const { websiteConfig } = useAuth();
-  const { branding } = websiteConfig;
+  const { branding, chatExperience } = websiteConfig;
   const supportUrl =
     branding.supportUrl.startsWith("https://") || branding.supportUrl.startsWith("http://")
       ? branding.supportUrl
@@ -32,6 +32,7 @@ function ContactPage() {
           </Link>
         </div>
       </header>
+      <AnnouncementBar message={chatExperience.maintenanceNotice} />
       <main className="mx-auto max-w-3xl px-5 py-12">
         <span className="text-xs font-semibold uppercase tracking-wide text-primary">
           Help centre

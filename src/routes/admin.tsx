@@ -2174,18 +2174,30 @@ function Admin() {
                         ["noUserFoundMessage", "No User Found Message"],
                         ["friendRequestMessage", "Friend Request Prompt"],
                         ["errorMessage", "Fallback Error Message"],
-                        ["maintenanceNotice", "Chat Maintenance Notice (optional)"],
+                        ["maintenanceNotice", "Top Announcement Bar Message (optional)"],
                       ] as const
                     ).map(([field, label]) => (
                       <label key={field} className="block text-xs">
                         {label}
                         <input
                           value={chatDraft[field]}
+                          maxLength={field === "maintenanceNotice" ? 180 : undefined}
+                          placeholder={
+                            field === "maintenanceNotice"
+                              ? "Leave blank to hide the top announcement bar"
+                              : undefined
+                          }
                           onChange={(e) =>
                             setChatDraft((prev) => ({ ...prev, [field]: e.target.value }))
                           }
                           className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-1.5 text-xs"
                         />
+                        {field === "maintenanceNotice" && (
+                          <p className="mt-1 text-[11px] text-muted-foreground">
+                            Appears as a slim notice across the home, app and support pages. Saved
+                            with persistent Chat Experience settings.
+                          </p>
+                        )}
                       </label>
                     ))}
                   </div>

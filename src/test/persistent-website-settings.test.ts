@@ -208,6 +208,41 @@ describe("persistent website settings", () => {
     expect(publicConfig.data.config.branding.appName).toBe("Durable GirlLoop");
   });
 
+  it("persists the app-wide top announcement bar through Chat Experience settings", async () => {
+    const admin = makeSettingsAdmin();
+    const message = "Scheduled maintenance tonight from 10 PM to 10:30 PM.";
+
+    const result = await apiJson<{
+      websiteConfig: {
+        chatExperience: { maintenanceNotice: string };
+        versions: { chat_experience: number };
+      };
+    }>("/api/admin/website-settings/chat_experience", {
+      method: "PATCH",
+      token: admin.token,
+      body: {
+        patch: { maintenanceNotice: message },
+        note: "Set top announcement bar",
+      },
+    });
+
+    expect(result.status).toBe(200);
+    expect(result.data.websiteConfig.chatExperience.maintenanceNotice).toBe(message);
+    expect(result.data.websiteConfig.versions.chat_experience).toBe(2);
+    expect(persisted.settings).toEqual([
+      expect.objectContaining({
+        section: "chat_experience",
+        version: 2,
+        value: expect.objectContaining({ maintenanceNotice: message }),
+      }),
+    ]);
+
+    const publicConfig = await apiJson<{
+      config: { chatExperience: { maintenanceNotice: string } };
+    }>("/api/site-config");
+    expect(publicConfig.data.config.chatExperience.maintenanceNotice).toBe(message);
+  });
+
   it("reloads durable state when an optimistic update conflicts", async () => {
     const admin = makeSettingsAdmin();
     persisted.settings = [
