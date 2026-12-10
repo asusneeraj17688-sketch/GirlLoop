@@ -998,8 +998,7 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         );
       }
       if (body.referralCode !== undefined && typeof body.referralCode !== "string") {
-
-[executed on device: Neeraj-PC (219657e7-5196-4486-98c9-ee60c1241523)]        throw new AppError(400, "The referral code must be text.", "INVALID_REFERRAL");
+        throw new AppError(400, "The referral code must be text.", "INVALID_REFERRAL");
       }
       const referralCode = typeof body.referralCode === "string" ? body.referralCode.trim() : "";
       if (referralCode.length > 64) {
@@ -1999,8 +1998,7 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
                     : await getPersistentCallSignalCursor(currentUser.id);
               } catch (error) {
                 console.warn("[realtime] Call signal cursor could not be loaded", {
-
-[executed on device: Neeraj-PC (219657e7-5196-4486-98c9-ee60c1241523)]                  code: error instanceof AppError ? error.code : "UNKNOWN",
+                  code: error instanceof AppError ? error.code : "UNKNOWN",
                 });
                 lastSignalId = 0;
               }
@@ -3000,8 +2998,7 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     if (method === "PATCH" && path === "/api/admin/premium-settings") {
       const body = await readJson<{
         priceInr?: number;
-
-[executed on device: Neeraj-PC (219657e7-5196-4486-98c9-ee60c1241523)]        durationDays?: number;
+        durationDays?: number;
         upiId?: string;
         payeeName?: string;
         qrImageUrl?: string | null;
@@ -3460,5 +3457,3 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     }
   }
 }
-
-[executed on device: Neeraj-PC (219657e7-5196-4486-98c9-ee60c1241523)]

@@ -575,5 +575,3 @@ declare module '@tanstack/react-start' {
     config: Awaited<ReturnType<typeof startInstance.getOptions>>
   }
 }
-
-[executed on device: Neeraj-PC (219657e7-5196-4486-98c9-ee60c1241523)]

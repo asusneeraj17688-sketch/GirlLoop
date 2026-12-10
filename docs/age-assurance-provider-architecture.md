@@ -105,5 +105,3 @@ Use separate Staging and Production credentials, callback URLs, and provider pro
 - Security review approves webhook signature verification and session binding.
 - Moderation/safety owner signs off on age-separated product behavior and operational response.
 - Only after those approvals should a provider adapter be implemented. Stranger matching remains a separate launch decision and is not enabled by this design.
-
-[executed on device: Neeraj-PC (219657e7-5196-4486-98c9-ee60c1241523)]

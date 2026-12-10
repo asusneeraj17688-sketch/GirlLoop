@@ -354,5 +354,3 @@ export function AgeGateScreen({ onVerified }: { onVerified?: () => void }) {
     </div>
   );
 }
-
-[executed on device: Neeraj-PC (219657e7-5196-4486-98c9-ee60c1241523)]
