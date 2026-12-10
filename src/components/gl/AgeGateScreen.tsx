@@ -1,9 +1,9 @@
 import { Link } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ArrowRight, Hash, Lock, ShieldCheck, Sparkles, User, Users, Video } from "lucide-react";
 import { Logo } from "@/components/gl/Logo";
 import { useAuth } from "@/context/AuthContext";
-import { ApiRequestError } from "@/lib/api-client";
+import { ApiRequestError, apiRequest } from "@/lib/api-client";
 import { GENDER_CATEGORIES } from "@/lib/demo-data";
 import { requiresIndependentAgeAssurance } from "@/lib/age-access";
 import type { GenderCategory } from "@/lib/types";
@@ -19,6 +19,23 @@ export function AgeGateScreen({ onVerified }: { onVerified?: () => void }) {
   const [error, setError] = useState<string | null>(null);
 
   const minAge = moderationSettings.minAge;
+  const [stagingPreviewAvailable, setStagingPreviewAvailable] = useState(false);
+  const needsIndependentAgeAssurance = requiresIndependentAgeAssurance(user);
+
+  useEffect(() => {
+    if (!user?.id || !needsIndependentAgeAssurance) return;
+    let active = true;
+    void apiRequest<{ allowed?: boolean }>("/api/staging/preview-access")
+      .then((result) => {
+        if (active) setStagingPreviewAvailable(result.allowed === true);
+      })
+      .catch(() => {
+        if (active) setStagingPreviewAvailable(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [user?.id, needsIndependentAgeAssurance]);
 
   const parsedAge = useMemo(() => {
     const trimmed = ageInput.trim();
@@ -120,6 +137,14 @@ export function AgeGateScreen({ onVerified }: { onVerified?: () => void }) {
             This Staging service does not currently have an approved verification provider
             configured. Your saved age and verification status have not been changed.
           </p>
+          {stagingPreviewAvailable && (
+            <a
+              href="/staging-preview"
+              className="mt-5 inline-flex items-center justify-center rounded-xl border border-primary/40 px-4 py-2.5 text-sm font-semibold text-primary transition-colors hover:bg-primary/10"
+            >
+              Open restricted Staging preview
+            </a>
+          )}
         </div>
       </div>
     );
@@ -329,3 +354,5 @@ export function AgeGateScreen({ onVerified }: { onVerified?: () => void }) {
     </div>
   );
 }
+
+[executed on device: Neeraj-PC (219657e7-5196-4486-98c9-ee60c1241523)]

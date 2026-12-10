@@ -4,6 +4,8 @@ export function isDedicatedStagingService(): boolean {
   return process.env["RENDER_SERVICE_ID"] === STAGING_RENDER_SERVICE_ID;
 }
 
+const STAGING_RESTRICTED_PREVIEW_METHODS = new Set(["GET /api/staging/preview-access"]);
+
 const STAGING_FRIEND_ROUTE_METHODS = new Set([
   "GET /api/friends",
   "GET /api/friends/search",
@@ -33,6 +35,16 @@ export function isStagingTestCreditModeEnabled(): boolean {
   return isStagingTesterModeEnabled() && process.env["STAGING_TEST_CREDITS_ENABLED"] === "true";
 }
 
+/**
+ * A separate, read-only UI preview for authenticated staging testers. It is
+ * deliberately independent of age verification and never grants member APIs.
+ */
+export function isStagingRestrictedPreviewEnabled(): boolean {
+  return (
+    isStagingTesterModeEnabled() && process.env["STAGING_RESTRICTED_PREVIEW_ENABLED"] === "true"
+  );
+}
+
 export function isStagingTesterEmail(email: string): boolean {
   if (!isStagingTesterModeEnabled()) return false;
   const normalized = normalizedEmail(email);
@@ -48,6 +60,7 @@ export function isStagingMemberFeatureRoute(method: string, path: string): boole
   if (!isStagingTesterModeEnabled()) return false;
   const normalizedMethod = method.toUpperCase();
 
+  if (STAGING_RESTRICTED_PREVIEW_METHODS.has(`${normalizedMethod} ${path}`)) return true;
   if (STAGING_FRIEND_ROUTE_METHODS.has(`${normalizedMethod} ${path}`)) return true;
 
   if (
@@ -78,3 +91,5 @@ export function isStagingMemberFeatureRoute(method: string, path: string): boole
       (normalizedMethod === "POST" && path === "/api/wallet/credit-requests"))
   );
 }
+
+[executed on device: Neeraj-PC (219657e7-5196-4486-98c9-ee60c1241523)]

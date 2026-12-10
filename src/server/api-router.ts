@@ -37,6 +37,7 @@ import {
   isDedicatedStagingService,
   isStagingMemberFeatureRoute,
   isStagingTestCreditModeEnabled,
+  isStagingRestrictedPreviewEnabled,
   isStagingTesterEmail,
   isStagingTesterModeEnabled,
 } from "./staging-features";
@@ -997,7 +998,8 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         );
       }
       if (body.referralCode !== undefined && typeof body.referralCode !== "string") {
-        throw new AppError(400, "The referral code must be text.", "INVALID_REFERRAL");
+
+[executed on device: Neeraj-PC (219657e7-5196-4486-98c9-ee60c1241523)]        throw new AppError(400, "The referral code must be text.", "INVALID_REFERRAL");
       }
       const referralCode = typeof body.referralCode === "string" ? body.referralCode.trim() : "";
       if (referralCode.length > 64) {
@@ -1193,6 +1195,29 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     const currentUser = serverStore.requireUser(token);
     persistenceUserIds.add(currentUser.id);
     await assertAccountNotBanned(currentUser.email);
+
+    // This endpoint grants only the separate read-only preview page.
+    // It is pinned to the dedicated Staging Render service and an existing
+    // allowlisted tester; it never changes age fields or grants extra API permissions.
+    if (method === "GET" && path === "/api/staging/preview-access") {
+      if (
+        !isStagingRestrictedPreviewEnabled() ||
+        !isStagingTesterEmail(currentUser.email) ||
+        currentUser.role !== "user"
+      ) {
+        throw new AppError(
+          404,
+          "Restricted preview is unavailable.",
+          "STAGING_PREVIEW_UNAVAILABLE",
+        );
+      }
+      return jsonResponse({
+        allowed: true,
+        mode: "read_only",
+        scope: ["home_preview", "own_profile", "safety_information"],
+        ageVerified: currentUser.ageVerified === true,
+      });
+    }
     if (
       isProductionLaunchHeld() &&
       isStagingMemberFeatureRoute(method, path) &&
@@ -1974,7 +1999,8 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
                     : await getPersistentCallSignalCursor(currentUser.id);
               } catch (error) {
                 console.warn("[realtime] Call signal cursor could not be loaded", {
-                  code: error instanceof AppError ? error.code : "UNKNOWN",
+
+[executed on device: Neeraj-PC (219657e7-5196-4486-98c9-ee60c1241523)]                  code: error instanceof AppError ? error.code : "UNKNOWN",
                 });
                 lastSignalId = 0;
               }
@@ -2974,7 +3000,8 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     if (method === "PATCH" && path === "/api/admin/premium-settings") {
       const body = await readJson<{
         priceInr?: number;
-        durationDays?: number;
+
+[executed on device: Neeraj-PC (219657e7-5196-4486-98c9-ee60c1241523)]        durationDays?: number;
         upiId?: string;
         payeeName?: string;
         qrImageUrl?: string | null;
@@ -3433,3 +3460,5 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     }
   }
 }
+
+[executed on device: Neeraj-PC (219657e7-5196-4486-98c9-ee60c1241523)]

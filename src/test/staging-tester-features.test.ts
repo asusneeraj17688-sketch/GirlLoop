@@ -85,6 +85,55 @@ describe("allowlisted staging member capabilities", () => {
     expect(loggedIn.data.user.id).toBe(created.data.user.id);
   });
 
+  it("exposes a read-only preview only to existing allowlisted Staging testers", async () => {
+    const allowedEmail = `staging-preview-allowed-${crypto.randomUUID()}@example.test`;
+    const outsiderEmail = `staging-preview-outsider-${crypto.randomUUID()}@example.test`;
+    const adminToken = configureStaging([allowedEmail]);
+    const adminEmail = serverStore.requireUser(adminToken).email;
+    vi.stubEnv("STAGING_LOGIN_EMAILS", `${allowedEmail},${adminEmail}`);
+    vi.stubEnv("STAGING_RESTRICTED_PREVIEW_ENABLED", "true");
+    const allowed = signup(allowedEmail, "PreviewAllowed");
+    const outsider = signup(outsiderEmail, "PreviewOutside");
+
+    const preview = await apiJson<{
+      allowed: boolean;
+      mode: string;
+      scope: string[];
+      ageVerified: boolean;
+    }>("/api/staging/preview-access", { token: allowed.token });
+    expect(preview.status).toBe(200);
+    expect(preview.data).toMatchObject({
+      allowed: true,
+      mode: "read_only",
+      scope: ["home_preview", "own_profile", "safety_information"],
+      ageVerified: false,
+    });
+
+    const denied = await apiJson<{ code: string }>("/api/staging/preview-access", {
+      token: outsider.token,
+    });
+    expect(denied.status).toBe(404);
+    expect(denied.data.code).toBe("STAGING_PREVIEW_UNAVAILABLE");
+
+    const adminPreview = await apiJson<{ code: string }>("/api/staging/preview-access", {
+      token: adminToken,
+    });
+    expect(adminPreview.status).toBe(404);
+    expect(adminPreview.data.code).toBe("STAGING_PREVIEW_UNAVAILABLE");
+  });
+
+  it("keeps the restricted preview disabled unless its separate Staging flag is enabled", async () => {
+    const email = `staging-preview-disabled-${crypto.randomUUID()}@example.test`;
+    configureStaging([email]);
+    const tester = signup(email, "PreviewDisabled");
+
+    const denied = await apiJson<{ code: string }>("/api/staging/preview-access", {
+      token: tester.token,
+    });
+    expect(denied.status).toBe(404);
+    expect(denied.data.code).toBe("STAGING_PREVIEW_UNAVAILABLE");
+  });
+
   it("keeps signup and login closed for emails outside the tester allowlist", async () => {
     const allowedEmail = `staging-allowed-${crypto.randomUUID()}@example.test`;
     const outsiderEmail = `staging-outsider-${crypto.randomUUID()}@example.test`;
@@ -487,3 +536,5 @@ describe("allowlisted staging member capabilities", () => {
     expect(serverStore.users.get(allowed.user.id)?.premiumStatus).not.toBe("active");
   });
 });
+
+[executed on device: Neeraj-PC (219657e7-5196-4486-98c9-ee60c1241523)]

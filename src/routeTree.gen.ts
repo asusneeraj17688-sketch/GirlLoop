@@ -29,6 +29,7 @@ import { Route as ReferralsRouteImport } from './routes/referrals'
 import { Route as RoomsRouteImport } from './routes/rooms'
 import { Route as SafetyRouteImport } from './routes/safety'
 import { Route as SettingsRouteImport } from './routes/settings'
+import { Route as StagingPreviewRouteImport } from './routes/staging-preview'
 import { Route as SupportRouteImport } from './routes/support'
 import { Route as TermsRouteImport } from './routes/terms'
 import { Route as VideoChatRouteImport } from './routes/video-chat'
@@ -134,6 +135,11 @@ const SettingsRoute = SettingsRouteImport.update({
   path: '/settings',
   getParentRoute: () => rootRouteImport,
 } as any)
+const StagingPreviewRoute = StagingPreviewRouteImport.update({
+  id: '/staging-preview',
+  path: '/staging-preview',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SupportRoute = SupportRouteImport.update({
   id: '/support',
   path: '/support',
@@ -176,6 +182,7 @@ export interface FileRoutesByFullPath {
   '/rooms': typeof RoomsRoute
   '/safety': typeof SafetyRoute
   '/settings': typeof SettingsRoute
+  '/staging-preview': typeof StagingPreviewRoute
   '/support': typeof SupportRoute
   '/terms': typeof TermsRoute
   '/video-chat': typeof VideoChatRoute
@@ -202,6 +209,7 @@ export interface FileRoutesByTo {
   '/rooms': typeof RoomsRoute
   '/safety': typeof SafetyRoute
   '/settings': typeof SettingsRoute
+  '/staging-preview': typeof StagingPreviewRoute
   '/support': typeof SupportRoute
   '/terms': typeof TermsRoute
   '/video-chat': typeof VideoChatRoute
@@ -229,6 +237,7 @@ export interface FileRoutesById {
   '/rooms': typeof RoomsRoute
   '/safety': typeof SafetyRoute
   '/settings': typeof SettingsRoute
+  '/staging-preview': typeof StagingPreviewRoute
   '/support': typeof SupportRoute
   '/terms': typeof TermsRoute
   '/video-chat': typeof VideoChatRoute
@@ -257,6 +266,7 @@ export interface FileRouteTypes {
     | '/rooms'
     | '/safety'
     | '/settings'
+    | '/staging-preview'
     | '/support'
     | '/terms'
     | '/video-chat'
@@ -283,6 +293,7 @@ export interface FileRouteTypes {
     | '/rooms'
     | '/safety'
     | '/settings'
+    | '/staging-preview'
     | '/support'
     | '/terms'
     | '/video-chat'
@@ -309,6 +320,7 @@ export interface FileRouteTypes {
     | '/rooms'
     | '/safety'
     | '/settings'
+    | '/staging-preview'
     | '/support'
     | '/terms'
     | '/video-chat'
@@ -336,6 +348,7 @@ export interface RootRouteChildren {
   RoomsRoute: typeof RoomsRoute
   SafetyRoute: typeof SafetyRoute
   SettingsRoute: typeof SettingsRoute
+  StagingPreviewRoute: typeof StagingPreviewRoute
   SupportRoute: typeof SupportRoute
   TermsRoute: typeof TermsRoute
   VideoChatRoute: typeof VideoChatRoute
@@ -484,6 +497,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SettingsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/staging-preview': {
+      id: '/staging-preview'
+      path: '/staging-preview'
+      fullPath: '/staging-preview'
+      preLoaderRoute: typeof StagingPreviewRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/support': {
       id: '/support'
       path: '/support'
@@ -536,6 +556,7 @@ const rootRouteChildren: RootRouteChildren = {
   RoomsRoute: RoomsRoute,
   SafetyRoute: SafetyRoute,
   SettingsRoute: SettingsRoute,
+  StagingPreviewRoute: StagingPreviewRoute,
   SupportRoute: SupportRoute,
   TermsRoute: TermsRoute,
   VideoChatRoute: VideoChatRoute,
@@ -554,3 +575,5 @@ declare module '@tanstack/react-start' {
     config: Awaited<ReturnType<typeof startInstance.getOptions>>
   }
 }
+
+[executed on device: Neeraj-PC (219657e7-5196-4486-98c9-ee60c1241523)]

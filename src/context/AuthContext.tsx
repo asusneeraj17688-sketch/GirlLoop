@@ -234,6 +234,9 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
+  const canUseAgeSeparatedMemberFeatures = Boolean(
+    user && (user.ageVerified || (user.ageGroup === "teen" && user.ageDeclarationAt)),
+  );
   const [callingSettings, setCallingSettings] = useState<CallingSettings>(DEFAULT_CALLING_SETTINGS);
   const [moderationSettings, setModerationSettings] = useState<ModerationSettings>(
     DEFAULT_MODERATION_SETTINGS,
@@ -371,7 +374,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // Durable polling closes the cross-instance gap left by the process-local SSE relay.
   // Poll only while the tab is visible; reconnect immediately on focus/visibility/online.
   useEffect(() => {
-    if (!user?.id || typeof window === "undefined") return undefined;
+    if (!user?.id || !canUseAgeSeparatedMemberFeatures || typeof window === "undefined") {
+      return undefined;
+    }
     let closed = false;
     let inFlight = false;
     let timer: ReturnType<typeof setInterval> | null = null;
@@ -406,7 +411,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       window.removeEventListener("online", onOnline);
       window.removeEventListener("focus", onFocus);
     };
-  }, [user?.id, refreshNotifications]);
+  }, [user?.id, canUseAgeSeparatedMemberFeatures, refreshNotifications]);
 
   // Apply dynamic website branding colors & favicon when customized in Admin
   useEffect(() => {
@@ -454,7 +459,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // Global real-time presence tracking (works for both anonymous visitors and signed-in/guest users)
   useEffect(() => {
-    if (typeof window === "undefined") return undefined;
+    if ((user?.id && !canUseAgeSeparatedMemberFeatures) || typeof window === "undefined") {
+      return undefined;
+    }
 
     let closed = false;
     let source: EventSource | null = null;
@@ -565,10 +572,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       notifyLeave();
     };
     // Intentionally reconnect presence identity cleanly when authenticated user ID changes
-  }, [user?.id]);
+  }, [user?.id, canUseAgeSeparatedMemberFeatures]);
 
   useEffect(() => {
-    if (!user?.id) {
+    if (!user?.id || !canUseAgeSeparatedMemberFeatures) {
       setRealtimeConnected(false);
       return;
     }
@@ -641,7 +648,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (retryTimer) clearTimeout(retryTimer);
       source?.close();
     };
-  }, [user?.id]);
+  }, [user?.id, canUseAgeSeparatedMemberFeatures]);
 
   const verifyAge = useCallback(
     async (input: {
@@ -849,3 +856,5 @@ export function useAuth() {
   if (!ctx) throw new Error("useAuth must be used inside AuthProvider");
   return ctx;
 }
+
+[executed on device: Neeraj-PC (219657e7-5196-4486-98c9-ee60c1241523)]

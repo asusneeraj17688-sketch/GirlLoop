@@ -213,8 +213,18 @@ export function CallProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
+    const canUseCalls = Boolean(
+      user?.id && (user.ageVerified || (user.ageGroup === "teen" && user.ageDeclarationAt)),
+    );
+    if (user?.id && !canUseCalls) return;
     void refreshPermissionIndicators();
-  }, [refreshPermissionIndicators]);
+  }, [
+    refreshPermissionIndicators,
+    user?.id,
+    user?.ageVerified,
+    user?.ageGroup,
+    user?.ageDeclarationAt,
+  ]);
 
   const stopRingtone = useCallback(() => {
     if (stopRingtoneRef.current) {
@@ -959,3 +969,5 @@ export function useCall() {
   if (!ctx) throw new Error("useCall must be used inside CallProvider");
   return ctx;
 }
+
+[executed on device: Neeraj-PC (219657e7-5196-4486-98c9-ee60c1241523)]
