@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { ArrowRight, Hash, Lock, ShieldCheck, Sparkles, User, Users, Video } from "lucide-react";
 import { Logo } from "@/components/gl/Logo";

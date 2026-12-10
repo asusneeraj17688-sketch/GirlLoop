@@ -1,3 +1,4 @@
+export type AgeGroup = "teen" | "adult";
 
 /** Version identifier for the explicit, user-entered 18+ declaration. */
 export const AGE_DECLARATION_CONSENT_VERSION = "age-declaration-v1";

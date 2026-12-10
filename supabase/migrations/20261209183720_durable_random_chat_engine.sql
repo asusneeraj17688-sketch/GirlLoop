@@ -1,3 +1,4 @@
+-- Durable, atomic Random Chat text sessions for the existing GirlLoop app-account identity.
 -- This migration is local-only until an authorized operator reviews and applies it.
 -- All access is server-only through the Supabase service-role client. No Supabase Auth profiles.
 -- Public launch remains blocked in application code until independent reviews are complete.

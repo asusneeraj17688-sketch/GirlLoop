@@ -1,3 +1,4 @@
+export const STAGING_RENDER_SERVICE_ID = "srv-dca1vh6k1f9s738gec9g";
 
 export function isDedicatedStagingService(): boolean {
   return process.env["RENDER_SERVICE_ID"] === STAGING_RENDER_SERVICE_ID;

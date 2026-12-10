@@ -1,3 +1,4 @@
+-- Reclassify legacy age self-attestation as a declaration, not independent assurance.
 -- Historical app code set ageVerified=true after accepting a typed age/date of birth.
 -- Only a future approved provider integration may set ageVerificationSource=independent_provider.
 

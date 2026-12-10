@@ -1,3 +1,4 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { serverStore, AppError } from "@/server/store";
 
 describe("Optional interests & Real-time calling backend", () => {

@@ -1,3 +1,4 @@
+-- Preserve the preferred Premium gender as a priority after general fallback.
 -- The age-range filter and server-side entitlement checks remain unchanged.
 
 create or replace function public.gl_random_chat_try_match(p_user_id uuid)

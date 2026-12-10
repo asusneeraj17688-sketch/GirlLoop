@@ -1,3 +1,4 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as secureAdmin from "@/server/supabase-admin";
 import { handleApiRequest } from "@/server/api-router";

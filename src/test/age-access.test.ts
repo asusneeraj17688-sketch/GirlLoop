@@ -1,3 +1,4 @@
+import { describe, expect, it } from "vitest";
 import { requiresAgeGate, requiresIndependentAgeAssurance } from "@/lib/age-access";
 
 describe("age-appropriate application access", () => {

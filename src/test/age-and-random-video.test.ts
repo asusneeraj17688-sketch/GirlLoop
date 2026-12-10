@@ -1,3 +1,4 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { AppError, serverStore } from "@/server/store";
 
 describe("Age verification, non-unique Name + Age, guest access, live presence, Random Video Chat & Admin controls", () => {

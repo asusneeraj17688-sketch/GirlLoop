@@ -1,3 +1,4 @@
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { CheckCircle2 } from "lucide-react";
 import { Logo } from "@/components/gl/Logo";

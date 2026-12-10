@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { handleApiRequest } from "@/server/api-router";
 import { serverStore } from "@/server/store";

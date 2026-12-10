@@ -1,3 +1,4 @@
+export type AgeAccessProfile =
   | {
       ageGroup?: "teen" | "adult" | null;
       ageVerified?: boolean;

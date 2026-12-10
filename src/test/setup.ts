@@ -1,3 +1,4 @@
+import { vi } from "vitest";
 import type { AppNotification, AppNotificationType } from "@/lib/types";
 import "@testing-library/jest-dom/vitest";
 

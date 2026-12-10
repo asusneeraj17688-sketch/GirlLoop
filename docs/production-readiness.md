@@ -1,3 +1,4 @@
+# GirlLoop production readiness
 
 **Status: not approved for public production launch.** The repository has substantial application and database work in place, but several launch-critical controls, operational tests, and a correctly configured production host are still missing.
 
