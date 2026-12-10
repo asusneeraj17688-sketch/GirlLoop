@@ -128,6 +128,7 @@ type AuthContextValue = {
     name: string;
     gender: GenderCategory;
     adultSelfDeclaration?: boolean;
+    termsAccepted: boolean;
   }) => Promise<{ user: UserProfile; calculatedAge: number }>;
   signup: (input: {
     email: string;
@@ -139,6 +140,7 @@ type AuthContextValue = {
     age?: number;
     dob?: string;
     adultSelfDeclaration?: boolean;
+    termsAccepted?: boolean;
     interests?: string[];
     referralCode?: string;
   }) => Promise<UserProfile>;
@@ -656,6 +658,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       name: string;
       gender: GenderCategory;
       adultSelfDeclaration?: boolean;
+      termsAccepted: boolean;
     }) => {
       const data = await apiRequest<{
         user: UserProfile;
@@ -668,6 +671,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           name: input.name,
           gender: input.gender,
           adultSelfDeclaration: input.adultSelfDeclaration === true,
+          termsAccepted: input.termsAccepted === true,
           anonClientId: anonClientIdRef.current,
         }),
       });
@@ -689,6 +693,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       age?: number;
       dob?: string;
       adultSelfDeclaration?: boolean;
+      termsAccepted?: boolean;
       interests?: string[];
       referralCode?: string;
     }) => {

@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ArrowRight, Hash, Lock, ShieldCheck, Sparkles, User, Users, Video } from "lucide-react";
 import { Logo } from "@/components/gl/Logo";
 import { useAuth } from "@/context/AuthContext";
@@ -15,10 +15,33 @@ export function AgeGateScreen({ onVerified }: { onVerified?: () => void }) {
   const [gender, setGender] = useState<GenderCategory | "">(user?.gender ?? "");
   const [confirmed, setConfirmed] = useState(false);
   const [adultSelfDeclaration, setAdultSelfDeclaration] = useState(false);
+  const [termsAccepted, setTermsAccepted] = useState(false);
+  const [stagingPreviewAvailable, setStagingPreviewAvailable] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const minAge = moderationSettings.minAge;
+
+  useEffect(() => {
+    let active = true;
+    void fetch("/api/staging/preview-mode", { credentials: "omit", cache: "no-store" })
+      .then(async (response) =>
+        response.ok ? ((await response.json()) as { enabled?: boolean; mode?: string }) : null,
+      )
+      .then((result) => {
+        if (active) {
+          setStagingPreviewAvailable(
+            result?.enabled === true && result.mode === "synthetic_read_only",
+          );
+        }
+      })
+      .catch(() => {
+        if (active) setStagingPreviewAvailable(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const parsedAge = useMemo(() => {
     const trimmed = ageInput.trim();
@@ -62,10 +85,13 @@ export function AgeGateScreen({ onVerified }: { onVerified?: () => void }) {
       cleanName.length < 2 ||
       !gender ||
       !confirmed ||
+      !termsAccepted ||
       (parsedAge >= 18 && !adultSelfDeclaration)
     ) {
       if (!gender) {
         setError("Please select your category (Male, Female, Gay, Lesbian, or Both).");
+      } else if (!termsAccepted) {
+        setError("Please accept the Terms and Privacy Policy to continue.");
       } else if (parsedAge !== null && parsedAge >= 18 && !adultSelfDeclaration) {
         setError("Please confirm that you are 18 years of age or older.");
       }
@@ -79,6 +105,7 @@ export function AgeGateScreen({ onVerified }: { onVerified?: () => void }) {
         name: cleanName,
         gender,
         adultSelfDeclaration: parsedAge >= 18 && adultSelfDeclaration,
+        termsAccepted: true,
       });
       onVerified?.();
     } catch (err) {
@@ -99,6 +126,7 @@ export function AgeGateScreen({ onVerified }: { onVerified?: () => void }) {
     parsedAge >= minAge &&
     gender !== "" &&
     confirmed &&
+    termsAccepted &&
     (parsedAge === null || parsedAge < 18 || adultSelfDeclaration);
 
   if (requiresIndependentAgeAssurance(user)) {
@@ -109,17 +137,40 @@ export function AgeGateScreen({ onVerified }: { onVerified?: () => void }) {
             <Lock className="h-6 w-6" />
           </div>
           <h1 className="font-display text-2xl font-bold tracking-tight">
-            Independent age assurance required
+            Independent age verification is still required
           </h1>
+          <div className="mt-4 rounded-xl border border-border bg-background/70 p-3 text-sm">
+            <p className="font-semibold text-foreground">Age declaration: saved</p>
+            <p className="mt-1 text-muted-foreground">
+              Your one-time age declaration is on your account. You do not need to enter your age
+              again.
+            </p>
+            <p className="mt-3 font-semibold text-foreground">
+              Independent age verification: not completed
+            </p>
+            <p className="mt-1 text-muted-foreground">
+              A declaration is not a verified age result. This account is adult-classified, but no
+              provider-backed verification result is recorded.
+            </p>
+          </div>
           <p className="mt-3 text-sm leading-6 text-muted-foreground">
-            Your profile declaration has been saved, but a self-declared age is not independent
-            verification. Adult or unclassified accounts remain outside the application until an
-            approved age-assurance provider confirms age eligibility and age-appropriate access.
+            No approved age-assurance provider flow is currently available here, so there is no
+            verification action you can complete from this screen. Full member access for
+            adult-classified accounts remains restricted until an approved method is integrated and
+            the separate safety, privacy, and jurisdiction reviews are signed off.
           </p>
-          <p className="mt-3 text-sm leading-6 text-muted-foreground">
-            This Staging service does not currently have an approved verification provider
-            configured. Your saved age and verification status have not been changed.
+          <p className="mt-3 text-xs leading-5 text-muted-foreground">
+            Your saved declaration and verification status have not been changed. No provider result
+            has been created.
           </p>
+          {stagingPreviewAvailable && (
+            <Link
+              to="/staging-preview"
+              className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-xl border border-primary/40 px-4 py-3 text-sm font-semibold text-primary transition-colors hover:bg-primary/10"
+            >
+              View synthetic-only Staging preview <ArrowRight className="h-4 w-4" />
+            </Link>
+          )}
         </div>
       </div>
     );
@@ -260,6 +311,28 @@ export function AgeGateScreen({ onVerified }: { onVerified?: () => void }) {
               <span>
                 I confirm the age I entered is my own declaration. Age categories are separated for
                 safety.
+              </span>
+            </label>
+
+            <label className="flex cursor-pointer items-start gap-2.5 text-xs text-muted-foreground">
+              <input
+                type="checkbox"
+                required
+                checked={termsAccepted}
+                onChange={(e) => setTermsAccepted(e.target.checked)}
+                className="mt-0.5 h-4 w-4 accent-[#1d4ed8]"
+              />
+              <span>
+                I agree to the{" "}
+                <Link to="/terms" className="font-semibold text-primary hover:underline">
+                  Terms
+                </Link>{" "}
+                and{" "}
+                <Link to="/privacy" className="font-semibold text-primary hover:underline">
+                  Privacy Policy
+                </Link>
+                . This consent is recorded separately from my age declaration and any independent
+                age verification.
               </span>
             </label>
 

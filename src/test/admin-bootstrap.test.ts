@@ -318,6 +318,7 @@ describe("private initial Super Admin bootstrap", () => {
         username: "StagingMember",
         gender: "female",
         age: 16,
+        termsAccepted: true,
       },
     });
 

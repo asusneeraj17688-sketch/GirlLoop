@@ -396,6 +396,7 @@ describe("GirlLoop Final Functional Upgrade, Super Admin RBAC, Legal Pages & Dyn
         age: 24,
 
         adultSelfDeclaration: true,
+        termsAccepted: true,
         referralCode: referrer.user.referralCode,
       },
     });

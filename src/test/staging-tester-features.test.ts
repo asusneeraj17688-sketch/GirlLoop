@@ -51,6 +51,20 @@ function configureStaging(testEmails: string[]): string {
 }
 
 describe("allowlisted staging member capabilities", () => {
+  it("exposes only the synthetic preview mode on the dedicated Staging service", async () => {
+    configureStaging([]);
+    vi.stubEnv("STAGING_RESTRICTED_PREVIEW_ENABLED", "false");
+
+    const disabled = await apiJson<{ enabled: boolean; mode: string }>("/api/staging/preview-mode");
+    expect(disabled.status).toBe(404);
+    expect(disabled.data).toEqual({ enabled: false, mode: "disabled" });
+
+    vi.stubEnv("STAGING_RESTRICTED_PREVIEW_ENABLED", "true");
+    const enabled = await apiJson<{ enabled: boolean; mode: string }>("/api/staging/preview-mode");
+    expect(enabled.status).toBe(200);
+    expect(enabled.data).toEqual({ enabled: true, mode: "synthetic_read_only" });
+  });
+
   beforeEach(() => {
     vi.mocked(secureAdmin.isPersistentAuthConfigured).mockReturnValue(false);
     vi.mocked(secureAdmin.assertAccountNotBanned).mockResolvedValue(undefined);
@@ -74,6 +88,7 @@ describe("allowlisted staging member capabilities", () => {
         username: `StageLogin${crypto.randomUUID().slice(0, 6)}`,
         gender: "female",
         age: 16,
+        termsAccepted: true,
       },
     });
     expect(created.status).toBe(201);
@@ -157,6 +172,7 @@ describe("allowlisted staging member capabilities", () => {
         username: `StageDenied${crypto.randomUUID().slice(0, 6)}`,
         gender: "female",
         age: 16,
+        termsAccepted: true,
       },
     });
     expect(created.status).toBe(503);
@@ -184,6 +200,7 @@ describe("allowlisted staging member capabilities", () => {
         username: `StageNew${crypto.randomUUID().slice(0, 6)}`,
         gender: "female",
         age: 16,
+        termsAccepted: true,
       },
     });
     expect(signupAttempt.status).toBe(503);

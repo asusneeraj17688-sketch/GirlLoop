@@ -2,6 +2,7 @@ export type AgeGroup = "teen" | "adult";
 
 /** Version identifier for the explicit, user-entered 18+ declaration. */
 export const AGE_DECLARATION_CONSENT_VERSION = "age-declaration-v1";
+export const TERMS_PRIVACY_CONSENT_VERSION = "terms-privacy-v1";
 
 // "not_applicable" is reserved for operations-only accounts; user signup rejects it.
 export type GenderCategory = "male" | "female" | "gay" | "lesbian" | "both" | "not_applicable";
@@ -65,6 +66,9 @@ export type UserProfile = {
   /** Timestamp and version of the separate adult self-declaration consent. */
   ageDeclarationConsentAt?: string | null;
   ageDeclarationConsentVersion?: string | null;
+  /** Separate, versioned acceptance of Terms and Privacy Policy. */
+  termsConsentAt?: string | null;
+  termsConsentVersion?: string | null;
   ageVerificationSource?: "independent_provider" | null;
   isGuest: boolean;
   interests: string[];

@@ -4,6 +4,7 @@ import {
   Link,
   createRootRouteWithContext,
   useRouter,
+  useRouterState,
   HeadContent,
   Scripts,
   type ErrorComponentProps,
@@ -149,18 +150,28 @@ function RootShell({ children }: { children: ReactNode }) {
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
+  const syntheticPreviewOnly = useRouterState({
+    select: (state) => state.location.pathname === "/staging-preview",
+  });
 
   return (
     <QueryClientProvider client={queryClient}>
       <ThemeProvider>
-        <AuthProvider>
-          <CallProvider>
-            {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
+        {syntheticPreviewOnly ? (
+          <>
             <Outlet />
-            <CallOverlay />
             <Toaster richColors position="top-right" />
-          </CallProvider>
-        </AuthProvider>
+          </>
+        ) : (
+          <AuthProvider>
+            <CallProvider>
+              {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
+              <Outlet />
+              <CallOverlay />
+              <Toaster richColors position="top-right" />
+            </CallProvider>
+          </AuthProvider>
+        )}
       </ThemeProvider>
     </QueryClientProvider>
   );

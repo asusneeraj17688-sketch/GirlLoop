@@ -8,7 +8,7 @@ import {
   persistPersistentAppSession,
 } from "@/server/supabase-admin";
 import { serverStore } from "@/server/store";
-import { AGE_DECLARATION_CONSENT_VERSION } from "@/lib/types";
+import { AGE_DECLARATION_CONSENT_VERSION, TERMS_PRIVACY_CONSENT_VERSION } from "@/lib/types";
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -24,12 +24,24 @@ function ageDeclarationRequest(body: Record<string, unknown>, token?: string) {
         "content-type": "application/json",
         ...(token ? { authorization: "Bearer " + token } : {}),
       },
-      body: JSON.stringify(body),
+      body: JSON.stringify({ termsAccepted: true, ...body }),
     }),
   );
 }
 
 describe("18+ self-declaration and anonymous guest sessions", () => {
+  it("requires explicit Terms and Privacy consent before creating a guest session", async () => {
+    const response = await ageDeclarationRequest({
+      age: 16,
+      name: "TermsConsentMissing",
+      gender: "female",
+      termsAccepted: false,
+    });
+
+    expect(response?.status).toBe(400);
+    await expect(response?.json()).resolves.toMatchObject({ code: "TERMS_CONSENT_REQUIRED" });
+  });
+
   it("requires the explicit 18+ checkbox value for an adult guest", async () => {
     const response = await ageDeclarationRequest({
       age: 24,
@@ -63,6 +75,8 @@ describe("18+ self-declaration and anonymous guest sessions", () => {
         ageDeclarationAt: string | null;
         ageDeclarationConsentAt: string | null;
         ageDeclarationConsentVersion: string | null;
+        termsConsentAt: string | null;
+        termsConsentVersion: string | null;
       };
       token: string;
       calculatedAge: number;
@@ -76,7 +90,9 @@ describe("18+ self-declaration and anonymous guest sessions", () => {
       ageVerified: false,
       ageVerifiedAt: null,
       ageDeclarationConsentVersion: AGE_DECLARATION_CONSENT_VERSION,
+      termsConsentVersion: TERMS_PRIVACY_CONSENT_VERSION,
     });
+    expect(result.user.termsConsentAt).toEqual(expect.any(String));
     expect(result.user.ageDeclarationAt).toEqual(expect.any(String));
     expect(result.user.ageDeclarationConsentAt).toEqual(expect.any(String));
     expect(result.token).toEqual(expect.any(String));
@@ -99,8 +115,64 @@ describe("18+ self-declaration and anonymous guest sessions", () => {
         isGuest: true,
         ageVerified: false,
         ageDeclarationConsentVersion: AGE_DECLARATION_CONSENT_VERSION,
+        termsConsentVersion: TERMS_PRIVACY_CONSENT_VERSION,
       },
     });
+  });
+
+  it("converts a Guest into the same permanent account identity and records versioned Terms consent", async () => {
+    const guest = serverStore.verifyAge({
+      age: 16,
+      name: "GuestToMember",
+      gender: "female",
+      termsAccepted: true,
+    });
+
+    const denied = await handleApiRequest(
+      new Request("https://girlloop.example/api/auth/signup", {
+        method: "POST",
+        headers: {
+          authorization: "Bearer " + guest.token,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          email: "guest-conversion@example.test",
+          password: "LongTestPassword123!",
+          username: "GuestToMember",
+          termsAccepted: false,
+        }),
+      }),
+    );
+    expect(denied?.status).toBe(400);
+    await expect(denied?.json()).resolves.toMatchObject({ code: "TERMS_CONSENT_REQUIRED" });
+    expect(serverStore.users.get(guest.user.id)?.isGuest).toBe(true);
+
+    const converted = await handleApiRequest(
+      new Request("https://girlloop.example/api/auth/signup", {
+        method: "POST",
+        headers: {
+          authorization: "Bearer " + guest.token,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          email: "guest-conversion@example.test",
+          password: "LongTestPassword123!",
+          username: "GuestToMember",
+          termsAccepted: true,
+        }),
+      }),
+    );
+    expect(converted?.status).toBe(201);
+    await expect(converted?.json()).resolves.toMatchObject({
+      user: {
+        id: guest.user.id,
+        isGuest: false,
+        ageGroup: "teen",
+        ageVerified: false,
+        termsConsentVersion: TERMS_PRIVACY_CONSENT_VERSION,
+      },
+    });
+    expect(serverStore.users.get(guest.user.id)?.termsConsentAt).toEqual(expect.any(String));
   });
 
   it("allows a teen guest age declaration without recording adult consent or verified adulthood", async () => {

@@ -123,6 +123,7 @@ describe("persistent app accounts and hashed sessions", () => {
         age: 24,
 
         adultSelfDeclaration: true,
+        termsAccepted: true,
       },
     });
 
@@ -296,6 +297,7 @@ describe("persistent app accounts and hashed sessions", () => {
         age: 24,
 
         adultSelfDeclaration: true,
+        termsAccepted: true,
         referralCode: " invite2026 ",
       },
     });
@@ -327,6 +329,7 @@ describe("persistent app accounts and hashed sessions", () => {
         age: 24,
 
         adultSelfDeclaration: true,
+        termsAccepted: true,
         referralCode: { unexpected: "object" },
       },
     });
@@ -351,6 +354,7 @@ describe("persistent app accounts and hashed sessions", () => {
         age: 24,
 
         adultSelfDeclaration: true,
+        termsAccepted: true,
         referralCode: "A".repeat(65),
       },
     });
@@ -373,6 +377,7 @@ describe("persistent app accounts and hashed sessions", () => {
         age: 24,
 
         adultSelfDeclaration: true,
+        termsAccepted: true,
       },
     });
     expect(signup.status).toBe(201);

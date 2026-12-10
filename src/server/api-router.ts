@@ -515,6 +515,17 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
   const path = url.pathname;
   const method = request.method.toUpperCase();
 
+  // Public, non-account feature signal for the synthetic-only Staging preview.
+  // It exposes no account data and never grants member or age eligibility.
+  if (method === "GET" && path === "/api/staging/preview-mode") {
+    const enabled = isStagingRestrictedPreviewEnabled();
+    return jsonResponse(
+      { enabled, mode: enabled ? "synthetic_read_only" : "disabled" },
+      enabled ? 200 : 404,
+      { "cache-control": "no-store" },
+    );
+  }
+
   // Random stranger entry remains unavailable in production until the independent
   // age-assurance provider and the required teen-safety/privacy approvals are complete.
   // Local development and isolated tests may exercise the text engine, whose database
@@ -949,8 +960,16 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         username?: string;
         gender?: GenderCategory | string;
         adultSelfDeclaration?: boolean;
+        termsAccepted?: boolean;
         anonClientId?: string;
       }>(request);
+      if (body.termsAccepted !== true) {
+        throw new AppError(
+          400,
+          "Please accept the Terms and Privacy Policy before continuing.",
+          "TERMS_CONSENT_REQUIRED",
+        );
+      }
       const parsedAge = body.age !== undefined && body.age !== "" ? Number(body.age) : undefined;
       const result = serverStore.verifyAge({
         ...(parsedAge !== undefined ? { age: parsedAge } : {}),
@@ -961,6 +980,7 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         ...(body.adultSelfDeclaration !== undefined
           ? { adultSelfDeclaration: body.adultSelfDeclaration }
           : {}),
+        ...(body.termsAccepted !== undefined ? { termsAccepted: body.termsAccepted } : {}),
         ...(body.anonClientId !== undefined ? { anonClientId: body.anonClientId } : {}),
         existingToken: token,
       });
@@ -987,6 +1007,7 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         age?: number | string;
         dob?: string;
         adultSelfDeclaration?: boolean;
+        termsAccepted?: boolean;
         interests?: string[];
         referralCode?: string;
       }>(request);
@@ -995,6 +1016,13 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
           403,
           "Staging sign-up is limited to configured test email addresses.",
           "STAGING_SIGNUP_NOT_ALLOWED",
+        );
+      }
+      if (body.termsAccepted !== true) {
+        throw new AppError(
+          400,
+          "Please accept the Terms and Privacy Policy before creating an account.",
+          "TERMS_CONSENT_REQUIRED",
         );
       }
       if (body.referralCode !== undefined && typeof body.referralCode !== "string") {
@@ -1026,6 +1054,7 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         ...(body.adultSelfDeclaration !== undefined
           ? { adultSelfDeclaration: body.adultSelfDeclaration }
           : {}),
+        ...(body.termsAccepted !== undefined ? { termsAccepted: body.termsAccepted } : {}),
         ...(body.interests !== undefined ? { interests: body.interests } : {}),
         ...(!persistentAuth && body.referralCode !== undefined
           ? { referralCode: body.referralCode }

@@ -30,6 +30,7 @@ function Auth() {
   const [gender, setGender] = useState<GenderCategory | "">(user?.gender ?? "");
   const [ageInput, setAgeInput] = useState("");
   const [adultSelfDeclaration, setAdultSelfDeclaration] = useState(false);
+  const [termsAccepted, setTermsAccepted] = useState(Boolean(user?.termsConsentAt));
   const [hasReferralLink, setHasReferralLink] = useState(Boolean(ref));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -42,13 +43,14 @@ function Auth() {
   }, [ref]);
 
   useEffect(() => {
+    if (user?.termsConsentAt) setTermsAccepted(true);
     if (user?.username && !name) {
       setName(user.username);
     }
     if (user?.gender && !gender) {
       setGender(user.gender);
     }
-  }, [user?.username, user?.gender, name, gender]);
+  }, [user?.username, user?.gender, user?.termsConsentAt, name, gender]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -82,6 +84,7 @@ function Auth() {
           ...(needsAgeOnSignup && parsedAge !== undefined && parsedAge >= 18
             ? { adultSelfDeclaration }
             : {}),
+          termsAccepted,
           ...(refToken ? { referralCode: refToken.toUpperCase() } : {}),
         });
         await navigate({ to: "/profile" });
@@ -252,7 +255,13 @@ function Auth() {
           )}
           {signupMode && (
             <label className="flex items-start gap-2 text-xs text-muted-foreground">
-              <input type="checkbox" required className="mt-0.5 accent-primary" />
+              <input
+                type="checkbox"
+                required
+                checked={termsAccepted}
+                onChange={(e) => setTermsAccepted(e.target.checked)}
+                className="mt-0.5 accent-primary"
+              />
               <span>
                 I agree to the{" "}
                 <Link to="/terms" className="text-primary hover:underline">
