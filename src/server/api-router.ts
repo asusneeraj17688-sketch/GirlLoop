@@ -1318,7 +1318,7 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         }
         const isActive =
           currentUser.premiumStatus === "active" &&
-          Boolean(currentUser.premiumExpiresAt) &&
+          currentUser.premiumExpiresAt !== null &&
           Date.parse(currentUser.premiumExpiresAt) > Date.now();
         const result = await submitPersistentPremiumPaymentRequest({
           userId: currentUser.id,
@@ -1809,14 +1809,17 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
                   ].join(":");
                   if (signature !== lastCallSignature) {
                     const [enriched] = await hydratePersistentCallPeers(currentUser, [call]);
-                    const isIncomingCall =
-                      call.calleeId === currentUser.id &&
-                      (call.status === "calling" || call.status === "ringing") &&
-                      (lastCallSignature === null || !lastCallSignature.startsWith(call.id + ":"));
-                    if (isIncomingCall && enriched.peer) {
-                      send({ type: "call:incoming", call: enriched, caller: enriched.peer });
-                    } else {
-                      send({ type: "call:state", call: enriched });
+                    if (enriched) {
+                      const isIncomingCall =
+                        call.calleeId === currentUser.id &&
+                        (call.status === "calling" || call.status === "ringing") &&
+                        (lastCallSignature === null ||
+                          !lastCallSignature.startsWith(call.id + ":"));
+                      if (isIncomingCall && enriched.peer) {
+                        send({ type: "call:incoming", call: enriched, caller: enriched.peer });
+                      } else {
+                        send({ type: "call:state", call: enriched });
+                      }
                     }
                     lastCallSignature = signature;
                   }
@@ -2981,7 +2984,7 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
           reviewStagingTestWalletCreditRequest({
             requestId,
             approve: body.status === "approved",
-            adminNote: body.adminNote,
+            ...(body.adminNote !== undefined ? { adminNote: body.adminNote } : {}),
             adminEmail: currentUser.email,
           }),
         );
@@ -2996,7 +2999,7 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       const result = await reviewWalletCreditRequest({
         requestId,
         approve: body.status === "approved",
-        adminNote: body.adminNote,
+        ...(body.adminNote !== undefined ? { adminNote: body.adminNote } : {}),
         adminEmail: currentUser.email,
       });
       return jsonResponse(result);

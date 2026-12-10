@@ -1,6 +1,6 @@
 # Staging QA fixtures
 
-The focused QA command runs GirlLoop's existing in-memory API fixtures. It is safe to run from a developer workstation or CI and does not connect to Supabase.
+The focused QA command runs Random Loop's existing in-memory API fixtures. It is safe to run from a developer workstation or CI and does not connect to Supabase.
 
 ## Run
 

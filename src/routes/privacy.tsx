@@ -7,7 +7,7 @@ export const Route = createFileRoute("/privacy")({
   head: () =>
     pageHead(
       "Privacy Policy",
-      "How GirlLoop handles identity opt-ins, presence, and notifications.",
+      "How Random Loop handles identity opt-ins, presence, and notifications.",
     ),
   component: PrivacyPage,
 });

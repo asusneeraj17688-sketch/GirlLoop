@@ -35,7 +35,7 @@ export const Route = createFileRoute("/groups")({
   head: () =>
     pageHead(
       "Community Groups",
-      "Join featured free communities or create a free public/private GirlLoop group.",
+      "Join featured free communities or create a free public/private Random Loop group.",
     ),
   component: GroupsPage,
 });

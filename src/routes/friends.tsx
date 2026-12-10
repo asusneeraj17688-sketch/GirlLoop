@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import {
   Ban,
   Check,
+  Crown,
   Flag,
   MessageCircle,
   Phone,

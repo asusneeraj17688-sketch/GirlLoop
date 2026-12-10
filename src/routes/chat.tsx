@@ -17,8 +17,8 @@ function CommunityConversations() {
         </p>
         <h1 className="mt-2 font-display text-2xl font-bold">Chat in communities</h1>
         <p className="mt-3 text-sm leading-6 text-muted-foreground">
-          Random stranger chat is currently unavailable. GirlLoop supports moderated, age-separated
-          communities and conversations with people you have chosen to connect with.
+          Random stranger chat is currently unavailable. Random Loop supports moderated,
+          age-separated communities and conversations with people you have chosen to connect with.
         </p>
         <Link
           to="/groups"

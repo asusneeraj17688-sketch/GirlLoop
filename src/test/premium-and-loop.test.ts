@@ -147,7 +147,7 @@ describe("₹99/month Premium Membership, Feature Gating, Minor Safety, Admin Co
     expect(updatedCfg.priceInr).toBe(149);
     expect(updatedCfg.features.advancedFilters).toBe(false);
     expect(() => serverStore.getDiscovery(member, { language: "Hindi" })).toThrowError(
-      /require an active GirlLoop Premium/i,
+      /require an active Random Loop Premium/i,
     );
 
     // Restore ₹99 & advancedFilters

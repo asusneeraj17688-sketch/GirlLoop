@@ -6,7 +6,6 @@ import {
   Filter,
   Gift,
   Layers,
-  Lock,
   Shuffle,
   UserPlus,
   Users,
@@ -25,7 +24,7 @@ import type { PublicUserSummary, RandomVideoAvailability } from "@/lib/types";
 import { pageHead } from "@/lib/seo";
 
 export const Route = createFileRoute("/app")({
-  head: () => pageHead("Home", "Your GirlLoop dashboard."),
+  head: () => pageHead("Home", "Your Random Loop dashboard."),
   component: Dashboard,
 });
 
@@ -108,7 +107,7 @@ function Dashboard() {
 
   const userInterests = user?.interests ?? [];
   const eligibleRooms = user ? ROOMS.filter((r) => r.group === user.ageGroup) : ROOMS;
-  const isAdult = user?.ageGroup === "adult";
+  const randomVideoAvailable = Boolean(rvAvailability?.enabled && rvAvailability.eligible);
 
   return (
     <AppShell
@@ -180,45 +179,42 @@ function Dashboard() {
                 <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-background/70 px-3 py-1 text-xs font-medium">
                   <span
                     className={`h-2 w-2 rounded-full ${
-                      !callingSettings.randomVideoEnabled
-                        ? "bg-muted-foreground"
-                        : isAdult && !user?.randomVideoRestricted
-                          ? "bg-success"
-                          : "bg-chart-4"
+                      randomVideoAvailable ? "bg-success" : "bg-muted-foreground"
                     }`}
                   />
-                  {!callingSettings.randomVideoEnabled
-                    ? "Paused by admin"
-                    : isAdult
-                      ? rvAvailability && rvAvailability.waitingCount > 0
-                        ? `${rvAvailability.waitingCount} waiting · 18+ Live`
-                        : "18+ Live available"
-                      : "18+ Adults only"}
+                  {randomVideoAvailable
+                    ? (rvAvailability?.waitingCount ?? 0) > 0
+                      ? `${rvAvailability?.waitingCount ?? 0} waiting · 18+ Live`
+                      : "18+ Live available"
+                    : "Unavailable"}
                 </span>
               </div>
               <h2 className="mt-4 font-display text-2xl font-bold">Random Video Chat</h2>
               <p className="mt-2 text-sm text-muted-foreground">
-                Meet someone new through live video
+                Random stranger video is unavailable while independent age assurance and the
+                required safety and privacy reviews remain incomplete.
               </p>
-              {user && !isAdult && (
-                <p className="mt-2 flex items-center gap-1.5 text-xs text-chart-4">
-                  <Lock className="h-3.5 w-3.5 shrink-0" />
-                  Restricted to 18+ adults for teen safety.
-                </p>
-              )}
             </div>
             <div className="relative mt-6 flex flex-wrap items-center justify-between gap-3">
               <Link
                 to="/video-chat"
-                className="inline-flex items-center gap-2 rounded-full bg-gradient-brand px-5 py-2.5 text-sm font-semibold text-primary-foreground shadow-glow transition-transform hover:scale-[1.01]"
+                className="inline-flex items-center gap-2 rounded-full border border-border bg-background px-5 py-2.5 text-sm font-semibold text-foreground transition-colors hover:bg-accent"
               >
-                <Video className="h-4 w-4" /> Start Video Chat
+                <Video className="h-4 w-4" /> Private calling options
               </Link>
-              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-400">
-                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />
-                {rvAvailability
-                  ? `${rvAvailability.activeSessionsCount.toLocaleString()} active`
-                  : "WebRTC live video"}
+              <span
+                className={`inline-flex items-center gap-1.5 text-xs font-medium ${
+                  randomVideoAvailable ? "text-emerald-400" : "text-muted-foreground"
+                }`}
+              >
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    randomVideoAvailable ? "animate-pulse bg-emerald-400" : "bg-muted-foreground"
+                  }`}
+                />
+                {randomVideoAvailable
+                  ? `${rvAvailability?.activeSessionsCount.toLocaleString() ?? "0"} active`
+                  : "Unavailable"}
               </span>
             </div>
           </section>
@@ -313,7 +309,7 @@ function Dashboard() {
               ) : (
                 <p className="mt-1 text-[11px] text-muted-foreground">
                   Filter eligible matches by interests, languages, and online availability with
-                  GirlLoop Premium.
+                  Random Loop Premium.
                 </p>
               )}
             </div>
@@ -355,7 +351,7 @@ function Dashboard() {
                       <span>{person.username}</span>
                       {person.isPremium && (
                         <span
-                          title="GirlLoop Premium Member"
+                          title="Random Loop Premium Member"
                           className="inline-flex items-center gap-0.5 rounded-full border border-amber-400/40 bg-amber-400/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300"
                         >
                           <Crown className="h-2.5 w-2.5" /> PRO
@@ -438,7 +434,7 @@ function Dashboard() {
               <span className="flex items-center gap-2 text-amber-500">
                 <Crown className="h-4 w-4 text-amber-500" />
                 {user?.isPremium
-                  ? "GirlLoop Premium Active"
+                  ? "Random Loop Premium Active"
                   : `Upgrade to Premium · ₹${premiumSettings.priceInr}/mo`}
               </span>
               <Link to="/premium" className="text-xs font-semibold text-amber-500 hover:underline">

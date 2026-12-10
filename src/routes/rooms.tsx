@@ -9,7 +9,7 @@ import { pageHead } from "@/lib/seo";
 import type { CommunityGroup } from "@/lib/types";
 
 export const Route = createFileRoute("/rooms")({
-  head: () => pageHead("Community rooms", "Browse real, age-separated GirlLoop communities."),
+  head: () => pageHead("Community rooms", "Browse real, age-separated Random Loop communities."),
   component: Rooms,
 });
 

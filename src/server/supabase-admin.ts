@@ -12,6 +12,7 @@ import type {
   CallReport,
   CallReportStatus,
   CommunityGroup,
+  DirectMessage,
   GroupMemberSummary,
   GroupMessage,
   GroupReport,
@@ -1523,11 +1524,9 @@ async function assertPersistentAcceptedFriendship(
   ]);
 
   if (friendship.error) throwDatabaseError(friendship.error, "Friendship could not be verified.");
-  if (firstBlock.error || secondBlock.error) {
-    throwDatabaseError(
-      firstBlock.error ?? secondBlock.error,
-      "Block status could not be verified.",
-    );
+  const blockLookupError = firstBlock.error ?? secondBlock.error;
+  if (blockLookupError) {
+    throwDatabaseError(blockLookupError, "Block status could not be verified.");
   }
   if (!friendship.data) {
     throw new AppError(403, "Only accepted friends can message each other.", "FRIENDS_ONLY");

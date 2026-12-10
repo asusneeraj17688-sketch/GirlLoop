@@ -4,7 +4,7 @@ This is an operations-only setup flow. It does **not** open public registration,
 
 ## Configure staging
 
-On the GirlLoop staging Render service, set these values privately in the Render Environment page:
+On the Random Loop staging Render service, set these values privately in the Render Environment page:
 
 - `SUPER_ADMIN_EMAILS`: the exact owner email that will create the first Super Admin. Use one address for the initial bootstrap.
   Use a designated adult who is legally and operationally responsible for the service. Do not use a teen developer account as the platform owner or grant a minor access to other users' private data, moderation records, or wallet administration.

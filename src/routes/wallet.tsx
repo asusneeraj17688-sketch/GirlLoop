@@ -9,7 +9,10 @@ import type { WalletCreditRequest, WalletTransaction } from "@/lib/types";
 
 export const Route = createFileRoute("/wallet")({
   head: () =>
-    pageHead("Wallet", "View your GirlLoop balance and request an administrator-approved credit."),
+    pageHead(
+      "Wallet",
+      "View your Random Loop balance and request an administrator-approved credit.",
+    ),
   component: WalletPage,
 });
 
@@ -36,7 +39,8 @@ function statusLabel(status: WalletCreditRequest["status"]): string {
 }
 
 function WalletPage() {
-  const { user, loading } = useAuth();
+  const { user, loading, websiteConfig } = useAuth();
+  const paymentSummary = websiteConfig.paymentSummary;
   const [wallet, setWallet] = useState<WalletData | null>(null);
   const [amount, setAmount] = useState("100");
   const [reason, setReason] = useState("");
@@ -134,7 +138,7 @@ function WalletPage() {
         <div className="mx-auto max-w-5xl space-y-5">
           <section className="rounded-2xl border border-primary/20 bg-gradient-to-br from-primary/10 via-card to-card p-5 sm:p-7">
             <p className="text-xs font-semibold uppercase tracking-[0.18em] text-primary">
-              Your GirlLoop balance
+              Your Random Loop balance
             </p>
             <p className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">
               ₹{(wallet?.balanceInr ?? user.walletBalanceInr ?? 0).toLocaleString("en-IN")}
@@ -161,6 +165,49 @@ function WalletPage() {
 
           <div className="grid gap-5 lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)]">
             <Panel title="Request a balance credit">
+              {paymentSummary.upiEnabled ? (
+                <div className="mb-4 rounded-xl border border-border bg-background/60 p-3">
+                  <p className="text-sm font-semibold">Pay using Random Loop UPI</p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Pay only to the account details shown below. After your payment, submit the
+                    transaction reference. Your wallet is credited only after an administrator
+                    checks the actual payment and approves your request.
+                  </p>
+                  <div className="mt-3 grid min-w-0 gap-3 sm:grid-cols-[minmax(0,1fr)_144px]">
+                    <div className="min-w-0 space-y-2 text-sm">
+                      <div>
+                        <p className="text-xs text-muted-foreground">Payee</p>
+                        <p className="break-words font-medium">
+                          {paymentSummary.payeeName || "Random Loop"}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-xs text-muted-foreground">UPI ID</p>
+                        <p className="break-all font-semibold">{paymentSummary.upiId}</p>
+                      </div>
+                      {paymentSummary.upiInstructions && (
+                        <p className="text-xs leading-5 text-muted-foreground">
+                          {paymentSummary.upiInstructions}
+                        </p>
+                      )}
+                    </div>
+                    {paymentSummary.qrImageUrl && (
+                      <img
+                        src={paymentSummary.qrImageUrl}
+                        alt="Random Loop UPI payment QR code"
+                        loading="lazy"
+                        className="mx-auto max-h-36 w-full max-w-36 rounded-lg bg-white object-contain p-2"
+                      />
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <div className="mb-4 rounded-xl border border-border bg-background/60 p-3 text-xs text-muted-foreground">
+                  UPI payment details have not been configured by an administrator yet. You cannot
+                  submit a paid wallet-credit request until the official payment details are shown
+                  here.
+                </div>
+              )}
               {wallet?.pendingRequest ? (
                 <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4">
                   <div className="flex items-center gap-2 font-semibold text-amber-500">
@@ -234,7 +281,7 @@ function WalletPage() {
                   </p>
                   <button
                     type="submit"
-                    disabled={submitting}
+                    disabled={submitting || !paymentSummary.upiEnabled}
                     className="w-full rounded-lg bg-gradient-brand px-4 py-2.5 text-sm font-semibold text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     {submitting ? "Submitting…" : "Submit for admin approval"}

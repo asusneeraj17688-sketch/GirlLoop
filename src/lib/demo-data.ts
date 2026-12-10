@@ -17,6 +17,7 @@ import type {
   ReferralConfigSettings,
   UserRole,
 } from "./types";
+import { BRAND_NAME, BRAND_TAGLINE } from "./brand";
 
 export const INTERESTS = [
   "Gaming",
@@ -301,7 +302,7 @@ export const CHAT_THEMES: ReadonlyArray<{
 }> = [
   {
     id: "default",
-    label: "GirlLoop Classic",
+    label: "Random Loop Classic",
     description: "Clean cobalt-blue gradient theme",
     premiumOnly: false,
     accentClass: "bg-gradient-brand",
@@ -485,20 +486,20 @@ export const PREMIUM_PERKS = PREMIUM_FEATURES_CATALOG.map((item) => item.title);
 export function createDefaultBrandingSettings(): BrandingSettings {
   const now = new Date().toISOString();
   return {
-    appName: "GirlLoop",
-    tagline: "Talk freely. Make friends. Stay safe.",
+    appName: BRAND_NAME,
+    tagline: BRAND_TAGLINE,
     logoUrl: null,
     faviconUrl: null,
     appIconUrl: null,
     homepageBannerUrl: null,
     homepageBackgroundUrl: null,
-    loginTitle: "Sign in to GirlLoop",
+    loginTitle: `Sign in to ${BRAND_NAME}`,
     loginSubtitle: "Access friends, calls, Wallet, Groups & your verified profile.",
     primaryColor: "#2563eb",
     secondaryColor: "#6d28d9",
     buttonColor: "#2563eb",
     accentColor: "#60a5fa",
-    footerText: "GirlLoop · Age-safe conversations, audio/video calling & genuine friendships.",
+    footerText: `${BRAND_NAME} · ${BRAND_TAGLINE}`,
     contactEmail: "support@girlloop.app",
     supportPhone: "",
     supportUrl: "https://girlloop.app/safety",
@@ -528,10 +529,10 @@ export function createDefaultChatExperienceSettings(): ChatExperienceSettings {
     promoEnabled: true,
     promoEveryNSkips: 5,
     promoTitle: "Looking for more personalized connections?",
-    promoBody:
-      "Discover people who share your interests, unlock exclusive themes, and enjoy priority placement with GirlLoop Premium.",
+    promoBody: `Discover people who share your interests, unlock exclusive themes, and enjoy priority placement with ${BRAND_NAME} Premium.`,
     promoCtaLabel: "Explore Premium — ₹99/month",
-    welcomeMessage: "Welcome to Random Chat! Say hi and keep conversations friendly.",
+    welcomeMessage:
+      "Welcome to Random Loop! Meet people in moderated communities and connect with accepted friends.",
     loadingMessage: "Finding an age-safe match for you…",
     emptyStateMessage: "Tap Start Matching to connect with someone in your verified age space.",
     matchingMessage: "Matching you with a live online user…",
@@ -546,16 +547,18 @@ export function createDefaultChatExperienceSettings(): ChatExperienceSettings {
 export function createDefaultPaymentBankSettings(): PaymentBankSettings {
   const now = new Date().toISOString();
   return {
-    upiEnabled: true,
-    gatewayEnabled: true,
+    // Manual UPI is disabled until an administrator configures and confirms
+    // the receiving account. Gateway and bank-transfer payments stay disabled.
+    upiEnabled: false,
+    gatewayEnabled: false,
     walletEnabled: true,
     bankTransferEnabled: false,
-    upiId: "girlloop.pay@upi",
+    upiId: "",
     upiLink: "",
-    payeeName: "GirlLoop Membership",
+    payeeName: "",
     qrImageUrl: null,
     upiInstructions:
-      "Scan the QR or pay to the verified UPI ID, then submit your 12-digit UTR number for verification.",
+      "UPI payment instructions will appear here after an administrator configures them.",
     bankAccountHolderName: "",
     bankName: "",
     bankAccountNumber: "",
@@ -567,8 +570,7 @@ export function createDefaultPaymentBankSettings(): PaymentBankSettings {
       "Use NEFT/IMPS/RTGS only from a bank account in your own name and share the bank reference ID in support.",
     minTopupInr: 100,
     quickTopupAmounts: [100, 200, 500, 1000],
-    refundPolicyText:
-      "Failed or declined paid group requests are automatically refunded to your GirlLoop Wallet. Completed wallet transactions may be reviewed for refund by an admin.",
+    refundPolicyText: `Failed or declined paid group requests are automatically refunded to your ${BRAND_NAME} Wallet. Completed wallet transactions may be reviewed for refund by an admin.`,
     updatedAt: now,
   };
 }
@@ -580,7 +582,7 @@ export function createDefaultReferralConfigSettings(): ReferralConfigSettings {
     rewardAmountInr: 20,
     rules: [
       "Referrals work strictly through your unique referral link — share the link directly with friends.",
-      "Your friend must sign up via your referral link with a new registered GirlLoop account.",
+      `Your friend must sign up via your referral link with a new registered ${BRAND_NAME} account.`,
       "Zero bonus is credited for registration alone — ₹20 is credited to your Wallet only after their verified ₹99 Premium purchase.",
       "Self-referrals, duplicate accounts, and reversed/failed payments never qualify.",
     ],
@@ -603,8 +605,7 @@ export function createDefaultDownloadMaintenanceSettings(): DownloadMaintenanceS
   const now = new Date().toISOString();
   return {
     maintenanceMode: false,
-    maintenanceMessage:
-      "GirlLoop is undergoing scheduled maintenance to improve your experience. Please check back soon.",
+    maintenanceMessage: `${BRAND_NAME} is undergoing scheduled maintenance to improve your experience. Please check back soon.`,
     maintenanceEndEstimate: "",
     androidAppEnabled: true,
     updatedAt: now,
@@ -616,22 +617,18 @@ export function createDefaultContentPagesSettings(): ContentPagesSettings {
   return {
     homepageHeroTitle: "Safe spaces, genuine voices, real friendships.",
     homepageHeroSubtitle:
-      "Age-separated random text & video chat, friend-only HD calls, interest discovery, and community circles built with care.",
-    aboutTitle: "About GirlLoop",
-    aboutBody:
-      "GirlLoop is a safety-first social platform built to help teens (13–17) and adults (18+) meet friends, talk in moderated interest spaces, and connect over verified 1-on-1 messages and voice/video calls without ever mixing minor and adult spaces.",
+      "Build friendships in moderated communities, stay connected through private messages, and use audio or video calls with accepted friends.",
+    aboutTitle: `About ${BRAND_NAME}`,
+    aboutBody: `${BRAND_NAME} is a safety-first social platform built to help teens (13–17) and adults (18+) meet friends, talk in moderated interest spaces, and connect over verified 1-on-1 messages and voice/video calls without ever mixing minor and adult spaces.`,
     termsTitle: "Terms & Conditions",
-    termsBody:
-      "By accessing or using GirlLoop, you agree to enter your accurate age, follow our zero-harassment Community Guidelines, respect age-space separation (13–17 and 18+ strictly separated), and never engage in spam, impersonation, non-consensual recording, or payment abuse. Wallet credits are non-transferable and subject to our published refund policy.",
+    termsBody: `By accessing or using ${BRAND_NAME}, you agree to enter your accurate age, follow our zero-harassment Community Guidelines, respect age-space separation (13–17 and 18+ strictly separated), and never engage in spam, impersonation, non-consensual recording, or payment abuse. Wallet credits are non-transferable and subject to our published refund policy.`,
     privacyTitle: "Privacy Policy",
-    privacyBody:
-      "GirlLoop stores only the essential information required to run your account safely. Voluntary profile identity labels are only shown if you explicitly opt in, direct message previews in notifications are turned off by default, online status visibility can be toggled in Settings, and minors are never exposed to adult advertisements or dating filters.",
+    privacyBody: `${BRAND_NAME} stores only the essential information required to run your account safely. Voluntary profile identity labels are only shown if you explicitly opt in, direct message previews in notifications are turned off by default, online status visibility can be toggled in Settings, and minors are never exposed to adult advertisements or dating filters.`,
     guidelinesTitle: "Community Guidelines",
     guidelinesBody:
       "Be respectful, never pressure peers to share private personal details, never upload harmful links, and report inappropriate behavior immediately using the Report or Block tools.",
     safetyTitle: "Safety & Minor Protection",
-    safetyBody:
-      "GirlLoop strictly separates ages 13–17 and 18+ across Random Chat, Community Rooms, Group Spaces, Friend Calling, and Interest Discovery. Random Video Chat is strictly 18+ only. Our moderation team reviews abuse reports rapidly and enforces automated and manual restrictions.",
+    safetyBody: `${BRAND_NAME} keeps teen and adult community spaces separate. Stranger random text, audio, and video matching are unavailable while independent age assurance and required safety and privacy reviews remain incomplete. Private messaging and calls are limited to accepted friends and available age-appropriate spaces. Reports and blocks remain available for moderation.`,
     defaultLanguage: "English",
     updatedAt: now,
   };

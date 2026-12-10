@@ -38,7 +38,7 @@ describe("launch readiness provider contracts", () => {
     );
     expect(result.eligible).toBe(false);
     expect(result.blockers).toContain(PRODUCTION_LAUNCH_BLOCKERS[0]);
-    expect(result.checks.ageAssurance).toBe("pending");
+    expect(result.checks["ageAssurance"]).toBe("pending");
   });
 
   it("rejects expired and empty evidence references", async () => {
@@ -62,9 +62,9 @@ describe("launch readiness provider contracts", () => {
       now,
     );
     expect(result.eligible).toBe(false);
-    expect(result.checks.ageAssurance).toBe("expired");
-    expect(result.checks.teenSafety).toBe("expired");
-    expect(result.checks.privacyJurisdiction).toBe("expired");
+    expect(result.checks["ageAssurance"]).toBe("expired");
+    expect(result.checks["teenSafety"]).toBe("expired");
+    expect(result.checks["privacyJurisdiction"]).toBe("expired");
     expect(result.blockers).toEqual([...PRODUCTION_LAUNCH_BLOCKERS]);
   });
 
@@ -78,7 +78,7 @@ describe("launch readiness provider contracts", () => {
       now,
     );
     expect(result.eligible).toBe(false);
-    expect(result.checks.ageAssurance).toBe("unavailable");
+    expect(result.checks["ageAssurance"]).toBe("unavailable");
     expect(result.blockers).toContain(PRODUCTION_LAUNCH_BLOCKERS[0]);
   });
 

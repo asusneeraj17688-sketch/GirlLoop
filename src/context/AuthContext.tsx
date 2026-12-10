@@ -727,7 +727,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(null);
     setNotifications([]);
     notificationCursorRef.current = null;
-    setNotificationCursor(null);
     setHasMoreNotifications(false);
     loadedOlderNotificationsRef.current = false;
   }, []);
@@ -742,7 +741,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(null);
     setNotifications([]);
     notificationCursorRef.current = null;
-    setNotificationCursor(null);
     setHasMoreNotifications(false);
     loadedOlderNotificationsRef.current = false;
   }, []);

@@ -115,7 +115,7 @@ export const Route = createFileRoute("/admin")({
   head: () =>
     pageHead(
       "Admin",
-      "GirlLoop Super Admin control center, analytics, branding, payments, moderation & settings.",
+      "Random Loop Super Admin control center, analytics, branding, payments, moderation & settings.",
       { noIndex: true },
     ),
   component: Admin,
@@ -2214,7 +2214,7 @@ function Admin() {
               <Panel title="Wallet credit policy">
                 <div className="space-y-3 text-sm">
                   <p>
-                    GirlLoop does not accept online gateway, UPI, QR, or bank checkout payments.
+                    Random Loop does not accept online gateway, UPI, QR, or bank checkout payments.
                     Users can request a wallet balance credit from their Wallet page.
                   </p>
                   <p className="text-muted-foreground">
@@ -3092,7 +3092,7 @@ function Admin() {
                     <div className="grid gap-5 lg:grid-cols-2">
                       <Panel title="Premium purchases are paused">
                         <p className="text-sm">
-                          Membership checkout is disabled. GirlLoop does not collect UPI, QR,
+                          Membership checkout is disabled. Random Loop does not collect UPI, QR,
                           bank-transfer, or gateway payments.
                         </p>
                         <p className="mt-2 text-xs text-muted-foreground">
@@ -4174,7 +4174,7 @@ function Admin() {
                           type="url"
                           value={dlUrl}
                           onChange={(e) => setDlUrl(e.target.value)}
-                          placeholder="https://cdn.example.com/girlloop-v1.apk"
+                          placeholder="https://cdn.example.com/randomloop-v1.apk"
                           className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm"
                         />
                       </label>

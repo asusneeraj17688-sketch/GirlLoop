@@ -351,7 +351,7 @@ function Settings() {
         </Panel>
 
         {user && (
-          <Panel title="GirlLoop Premium & Personalized Matching">
+          <Panel title="Random Loop Premium & Personalized Matching">
             <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
               <div>
                 <p className="flex items-center gap-1.5 font-medium">

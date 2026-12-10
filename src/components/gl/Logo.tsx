@@ -1,13 +1,13 @@
 import { Link } from "@tanstack/react-router";
 import { useAuth } from "@/context/AuthContext";
+import { BRAND_NAME, publicBrandName } from "@/lib/brand";
 
 export function Logo({ size = "md" }: { size?: "md" | "lg" }) {
   const { websiteConfig } = useAuth();
   const box = size === "lg" ? "h-11 w-11" : "h-9 w-9";
-  const appName = websiteConfig.branding.appName || "GirlLoop";
+  const appName = publicBrandName(websiteConfig.branding.appName);
   const logoUrl = websiteConfig.branding.logoUrl;
-
-  const isDefaultBrand = appName.toLowerCase() === "girlloop";
+  const isDefaultBrand = appName === BRAND_NAME;
 
   return (
     <Link to="/" className="group inline-flex items-center gap-2.5">
@@ -39,7 +39,7 @@ export function Logo({ size = "md" }: { size?: "md" | "lg" }) {
       >
         {isDefaultBrand ? (
           <>
-            Girl<span className="text-[#60a5fa]">Loop</span>
+            Random <span className="text-[#60a5fa]">Loop</span>
           </>
         ) : (
           appName

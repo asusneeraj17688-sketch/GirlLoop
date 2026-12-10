@@ -123,7 +123,7 @@ function DiscoverInterestsPage() {
             </span>
             <h3 className="font-display text-lg font-semibold">Sign in Required</h3>
             <p className="mx-auto mt-1 max-w-md text-sm text-muted-foreground">
-              Create or log in to a GirlLoop account and activate Admin-approved Premium (₹
+              Create or log in to a Random Loop account and activate Admin-approved Premium (₹
               {premiumSettings.priceInr}/month) to unlock interest-based friend discovery.
             </p>
             <div className="mt-5 flex flex-wrap justify-center gap-3">
@@ -151,7 +151,7 @@ function DiscoverInterestsPage() {
               Unlock Find People Who Share Your Interests
             </h3>
             <p className="mx-auto mt-2 max-w-lg text-sm text-muted-foreground">
-              Upgrade to GirlLoop Premium (₹{premiumSettings.priceInr}/month) with Admin payment
+              Upgrade to Random Loop Premium (₹{premiumSettings.priceInr}/month) with Admin payment
               verification to browse members by shared hobbies, languages, and live online status.
             </p>
             <div className="mt-4 flex flex-wrap justify-center gap-1.5">
@@ -298,7 +298,7 @@ function DiscoverInterestsPage() {
                         </div>
 
                         <p className="mt-2.5 line-clamp-2 text-xs text-muted-foreground">
-                          {person.bio || "Friendly GirlLoop member open to shared hobby chats."}
+                          {person.bio || "Friendly Random Loop member open to shared hobby chats."}
                         </p>
 
                         {person.sharedInterests.length > 0 && (

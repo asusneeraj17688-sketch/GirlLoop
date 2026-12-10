@@ -1,25 +1,28 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { Lock, Shield, Shuffle, Sparkles, UsersRound, Video, Zap } from "lucide-react";
 import { AdSlot } from "@/components/gl/AdSlot";
-import { ThemeToggleButton } from "@/components/gl/AppShell";
+import { PublicDownloadAppLink, ThemeToggleButton } from "@/components/gl/AppShell";
 import { LiveActiveUsersCounter } from "@/components/gl/LiveActiveUsersCounter";
 import { Logo } from "@/components/gl/Logo";
 import { useAuth } from "@/context/AuthContext";
 import { INTERESTS } from "@/lib/demo-data";
+import { BRAND_NAME, BRAND_TAGLINE, replaceLegacyBrand } from "@/lib/brand";
 
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
-      { title: "GirlLoop — Random chat, real connections" },
+      { title: `${BRAND_NAME} — ${BRAND_TAGLINE}` },
       {
         name: "description",
         content:
-          "Meet new people instantly. Match by interests or general discovery, random chat, and 18+ random video — with age-safe matching built in.",
+          "Meet new people. Make real friends. Join moderated communities, send private messages, and call accepted friends.",
       },
-      { property: "og:title", content: "GirlLoop — Random chat, real connections" },
+      { property: "og:site_name", content: BRAND_NAME },
+      { property: "og:title", content: `${BRAND_NAME} — ${BRAND_TAGLINE}` },
       {
         property: "og:description",
-        content: "Meet new people instantly with age-safe matching built in.",
+        content:
+          "Meet new people. Make real friends in moderated communities and private friend connections.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -31,13 +34,13 @@ export const Route = createFileRoute("/")({
 const FEATURES = [
   {
     icon: Shuffle,
-    title: "One tap to connect",
-    text: "Hit Start and get paired with someone new. Not vibing? Next.",
+    title: "Friends and friend requests",
+    text: "Find people within the available community spaces, send friend requests, and stay connected with accepted friends.",
   },
   {
     icon: Video,
-    title: "18+ Random Video Chat",
-    text: "Verified adults can meet live face-to-face via real-time WebRTC video.",
+    title: "Private video calls with friends",
+    text: "Use audio and video calls with accepted friends. Random stranger video connections are unavailable.",
   },
   {
     icon: Sparkles,
@@ -87,9 +90,9 @@ function Landing() {
         aria-hidden
         className="pointer-events-none absolute -top-40 left-1/2 h-[520px] w-[820px] -translate-x-1/2 rounded-full bg-gradient-brand opacity-25 blur-3xl"
       />
-      <header className="relative mx-auto flex max-w-6xl items-center justify-between px-5 py-5">
+      <header className="relative mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-5 sm:py-5">
         <Logo />
-        <nav className="flex items-center gap-2 text-sm">
+        <nav className="flex min-w-0 flex-wrap items-center justify-end gap-1.5 text-sm sm:gap-2">
           <ThemeToggleButton />
           <Link
             to="/groups"
@@ -97,12 +100,7 @@ function Landing() {
           >
             Groups
           </Link>
-          <Link
-            to="/download"
-            className="hidden px-3 py-2 text-muted-foreground hover:text-foreground sm:block"
-          >
-            Get App
-          </Link>
+          <PublicDownloadAppLink className="hidden sm:inline-flex" />
           <Link
             to="/app"
             className="hidden px-3 py-2 text-muted-foreground hover:text-foreground md:block"
@@ -128,7 +126,7 @@ function Landing() {
             href={branding.announcementBarUrl || "/support"}
             className="block rounded-lg border border-primary/25 bg-primary/10 px-4 py-2 text-center text-xs font-medium text-foreground transition-colors hover:bg-primary/15"
           >
-            {branding.announcementBarText}
+            {replaceLegacyBrand(branding.announcementBarText)}
           </a>
         </div>
       )}
@@ -137,27 +135,26 @@ function Landing() {
         <div className="relative mx-auto max-w-4xl px-5">
           <div className="rounded-2xl border border-amber-500/40 bg-amber-500/15 px-4 py-3 text-center text-xs text-amber-200">
             <strong className="font-semibold">Scheduled Maintenance: </strong>
-            {downloadMaintenance.maintenanceMessage}
+            {replaceLegacyBrand(downloadMaintenance.maintenanceMessage)}
           </div>
         </div>
       )}
 
       <section className="relative mx-auto max-w-4xl px-5 pb-16 pt-16 text-center md:pt-24">
         <span className="inline-flex items-center gap-2 rounded-full border border-border bg-card/60 px-3 py-1 text-xs text-muted-foreground">
-          <span className="h-2 w-2 rounded-full bg-success" />{" "}
-          {branding.tagline || "Random chat & 18+ live video"}
+          <span className="h-2 w-2 rounded-full bg-success" /> {BRAND_TAGLINE}
         </span>
         {branding.homepageBannerUrl && (
           <div className="mx-auto mt-6 max-w-3xl overflow-hidden rounded-2xl border border-border">
             <img
               src={branding.homepageBannerUrl}
-              alt={`${branding.appName} featured banner`}
+              alt={`${BRAND_NAME} featured banner`}
               className="max-h-56 w-full object-cover"
             />
           </div>
         )}
-        <h1 className="mt-6 font-display text-5xl font-bold leading-[1.05] tracking-tight md:text-6xl">
-          {contentPages.homepageHeroTitle || (
+        <h1 className="mt-6 break-words font-display text-4xl font-bold leading-[1.08] tracking-tight sm:text-5xl md:text-6xl">
+          {replaceLegacyBrand(contentPages.homepageHeroTitle) || (
             <>
               Talk to someone <span className="text-gradient-brand">new</span>,<br />
               right now.
@@ -165,21 +162,22 @@ function Landing() {
           )}
         </h1>
         <p className="mx-auto mt-6 max-w-xl text-lg text-muted-foreground">
-          {contentPages.homepageHeroSubtitle}
+          {replaceLegacyBrand(contentPages.homepageHeroSubtitle)}
         </p>
         <div className="mt-9 flex flex-col items-center justify-center gap-3 sm:flex-row">
           <Link
             to="/app"
-            className="inline-flex items-center gap-2 rounded-full bg-gradient-brand px-7 py-3.5 font-semibold text-primary-foreground shadow-glow transition-transform hover:scale-[1.03]"
+            className="inline-flex items-center justify-center gap-2 rounded-full bg-gradient-brand px-5 py-3.5 text-center font-semibold text-primary-foreground shadow-glow transition-transform hover:scale-[1.01] sm:px-7"
           >
-            <Shuffle className="h-4 w-4" /> Open {branding.appName || "GirlLoop"}
+            <Shuffle className="h-4 w-4" /> Open {BRAND_NAME}
           </Link>
           <Link
             to="/video-chat"
-            className="inline-flex items-center gap-2 rounded-full border border-border bg-card/70 px-7 py-3.5 font-medium hover:bg-card"
+            className="inline-flex items-center justify-center gap-2 rounded-full border border-border bg-card/70 px-5 py-3.5 text-center font-medium hover:bg-card sm:px-7"
           >
-            <Video className="h-4 w-4 text-primary" /> Start Random Video Chat
+            <Video className="h-4 w-4 text-primary" /> Private calling options
           </Link>
+          <PublicDownloadAppLink className="min-h-[48px] rounded-full px-6 sm:hidden" />
         </div>
         <div className="mx-auto mt-8 max-w-xl text-left">
           <LiveActiveUsersCounter />
@@ -212,7 +210,7 @@ function Landing() {
       </section>
 
       <footer className="border-t border-border px-5 py-8 text-center text-sm text-muted-foreground">
-        <p>{branding.footerText || `© ${branding.appName} · girlloop.online`}</p>
+        <p>{replaceLegacyBrand(branding.footerText || `© ${BRAND_NAME}`)}</p>
         <div className="mt-3 flex flex-wrap justify-center gap-5 text-xs">
           <Link to="/about" className="hover:text-foreground">
             About
@@ -226,9 +224,7 @@ function Landing() {
           <Link to="/privacy" className="hover:text-foreground">
             Privacy
           </Link>
-          <Link to="/download" className="hover:text-foreground">
-            Get App
-          </Link>
+          <PublicDownloadAppLink className="hidden sm:inline-flex" />
           <a href="/support" className="hover:text-foreground">
             Contact Support
           </a>

@@ -89,7 +89,7 @@ export function LiveActiveUsersCounter({ className = "" }: { className?: string 
                 ? "Syncing live presence…"
                 : presenceStatus === "unavailable"
                   ? "Live presence count temporarily unavailable"
-                  : "Current visitors connected to GirlLoop"}
+                  : "Current visitors connected to Random Loop"}
             </p>
           </div>
         </div>

@@ -6,6 +6,7 @@ import { captureReferralLinkFromUrl, getStoredReferralToken, useAuth } from "@/c
 import { ApiRequestError } from "@/lib/api-client";
 import { GENDER_CATEGORIES } from "@/lib/demo-data";
 import { pageHead } from "@/lib/seo";
+import { replaceLegacyBrand } from "@/lib/brand";
 import type { GenderCategory } from "@/lib/types";
 
 export const Route = createFileRoute("/auth")({
@@ -13,7 +14,7 @@ export const Route = createFileRoute("/auth")({
     ...(s["mode"] === "signup" ? { mode: "signup" } : {}),
     ...(typeof s["ref"] === "string" && s["ref"].trim() ? { ref: s["ref"].trim() } : {}),
   }),
-  head: () => pageHead("Log in", "Log in or create your GirlLoop account."),
+  head: () => pageHead("Log in", "Log in or create your Random Loop account."),
   component: Auth,
 });
 
@@ -98,11 +99,11 @@ function Auth() {
             <h1 className="font-display text-2xl font-semibold">
               {signupMode
                 ? "Create your account"
-                : websiteConfig.branding.loginTitle || "Welcome back"}
+                : replaceLegacyBrand(websiteConfig.branding.loginTitle || "Welcome back")}
             </h1>
             {!signupMode && websiteConfig.branding.loginSubtitle && (
               <p className="mt-1 text-xs text-muted-foreground">
-                {websiteConfig.branding.loginSubtitle}
+                {replaceLegacyBrand(websiteConfig.branding.loginSubtitle)}
               </p>
             )}
           </div>

@@ -7,7 +7,7 @@ export const Route = createFileRoute("/safety")({
   head: () =>
     pageHead(
       "Safety & Minor Protection",
-      "GirlLoop age separation, reporting, and safety controls.",
+      "Random Loop age separation, reporting, and safety controls.",
     ),
   component: SafetyPage,
 });

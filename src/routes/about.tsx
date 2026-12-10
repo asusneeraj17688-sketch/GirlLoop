@@ -4,7 +4,7 @@ import { useAuth } from "@/context/AuthContext";
 import { pageHead } from "@/lib/seo";
 
 export const Route = createFileRoute("/about")({
-  head: () => pageHead("About", "Learn about GirlLoop's age-safe community and mission."),
+  head: () => pageHead("About", "Learn about Random Loop's age-safe community and mission."),
   component: AboutPage,
 });
 
@@ -13,7 +13,7 @@ function AboutPage() {
   const { contentPages } = websiteConfig;
   return (
     <LegalPageLayout
-      title={contentPages.aboutTitle || "About GirlLoop"}
+      title={contentPages.aboutTitle || "About Random Loop"}
       subtitle={websiteConfig.branding.tagline}
       body={contentPages.aboutBody}
       extraSectionTitle={contentPages.guidelinesTitle}

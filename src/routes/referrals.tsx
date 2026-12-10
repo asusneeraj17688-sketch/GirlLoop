@@ -77,8 +77,8 @@ function ReferralsPage() {
     if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
       try {
         await navigator.share({
-          title: `Join me on ${websiteConfig.branding.appName || "GirlLoop"}`,
-          text: "Join GirlLoop using my invite link!",
+          title: `Join me on ${"Random Loop"}`,
+          text: "Join Random Loop using my invite link!",
           url: referralUrl,
         });
         return;
@@ -98,8 +98,9 @@ function ReferralsPage() {
           </span>
           <h2 className="font-display text-xl font-bold">Account Required for Referrals</h2>
           <p className="mt-2 text-sm text-muted-foreground">
-            Create or log in to a registered GirlLoop account to get your unique referral link and
-            earn ₹{rewardInr} in your Wallet whenever an invited friend purchases GirlLoop Premium.
+            Create or log in to a registered Random Loop account to get your unique referral link
+            and earn ₹{rewardInr} in your Wallet whenever an invited friend purchases Random Loop
+            Premium.
           </p>
           <div className="mt-5 flex flex-wrap justify-center gap-3">
             <Link

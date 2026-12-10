@@ -1,5 +1,5 @@
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import {
   AlertTriangle,
   Bell,
@@ -23,7 +23,9 @@ import {
 import { AgeGateScreen } from "@/components/gl/AgeGateScreen";
 import { useAuth } from "@/context/AuthContext";
 import { useTheme } from "@/context/ThemeContext";
+import { apiRequest } from "@/lib/api-client";
 import { formatGenderLabel, formatProfileIdentityBadge } from "@/lib/demo-data";
+import { replaceLegacyBrand } from "@/lib/brand";
 import { Logo } from "./Logo";
 
 // Note: /admin is intentionally omitted from navigation and only accessible at /admin directly.
@@ -39,7 +41,6 @@ const NAV = [
   { to: "/premium", label: "Premium", icon: Crown },
   { to: "/notifications", label: "Notifications", icon: Bell },
   { to: "/support", label: "Contact Support", icon: MessageCircle },
-  { to: "/download", label: "Get App", icon: Smartphone },
   { to: "/settings", label: "Privacy & safety", icon: Settings },
 ] as const;
 
@@ -51,6 +52,53 @@ const MOBILE = [
   { to: "/notifications", label: "Alerts", icon: Bell },
   { to: "/wallet", label: "Wallet", icon: Wallet },
 ] as const;
+
+export function PublicDownloadAppLink({ className = "" }: { className?: string }) {
+  const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void apiRequest<{
+      settings: { isPublished?: boolean; downloadUrl?: string | null };
+    }>("/api/download")
+      .then(({ settings }) => {
+        if (!active || settings.isPublished !== true || typeof settings.downloadUrl !== "string") {
+          return;
+        }
+        try {
+          const parsed = new URL(settings.downloadUrl);
+          if (parsed.protocol === "https:" && !parsed.username && !parsed.password) {
+            setDownloadUrl(parsed.toString());
+          }
+        } catch {
+          setDownloadUrl(null);
+        }
+      })
+      .catch(() => {
+        if (active) setDownloadUrl(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  if (!downloadUrl) return null;
+  return (
+    <a
+      href={downloadUrl}
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label="Download App"
+      className={
+        "inline-flex items-center justify-center gap-1.5 rounded-lg border border-primary/40 bg-primary/10 px-3 py-2 text-xs font-semibold text-foreground transition-colors hover:bg-primary/15 " +
+        className
+      }
+    >
+      <Smartphone className="h-3.5 w-3.5" />
+      Download App
+    </a>
+  );
+}
 
 export function ThemeToggleButton({ className = "" }: { className?: string }) {
   const { theme, toggleTheme } = useTheme();
@@ -153,13 +201,15 @@ function HeaderNotificationBell() {
                       }`}
                     >
                       <div className="flex items-start justify-between gap-2">
-                        <p className="text-xs font-semibold text-foreground">{item.title}</p>
+                        <p className="text-xs font-semibold text-foreground">
+                          {replaceLegacyBrand(item.title)}
+                        </p>
                         {!item.readAt && (
                           <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-primary" />
                         )}
                       </div>
                       <p className="mt-0.5 line-clamp-2 text-[11px] text-muted-foreground">
-                        {item.body}
+                        {replaceLegacyBrand(item.body)}
                       </p>
                       <p className="mt-1 text-[10px] text-muted-foreground/80">
                         {new Date(item.createdAt).toLocaleString([], {
@@ -266,7 +316,7 @@ export function AppShell({
             className="flex items-center gap-3 rounded-lg border border-border p-2.5 text-sm hover:bg-sidebar-accent"
           >
             <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-gradient-brand font-semibold text-primary-foreground">
-              {user ? user.username.slice(0, 1).toUpperCase() : "G"}
+              {user ? user.username.slice(0, 1).toUpperCase() : "R"}
             </span>
             <span className="min-w-0">
               <span className="flex items-center gap-1.5 truncate font-medium">
@@ -281,7 +331,7 @@ export function AppShell({
                 )}
                 {user?.isPremium && (
                   <span
-                    title="GirlLoop Premium"
+                    title="Random Loop Premium"
                     className="inline-flex shrink-0 items-center gap-0.5 rounded-full border border-amber-400/40 bg-amber-400/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-400"
                   >
                     <Crown className="h-2.5 w-2.5" /> PRO
@@ -315,9 +365,12 @@ export function AppShell({
         </div>
       </aside>
       <div className="flex min-h-screen min-h-dvh min-w-0 flex-col pb-[calc(4.5rem+env(safe-area-inset-bottom))] xl:pb-0">
-        <header className="sticky top-0 z-10 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 border-b border-border bg-background/85 px-4 py-3 backdrop-blur xl:px-8">
-          <h1 className="truncate font-display text-xl font-semibold">{title}</h1>
-          <div className="flex items-center gap-2">
+        <header className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 border-b border-border bg-background/85 px-3 py-3 backdrop-blur sm:px-4 xl:px-8">
+          <h1 className="min-w-0 flex-1 basis-32 truncate font-display text-lg font-semibold sm:text-xl">
+            {replaceLegacyBrand(title)}
+          </h1>
+          <div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5 sm:gap-2">
+            <PublicDownloadAppLink className="px-2 py-1.5 text-[11px] sm:px-3 sm:py-2 sm:text-xs" />
             <HeaderNotificationBell />
             <ThemeToggleButton />
             {!loading && (!user || user.isGuest) && (
@@ -336,7 +389,9 @@ export function AppShell({
             <div className="flex flex-wrap items-center gap-2">
               <AlertTriangle className="h-4 w-4 shrink-0" />
               <span className="font-semibold">Scheduled Maintenance:</span>
-              <span>{websiteConfig.downloadMaintenance.maintenanceMessage}</span>
+              <span>
+                {replaceLegacyBrand(websiteConfig.downloadMaintenance.maintenanceMessage)}
+              </span>
               {websiteConfig.downloadMaintenance.maintenanceEndEstimate && (
                 <span className="opacity-85">
                   · Est. completion: {websiteConfig.downloadMaintenance.maintenanceEndEstimate}
@@ -352,14 +407,14 @@ export function AppShell({
                 href={websiteConfig.branding.announcementBarUrl || "/support"}
                 className="font-medium hover:underline"
               >
-                {websiteConfig.branding.announcementBarText}
+                {replaceLegacyBrand(websiteConfig.branding.announcementBarText)}
               </a>
             </div>
           )}
         <main className="min-w-0 flex-1 px-4 py-6 xl:px-8">{children}</main>
         <footer className="border-t border-border px-4 py-4 text-xs text-muted-foreground xl:px-8">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <p>{websiteConfig.branding.footerText}</p>
+            <p>{replaceLegacyBrand(websiteConfig.branding.footerText)}</p>
             <div className="flex flex-wrap items-center gap-4">
               <Link to="/about" className="hover:text-foreground">
                 About
@@ -438,7 +493,7 @@ export function Panel({
   className?: string;
 }) {
   return (
-    <section className={`rounded-2xl border border-border bg-card p-5 ${className}`}>
+    <section className={`min-w-0 rounded-2xl border border-border bg-card p-4 sm:p-5 ${className}`}>
       {title && <h2 className="mb-4 font-display font-semibold">{title}</h2>}
       {children}
     </section>

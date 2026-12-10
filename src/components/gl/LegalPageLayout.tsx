@@ -3,6 +3,7 @@ import { ArrowLeft, ShieldCheck } from "lucide-react";
 import { ThemeToggleButton } from "@/components/gl/AppShell";
 import { Logo } from "@/components/gl/Logo";
 import { useAuth } from "@/context/AuthContext";
+import { BRAND_NAME, replaceLegacyBrand } from "@/lib/brand";
 
 export function LegalPageLayout({
   title,
@@ -43,13 +44,14 @@ export function LegalPageLayout({
       <main className="mx-auto max-w-3xl px-5 py-12">
         <div className="mb-8">
           <span className="inline-flex items-center gap-1.5 rounded-full border border-primary/30 bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">
-            <ShieldCheck className="h-3.5 w-3.5" /> {branding.appName || "GirlLoop"} Trust &amp;
-            Info
+            <ShieldCheck className="h-3.5 w-3.5" /> {BRAND_NAME} Trust &amp; Info
           </span>
           <h1 className="mt-4 font-display text-3xl font-bold tracking-tight md:text-4xl">
-            {title}
+            {replaceLegacyBrand(title)}
           </h1>
-          {subtitle && <p className="mt-2 text-sm text-muted-foreground">{subtitle}</p>}
+          {subtitle && (
+            <p className="mt-2 text-sm text-muted-foreground">{replaceLegacyBrand(subtitle)}</p>
+          )}
           <p className="mt-2 text-xs text-muted-foreground">
             Last updated:{" "}
             {new Date(contentPages.updatedAt || Date.now()).toLocaleDateString(undefined, {
@@ -63,16 +65,18 @@ export function LegalPageLayout({
         <article className="space-y-4 rounded-2xl border border-border bg-card p-6 leading-relaxed text-sm text-muted-foreground md:p-8">
           {paragraphs.map((p, idx) => (
             <p key={idx} className="whitespace-pre-line text-foreground/90">
-              {p}
+              {replaceLegacyBrand(p)}
             </p>
           ))}
 
           {extraSectionTitle && extraSectionBody && (
             <div className="mt-6 border-t border-border pt-6">
               <h2 className="font-display text-lg font-semibold text-foreground">
-                {extraSectionTitle}
+                {replaceLegacyBrand(extraSectionTitle)}
               </h2>
-              <p className="mt-2 whitespace-pre-line text-foreground/90">{extraSectionBody}</p>
+              <p className="mt-2 whitespace-pre-line text-foreground/90">
+                {replaceLegacyBrand(extraSectionBody)}
+              </p>
             </div>
           )}
         </article>

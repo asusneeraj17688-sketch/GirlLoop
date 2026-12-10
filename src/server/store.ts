@@ -427,12 +427,10 @@ class GirlLoopStore {
   };
   adPlacements = new Map<string, AdPlacement>();
   appDownloadSettings: AppDownloadSettings = {
-    version: "1.0.0",
-    releaseNotes:
-      "GirlLoop Android app includes real-time voice & video calls, age-safe communities, wallet, and instant notifications.",
-    installInstructions:
-      "Once the official release is published by GirlLoop Admin, tap Download Android App or scan the QR code on your Android device.",
-    announcement: "Official Android app release is coming soon.",
+    version: "",
+    releaseNotes: "",
+    installInstructions: "",
+    announcement: "The official Random Loop Android app is not yet available.",
     downloadUrl: null,
     isPublished: false,
     updatedAt: new Date().toISOString(),
@@ -488,8 +486,8 @@ class GirlLoopStore {
   premiumSettings: PremiumSettings = {
     priceInr: 99,
     durationDays: 30,
-    upiId: "girlloop.pay@upi",
-    payeeName: "GirlLoop Membership",
+    upiId: "",
+    payeeName: "",
     qrImageUrl: null,
     premiumEnabled: true,
     features: {
@@ -978,7 +976,9 @@ class GirlLoopStore {
     if (/^data:image\/(png|jpeg|jpg|webp);base64,/i.test(trimmed)) {
       if (maxDataBytes !== undefined) {
         const payload = trimmed.slice(trimmed.indexOf(",") + 1);
-        const validBase64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(payload);
+        const validBase64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(
+          payload,
+        );
         if (!validBase64) {
           throw new AppError(
             400,
@@ -1034,6 +1034,7 @@ class GirlLoopStore {
     gender?: GenderCategory | string;
     existingToken?: string | null;
     anonClientId?: string | null;
+    operationsOnly?: boolean;
   }): {
     user: UserProfile;
     token: string;
@@ -1045,7 +1046,7 @@ class GirlLoopStore {
     if (age < minAge) {
       throw new AppError(
         403,
-        `GirlLoop is only available to ages ${minAge} and older. You cannot create an account or enter at this time.`,
+        `Random Loop is only available to ages ${minAge} and older. You cannot create an account or enter at this time.`,
         "UNDER_MINIMUM_AGE",
         { minAge },
       );
@@ -1578,7 +1579,7 @@ class GirlLoopStore {
     if (user.isGuest || !user.email) {
       throw new AppError(
         401,
-        "Please log in or sign up for a GirlLoop account to unlock Premium, Wallet, Groups, and Referrals.",
+        "Please log in or sign up for a Random Loop account to unlock Premium, Wallet, Groups, and Referrals.",
         "ACCOUNT_REQUIRED",
       );
     }
@@ -1783,7 +1784,7 @@ class GirlLoopStore {
       ) {
         throw new AppError(
           403,
-          "Exclusive chat themes require an active GirlLoop Premium membership.",
+          "Exclusive chat themes require an active Random Loop Premium membership.",
           "PREMIUM_REQUIRED",
         );
       }
@@ -1807,7 +1808,7 @@ class GirlLoopStore {
       ) {
         throw new AppError(
           403,
-          "Enhanced profile themes require an active GirlLoop Premium membership.",
+          "Enhanced profile themes require an active Random Loop Premium membership.",
           "PREMIUM_REQUIRED",
         );
       }
@@ -1993,7 +1994,7 @@ class GirlLoopStore {
     ) {
       throw new AppError(
         403,
-        "Advanced discovery filters require an active GirlLoop Premium membership.",
+        "Advanced discovery filters require an active Random Loop Premium membership.",
         "PREMIUM_REQUIRED",
       );
     }
@@ -2072,7 +2073,7 @@ class GirlLoopStore {
     if (!this.isUserPremiumActive(user) || !this.premiumSettings.features.interestConnections) {
       throw new AppError(
         403,
-        "Find People Who Share Your Interests requires an active Admin-approved GirlLoop Premium membership.",
+        "Find People Who Share Your Interests requires an active Admin-approved Random Loop Premium membership.",
         "PREMIUM_REQUIRED",
       );
     }
@@ -3039,7 +3040,7 @@ class GirlLoopStore {
       if (!this.isUserPremiumActive(user) || !this.premiumSettings.features.advancedMatching) {
         throw new AppError(
           403,
-          "Choosing a preferred category or 18+ age range requires an active GirlLoop Premium membership.",
+          "Choosing a preferred category or 18+ age range requires an active Random Loop Premium membership.",
           "PREMIUM_REQUIRED",
         );
       }
@@ -4222,12 +4223,12 @@ class GirlLoopStore {
       this.premiumSettings.durationDays = days;
     }
     if (patch.upiId !== undefined) {
-      const nextUpi = patch.upiId.trim().slice(0, 80) || "girlloop.pay@upi";
+      const nextUpi = patch.upiId.trim().slice(0, 80) || "";
       this.premiumSettings.upiId = nextUpi;
       this.paymentBankSettings.upiId = nextUpi;
     }
     if (patch.payeeName !== undefined) {
-      const nextPayee = patch.payeeName.trim().slice(0, 80) || "GirlLoop Membership";
+      const nextPayee = patch.payeeName.trim().slice(0, 80) || "";
       this.premiumSettings.payeeName = nextPayee;
       this.paymentBankSettings.payeeName = nextPayee;
     }
@@ -4279,7 +4280,7 @@ class GirlLoopStore {
       target.premiumActivatedAt = new Date(nowMs).toISOString();
     }
     target.premiumStatus = "active";
-    target.premiumPlanName = `GirlLoop Premium (₹${this.premiumSettings.priceInr}/mo)`;
+    target.premiumPlanName = `Random Loop Premium (₹${this.premiumSettings.priceInr}/mo)`;
     target.premiumExpiresAt = expiresAt;
     target.isPremium = this.premiumSettings.premiumEnabled && !target.isBanned;
   }
@@ -4308,7 +4309,7 @@ class GirlLoopStore {
         this.maybeCreditReferralReward(target, req.utrNumber);
         this.pushNotification(target.id, {
           type: "premium_approved",
-          title: "GirlLoop Premium activated",
+          title: "Random Loop Premium activated",
           body: `Your ₹${req.amountInr} payment (UTR ${req.utrNumber}) was verified. Premium is active for ${days} days.`,
           targetUrl: "/premium",
           metadata: { requestId: req.id, expiresAt: target.premiumExpiresAt },
@@ -4399,7 +4400,7 @@ class GirlLoopStore {
           ? target.premiumActivatedAt
           : new Date(nowMs).toISOString();
       target.premiumStatus = "active";
-      target.premiumPlanName = "GirlLoop Premium (Staging Test)";
+      target.premiumPlanName = "Random Loop Premium (Staging Test)";
       target.premiumExpiresAt = new Date(baseMs + days * 24 * 60 * 60 * 1000).toISOString();
       target.premiumAutoRenew = false;
       target.isPremium = !target.isBanned;
@@ -4449,7 +4450,7 @@ class GirlLoopStore {
       this.pushNotification(target.id, {
         type: "premium_expiring",
         title: "Premium membership updated",
-        body: "Your GirlLoop Premium membership was revoked by an administrator.",
+        body: "Your Random Loop Premium membership was revoked by an administrator.",
         targetUrl: "/premium",
       });
     } else {
@@ -4457,7 +4458,9 @@ class GirlLoopStore {
       this.pushNotification(target.id, {
         type: "premium_approved",
         title:
-          input.action === "extend" ? "Premium membership extended" : "GirlLoop Premium activated",
+          input.action === "extend"
+            ? "Premium membership extended"
+            : "Random Loop Premium activated",
         body: `Your Premium membership is active through ${new Date(target.premiumExpiresAt!).toLocaleDateString()}.`,
         targetUrl: "/premium",
       });
@@ -4990,7 +4993,7 @@ class GirlLoopStore {
     this.pushNotification(order.userId, {
       type: "system",
       title: "Wallet topped up",
-      body: `₹${order.amountInr} was credited to your GirlLoop Wallet (Ref: ${ledgerRes.tx.referenceId}).`,
+      body: `₹${order.amountInr} was credited to your Random Loop Wallet (Ref: ${ledgerRes.tx.referenceId}).`,
     });
 
     return { order, balanceInr: ledgerRes.balanceInr };
@@ -5190,7 +5193,7 @@ class GirlLoopStore {
       purpose: "premium_purchase",
       amountInr: price,
       ...(idempotencyKey ? { idempotencyKey: `prem_${user.id}_${idempotencyKey}` } : {}),
-      description: `GirlLoop Premium (${this.premiumSettings.durationDays} days)`,
+      description: `Random Loop Premium (${this.premiumSettings.durationDays} days)`,
     });
 
     if (!ledgerRes.deduplicated) {
@@ -5198,7 +5201,7 @@ class GirlLoopStore {
       this.maybeCreditReferralReward(user, ledgerRes.tx.referenceId);
       this.pushNotification(user.id, {
         type: "premium_approved",
-        title: "GirlLoop Premium activated",
+        title: "Random Loop Premium activated",
         body: `₹${price} paid from Wallet. Premium is active for ${this.premiumSettings.durationDays} days.`,
         targetUrl: "/premium",
       });
@@ -5266,7 +5269,7 @@ class GirlLoopStore {
       entryFeeInr: g.entryFeeInr,
       creationFeeInr: g.creationFeeInr,
       ownerUserId: g.ownerUserId,
-      ownerUsername: owner?.username ?? (g.isOfficial ? "GirlLoop Official" : "Member"),
+      ownerUsername: owner?.username ?? (g.isOfficial ? "Random Loop Official" : "Member"),
       status: g.status,
       isEnabled: g.isEnabled,
       memberCount,
@@ -5814,7 +5817,7 @@ class GirlLoopStore {
     this.pushNotification(referrer.id, {
       type: "referral_reward",
       title: `Earned ₹${reward} referral reward!`,
-      body: `${referredUser.username} purchased GirlLoop Premium. ₹${reward} was credited to your Wallet (Ref: ${res.tx.referenceId}).`,
+      body: `${referredUser.username} purchased Random Loop Premium. ₹${reward} was credited to your Wallet (Ref: ${res.tx.referenceId}).`,
       targetUrl: "/referrals",
       metadata: { referralId: matchedReferral.id, rewardAmountInr: reward },
     });
@@ -6617,7 +6620,7 @@ class GirlLoopStore {
         this.paymentBankSettings.bankTransferEnabled = Boolean(p.bankTransferEnabled);
       }
       if (p.upiId !== undefined) {
-        const upi = p.upiId.trim().slice(0, 80) || "girlloop.pay@upi";
+        const upi = p.upiId.trim().slice(0, 80) || "";
         this.paymentBankSettings.upiId = upi;
         this.premiumSettings.upiId = upi;
       }
@@ -6625,7 +6628,7 @@ class GirlLoopStore {
         this.paymentBankSettings.upiLink = p.upiLink.trim().slice(0, 300);
       }
       if (p.payeeName !== undefined) {
-        const payee = p.payeeName.trim().slice(0, 80) || "GirlLoop Membership";
+        const payee = p.payeeName.trim().slice(0, 80) || "";
         this.paymentBankSettings.payeeName = payee;
         this.premiumSettings.payeeName = payee;
       }

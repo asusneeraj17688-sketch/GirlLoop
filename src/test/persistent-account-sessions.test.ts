@@ -294,8 +294,10 @@ describe("persistent app accounts and hashed sessions", () => {
       referredUserId: result.data.user.id,
       referralCode: "invite2026",
     });
-    expect(secureAdmin.persistPersistentAppAccount.mock.invocationCallOrder[0]).toBeLessThan(
-      secureAdmin.createPersistentReferralClaim.mock.invocationCallOrder[0]!,
+    const accountPersist = vi.mocked(secureAdmin.persistPersistentAppAccount);
+    const referralClaim = vi.mocked(secureAdmin.createPersistentReferralClaim);
+    expect(accountPersist.mock.invocationCallOrder[0]).toBeLessThan(
+      referralClaim.mock.invocationCallOrder[0]!,
     );
   });
 

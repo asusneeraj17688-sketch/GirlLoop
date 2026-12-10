@@ -400,7 +400,7 @@ describe("allowlisted staging member capabilities", () => {
     expect(result.status).toBe(200);
     expect(result.data.stagingTestEntitlement).toBe(true);
     expect(result.data.user.isPremium).toBe(true);
-    expect(result.data.user.premiumPlanName).toBe("GirlLoop Premium (Staging Test)");
+    expect(result.data.user.premiumPlanName).toBe("Random Loop Premium (Staging Test)");
     expect(result.data.user.premiumStatus).toBe("active");
   });
   it("limits staging Premium grants to allowlisted testers and validates admin actions", async () => {

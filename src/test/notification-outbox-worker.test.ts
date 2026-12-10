@@ -9,23 +9,34 @@ const job = {
   payload: { notificationId: "11111111-1111-4111-8111-111111111111" },
 };
 
-function makeSupabase({
-  lookup = { data: { id: job.payload.notificationId }, error: null },
-  claim = { data: [], error: null },
-  rpcResults = {},
-} = {}) {
-  const rpc = vi.fn(async (name: string) => rpcResults[name] ?? { data: true, error: null });
-  const maybeSingle = vi.fn(async () => lookup);
-  const eq = vi.fn(() => ({ eq, maybeSingle }));
-  const select = vi.fn(() => ({ eq }));
-  const from = vi.fn(() => ({ select }));
-  rpc.mockImplementation(async (name: string) => {
+type FakeDatabaseError = { code: string };
+type FakeRpcResult = { data: unknown; error: FakeDatabaseError | null };
+type FakeLookupResult = { data: { id: string } | null; error: FakeDatabaseError | null };
+type FakeClaimResult = { data: unknown[] | null; error: FakeDatabaseError | null };
+
+function makeSupabase(
+  options: {
+    lookup?: FakeLookupResult;
+    claim?: FakeClaimResult;
+    rpcResults?: Record<string, FakeRpcResult>;
+  } = {},
+) {
+  const lookup: FakeLookupResult = options.lookup ?? {
+    data: { id: job.payload.notificationId },
+    error: null,
+  };
+  const claim: FakeClaimResult = options.claim ?? { data: [], error: null };
+  const rpcResults = options.rpcResults ?? {};
+  const rpc = vi.fn(async (name: string): Promise<FakeRpcResult> => {
     if (name === "gl_notification_outbox_claim") return claim;
     return rpcResults[name] ?? { data: true, error: null };
   });
+  const maybeSingle = vi.fn(async (): Promise<FakeLookupResult> => lookup);
+  const eq = vi.fn((_column: string, _value: string) => ({ eq, maybeSingle }));
+  const select = vi.fn((_columns: string) => ({ eq }));
+  const from = vi.fn((_table: string) => ({ select }));
   return { supabase: { rpc, from }, rpc, from, select, eq, maybeSingle };
 }
-
 const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
 
 describe("notification outbox processor", () => {

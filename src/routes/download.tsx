@@ -20,8 +20,8 @@ import type { AppDownloadSettings } from "@/lib/types";
 export const Route = createFileRoute("/download")({
   head: () =>
     pageHead(
-      "Download GirlLoop App",
-      "Get the official GirlLoop Android APK download, version notes, and QR install link.",
+      "Download Random Loop App",
+      "Get the official Random Loop Android APK download, version notes, and QR install link.",
     ),
   component: DownloadPage,
 });
@@ -74,7 +74,7 @@ function DownloadPage() {
   }, [isLive, settings?.downloadUrl]);
 
   return (
-    <AppShell title="Download GirlLoop" requireAgeGate={false}>
+    <AppShell title="Download Random Loop" requireAgeGate={false}>
       <div className="mx-auto max-w-4xl space-y-6">
         {settings?.announcement && (
           <div className="flex items-center gap-3 rounded-2xl border border-primary/40 bg-primary/10 px-4 py-3 text-sm">
@@ -88,9 +88,9 @@ function DownloadPage() {
             <div className="space-y-3">
               <div className="inline-flex items-center gap-2 rounded-full border border-primary/40 bg-primary/15 px-3 py-1 text-xs font-semibold text-primary">
                 <Smartphone className="h-3.5 w-3.5" />
-                Android App · v{settings?.version ?? "1.0.0"}
+                Android App{settings?.version?.trim() ? " · v" + settings.version : ""}
               </div>
-              <h2 className="font-display text-3xl font-bold">GirlLoop for Android</h2>
+              <h2 className="font-display text-3xl font-bold">Random Loop for Android</h2>
               <p className="text-sm text-muted-foreground">
                 Access real-time video chat, safe communities, wallet top-ups, and friend calls from
                 your Android device.
@@ -100,7 +100,7 @@ function DownloadPage() {
                 <p className="text-xs text-muted-foreground">Checking release availability…</p>
               ) : !androidEnabled ? (
                 <div className="mt-2 inline-flex items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/15 px-4 py-2.5 text-sm font-semibold text-amber-500">
-                  <Clock className="h-4 w-4" /> Android app download is currently paused by Admin.
+                  <Clock className="h-4 w-4" /> Android app downloads are currently unavailable.
                 </div>
               ) : isLive && settings?.downloadUrl ? (
                 <div className="pt-2">
@@ -111,16 +111,17 @@ function DownloadPage() {
                     className="inline-flex items-center gap-2 rounded-xl bg-gradient-brand px-6 py-3 text-sm font-semibold text-primary-foreground shadow-glow transition-transform hover:scale-[1.01]"
                   >
                     <Download className="h-4 w-4" />
-                    Download Android App (v{settings.version})
+                    Download Android App
+                    {settings.version.trim() ? " (v" + settings.version + ")" : ""}
                   </a>
                   <p className="mt-2 inline-flex items-center gap-1.5 text-xs text-emerald-500">
-                    <CheckCircle2 className="h-3.5 w-3.5" /> Official verified HTTPS release
+                    <CheckCircle2 className="h-3.5 w-3.5" /> Official HTTPS download link
                   </p>
                 </div>
               ) : (
                 <div className="mt-2 inline-flex items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/15 px-4 py-2.5 text-sm font-semibold text-amber-500">
                   <Clock className="h-4 w-4" /> Coming Soon — Official APK link will appear here
-                  once published by Admin.
+                  when the official release is available.
                 </div>
               )}
             </div>
@@ -130,11 +131,11 @@ function DownloadPage() {
                 <>
                   <img
                     src={qrDataUrl}
-                    alt="QR code to download GirlLoop Android App"
+                    alt="QR code to download Random Loop Android App"
                     className="h-44 w-44 rounded-xl bg-white p-2"
                   />
                   <p className="mt-2 text-xs text-muted-foreground">
-                    Scan with your Android camera to download v{settings?.version}
+                    Scan with your Android camera to open the official download.
                   </p>
                 </>
               ) : (
@@ -155,7 +156,7 @@ function DownloadPage() {
             <div className="flex items-start gap-2.5 text-sm text-muted-foreground">
               <FileText className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
               <p className="whitespace-pre-line">
-                {settings?.releaseNotes || "Initial GirlLoop Android release."}
+                {settings?.releaseNotes || "Release notes will be published with the official APK."}
               </p>
             </div>
           </Panel>
@@ -165,7 +166,7 @@ function DownloadPage() {
               <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
               <p className="whitespace-pre-line">
                 {settings?.installInstructions ||
-                  "1. Download the official APK above.\n2. Open the downloaded file on Android and allow installs from your browser.\n3. Sign in with your GirlLoop account."}
+                  "The official Android download will be available here after a release APK has been built, signed, and hosted."}
               </p>
             </div>
           </Panel>

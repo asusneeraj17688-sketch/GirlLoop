@@ -11,7 +11,9 @@ export const FEATURED_COMMUNITY_SLUGS = [
   "study-chill",
 ] as const;
 
-const featuredRank = new Map(FEATURED_COMMUNITY_SLUGS.map((slug, index) => [slug, index]));
+const featuredRank = new Map<string, number>(
+  FEATURED_COMMUNITY_SLUGS.map((slug, index) => [slug, index]),
+);
 
 function baseSlug(slug: string | null): string {
   return (slug ?? "").replace(/-(?:teen|adult)$/, "");

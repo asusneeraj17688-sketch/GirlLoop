@@ -5,7 +5,7 @@ import { useAuth } from "@/context/AuthContext";
 import { pageHead } from "@/lib/seo";
 
 export const Route = createFileRoute("/support")({
-  head: () => pageHead("Contact Support", "Official GirlLoop support and community channels."),
+  head: () => pageHead("Contact Support", "Official Random Loop support and community channels."),
   component: SupportPage,
 });
 

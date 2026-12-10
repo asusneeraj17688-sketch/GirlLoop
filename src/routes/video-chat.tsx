@@ -16,7 +16,7 @@ function PrivateCallsInfo() {
         </p>
         <h1 className="mt-2 font-display text-2xl font-bold">No random video connections</h1>
         <p className="mt-3 text-sm leading-6 text-muted-foreground">
-          Random stranger video is unavailable on GirlLoop. Where calling is enabled, use private
+          Random stranger video is unavailable on Random Loop. Where calling is enabled, use private
           calls only with people you have mutually accepted as friends and within the applicable
           age-separated safety rules.
         </p>

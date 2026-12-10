@@ -186,4 +186,19 @@ body {
   [role="button"] {
     touch-action: manipulation;
   }
+
+  img,
+  video {
+    max-width: 100%;
+  }
+}
+
+@media (max-width: 639px) {
+  [role="dialog"],
+  [role="alertdialog"] {
+    max-width: calc(100vw - 1rem);
+    max-height: calc(100dvh - 1rem);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
 }

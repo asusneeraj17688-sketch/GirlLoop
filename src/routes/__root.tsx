@@ -12,6 +12,7 @@ import { useEffect, type ReactNode } from "react";
 import { Toaster } from "sonner";
 
 import appCss from "../styles.css?url";
+import { BRAND_NAME, BRAND_TAGLINE } from "@/lib/brand";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { AuthProvider } from "../context/AuthContext";
 import { CallProvider } from "../context/CallContext";
@@ -80,7 +81,7 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
 
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
   head: () => ({
-    // Replace these placeholders with the app's name and description when first building the app.
+    // Shared site title and brand metadata.
     // Each content route, / included, must still set its own head(). Never add og:image or
     // twitter:image here: every page without its own would inherit the root's preview image.
     meta: [
@@ -90,20 +91,23 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         content:
           "width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content",
       },
-      { title: "GirlLoop — Random chat" },
+      { title: `${BRAND_NAME} — ${BRAND_TAGLINE}` },
+      { name: "application-name", content: BRAND_NAME },
+      { name: "apple-mobile-web-app-title", content: BRAND_NAME },
       {
         name: "description",
-        content: "Random chat and interest-based connections, with age-safe matching.",
+        content: `${BRAND_TAGLINE} Join moderated communities, send private messages, and call accepted friends.`,
       },
-      { name: "author", content: "Lovable" },
-      { property: "og:title", content: "GirlLoop — Random chat" },
+      { name: "author", content: BRAND_NAME },
+      { property: "og:site_name", content: BRAND_NAME },
+      { property: "og:title", content: `${BRAND_NAME} — ${BRAND_TAGLINE}` },
       {
         property: "og:description",
-        content: "Random chat and interest-based connections, with age-safe matching.",
+        content: `${BRAND_TAGLINE} Join moderated communities, send private messages, and call accepted friends.`,
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
-      { name: "twitter:site", content: "@Lovable" },
+      { name: "theme-color", content: "#1d4ed8" },
     ],
     links: [
       { rel: "preconnect", href: "https://fonts.googleapis.com" },
@@ -117,6 +121,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         href: appCss,
       },
       { rel: "icon", href: "/favicon.svg", type: "image/svg+xml" },
+      { rel: "manifest", href: "/manifest.webmanifest" },
     ],
   }),
   shellComponent: RootShell,

@@ -109,7 +109,7 @@ export function AgeGateScreen({ onVerified }: { onVerified?: () => void }) {
           </div>
 
           <h1 className="mt-4 font-display text-3xl font-bold tracking-tight sm:text-4xl">
-            Welcome to GirlLoop!
+            Welcome to Random Loop!
           </h1>
           <p className="mt-2 text-base text-muted-foreground">
             Let&apos;s get to know you. What&apos;s your name and how old are you?

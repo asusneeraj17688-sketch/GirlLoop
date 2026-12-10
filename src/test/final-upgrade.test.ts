@@ -117,7 +117,7 @@ describe("GirlLoop Final Functional Upgrade, Super Admin RBAC, Legal Pages & Dyn
       body: { patch: { upiId: "hacked@upi" }, confirmSecret: "ModPassword123!" },
     });
     expect(modBankEdit.status).toBe(403);
-    expect(modBankEdit.data.code).toBe("ADMIN_ONLY");
+    expect(modBankEdit.data["code"]).toBe("ADMIN_ONLY");
 
     const modRoleEdit = await apiJson("/api/admin/roles/" + ownerSignup.user.id, {
       method: "PATCH",
@@ -476,7 +476,7 @@ describe("GirlLoop Final Functional Upgrade, Super Admin RBAC, Legal Pages & Dyn
       body: {},
     });
     expect(restored.status).toBe(200);
-    expect(restored.data.websiteConfig.branding.appName).toBe("GirlLoop");
+    expect(restored.data.websiteConfig.branding.appName).toBe("Random Loop");
   });
 
   it("serves dynamic /sitemap.xml including legal pages and strictly excluding /admin and /api/*", async () => {
