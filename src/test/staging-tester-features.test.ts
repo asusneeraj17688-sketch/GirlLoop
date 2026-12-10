@@ -29,6 +29,7 @@ function signup(email: string, username: string, age = 16) {
     username: `${username.slice(0, 17)}${crypto.randomUUID().slice(0, 6)}`,
     gender: "female",
     age,
+    adultSelfDeclaration: age >= 18,
   });
 }
 
@@ -87,12 +88,14 @@ describe("allowlisted staging member capabilities", () => {
 
   it("exposes a read-only preview only to existing allowlisted Staging testers", async () => {
     const allowedEmail = `staging-preview-allowed-${crypto.randomUUID()}@example.test`;
+    const adultEmail = `staging-preview-adult-${crypto.randomUUID()}@example.test`;
     const outsiderEmail = `staging-preview-outsider-${crypto.randomUUID()}@example.test`;
-    const adminToken = configureStaging([allowedEmail]);
+    const adminToken = configureStaging([allowedEmail, adultEmail]);
     const adminEmail = serverStore.requireUser(adminToken).email;
-    vi.stubEnv("STAGING_LOGIN_EMAILS", `${allowedEmail},${adminEmail}`);
+    vi.stubEnv("STAGING_LOGIN_EMAILS", `${allowedEmail},${adultEmail},${adminEmail}`);
     vi.stubEnv("STAGING_RESTRICTED_PREVIEW_ENABLED", "true");
     const allowed = signup(allowedEmail, "PreviewAllowed");
+    const adultUnverified = signup(adultEmail, "PreviewAdult", 24);
     const outsider = signup(outsiderEmail, "PreviewOutside");
 
     const preview = await apiJson<{
@@ -114,6 +117,12 @@ describe("allowlisted staging member capabilities", () => {
     });
     expect(denied.status).toBe(404);
     expect(denied.data.code).toBe("STAGING_PREVIEW_UNAVAILABLE");
+
+    const adultPreview = await apiJson<{ code: string }>("/api/staging/preview-access", {
+      token: adultUnverified.token,
+    });
+    expect(adultPreview.status).toBe(404);
+    expect(adultPreview.data.code).toBe("STAGING_PREVIEW_UNAVAILABLE");
 
     const adminPreview = await apiJson<{ code: string }>("/api/staging/preview-access", {
       token: adminToken,

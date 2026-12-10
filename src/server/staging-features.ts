@@ -36,8 +36,8 @@ export function isStagingTestCreditModeEnabled(): boolean {
 }
 
 /**
- * A separate, read-only UI preview for authenticated staging testers. It is
- * deliberately independent of age verification and never grants member APIs.
+ * A separate, read-only UI preview for authenticated, age-eligible Staging testers.
+ * The preview does not grant age eligibility or member API permissions.
  */
 export function isStagingRestrictedPreviewEnabled(): boolean {
   return (

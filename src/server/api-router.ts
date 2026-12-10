@@ -1199,10 +1199,14 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     // It is pinned to the dedicated Staging Render service and an existing
     // allowlisted tester; it never changes age fields or grants extra API permissions.
     if (method === "GET" && path === "/api/staging/preview-access") {
+      const ageEligibleForPreview =
+        currentUser.ageVerified === true ||
+        (currentUser.ageGroup === "teen" && Boolean(currentUser.ageDeclarationAt));
       if (
         !isStagingRestrictedPreviewEnabled() ||
         !isStagingTesterEmail(currentUser.email) ||
-        currentUser.role !== "user"
+        currentUser.role !== "user" ||
+        !ageEligibleForPreview
       ) {
         throw new AppError(
           404,
