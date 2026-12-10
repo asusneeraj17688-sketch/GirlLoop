@@ -4997,7 +4997,8 @@ class GirlLoopStore {
       const session = this.createRandomChatMatch(candidateEntry, queueEntry);
       if (session) {
         return { status: "matched", session: this.toPublicRandomChat(user, session) };
-      }    }
+      }
+    }
     return { status: "searching", session: null };
   }
 
