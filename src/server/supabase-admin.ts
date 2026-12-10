@@ -1865,7 +1865,7 @@ function mapPersistentGroup(
     entryFeeInr: 0,
     creationFeeInr: 0,
     ownerUserId: row.owner_user_id,
-    ownerUsername: row.owner_user_id ? (ownerUsername ?? "Member") : "GirlLoop Official",
+    ownerUsername: row.owner_user_id ? (ownerUsername ?? "Member") : "Random Loop Official",
     status: row.status,
     isEnabled: row.is_enabled,
     memberCount: activeMembers.length,

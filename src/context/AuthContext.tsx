@@ -188,8 +188,8 @@ const DEFAULT_MODERATION_SETTINGS: ModerationSettings = {
 const DEFAULT_PREMIUM_SETTINGS: PremiumSettings = {
   priceInr: 99,
   durationDays: 30,
-  upiId: "girlloop.pay@upi",
-  payeeName: "GirlLoop Membership",
+  upiId: "",
+  payeeName: "",
   qrImageUrl: null,
   premiumEnabled: true,
   features: {

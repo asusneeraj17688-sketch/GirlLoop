@@ -502,7 +502,7 @@ export function createDefaultBrandingSettings(): BrandingSettings {
     footerText: `${BRAND_NAME} · ${BRAND_TAGLINE}`,
     contactEmail: "support@girlloop.app",
     supportPhone: "",
-    supportUrl: "https://girlloop.app/safety",
+    supportUrl: "/safety",
     telegramUrl: "",
     instagramUrl: "",
     twitterUrl: "",

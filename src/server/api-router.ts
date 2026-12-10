@@ -548,7 +548,7 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
   ) {
     return jsonResponse(
       {
-        error: "GirlLoop is not open for public accounts yet. Please check back later.",
+        error: "Random Loop is not open for public accounts yet. Please check back later.",
         code: "PUBLIC_LAUNCH_HOLD",
         blockers: getProductionLaunchBlockers(),
       },
