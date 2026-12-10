@@ -1,4 +1,3 @@
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { CheckCircle2 } from "lucide-react";
 import { Logo } from "@/components/gl/Logo";
@@ -29,11 +28,12 @@ function Auth() {
   const [name, setName] = useState(user?.username ?? "");
   const [gender, setGender] = useState<GenderCategory | "">(user?.gender ?? "");
   const [ageInput, setAgeInput] = useState("");
+  const [adultSelfDeclaration, setAdultSelfDeclaration] = useState(false);
   const [hasReferralLink, setHasReferralLink] = useState(Boolean(ref));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const needsAgeOnSignup = signupMode && !user?.ageVerified;
+  const needsAgeOnSignup = signupMode && !user?.ageVerified && !user?.ageDeclarationAt;
 
   useEffect(() => {
     const captured = captureReferralLinkFromUrl() || ref || getStoredReferralToken();
@@ -61,6 +61,15 @@ function Auth() {
           return;
         }
         const parsedAge = ageInput.trim() ? Number(ageInput.trim()) : undefined;
+        if (
+          needsAgeOnSignup &&
+          parsedAge !== undefined &&
+          parsedAge >= 18 &&
+          !adultSelfDeclaration
+        ) {
+          setError("Please confirm that you are 18 years of age or older.");
+          return;
+        }
         const refToken = ref?.trim() || getStoredReferralToken() || undefined;
         await signup({
           email,
@@ -69,6 +78,9 @@ function Auth() {
           ...(name.trim() ? { name: name.trim() } : {}),
           interests: [],
           ...(needsAgeOnSignup && parsedAge !== undefined ? { age: parsedAge } : {}),
+          ...(needsAgeOnSignup && parsedAge !== undefined && parsedAge >= 18
+            ? { adultSelfDeclaration }
+            : {}),
           ...(refToken ? { referralCode: refToken.toUpperCase() } : {}),
         });
         await navigate({ to: "/profile" });
@@ -113,10 +125,10 @@ function Auth() {
               Referral invite link detected! Complete signup to link your invite.
             </p>
           )}
-          {signupMode && user?.isGuest && user.ageVerified && (
+          {signupMode && user?.isGuest && user.ageDeclarationAt && (
             <p className="rounded-lg border border-primary/30 bg-primary/10 px-3 py-2 text-xs text-muted-foreground">
-              Your verified {user.ageGroup === "teen" ? "13–17" : "18+"} space &amp; settings will
-              be saved to your new account.
+              Your self-declared {user.ageGroup === "teen" ? "13–17" : "18+"} space &amp; settings
+              will be saved to your new account. This is not independent age verification.
             </p>
           )}
           {error && (
@@ -211,10 +223,31 @@ function Auth() {
                 step={1}
                 placeholder="e.g. 24, 25"
                 value={ageInput}
-                onChange={(e) => setAgeInput(e.target.value)}
+                onChange={(e) => {
+                  setAgeInput(e.target.value);
+                  setAdultSelfDeclaration(false);
+                }}
                 className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2.5 outline-hidden focus:border-primary"
               />
             </label>
+          )}
+          {signupMode && needsAgeOnSignup && Number(ageInput) >= 18 && (
+            <div className="space-y-2 rounded-lg border border-primary/30 bg-primary/5 p-3">
+              <label className="flex cursor-pointer items-start gap-2 text-sm text-foreground">
+                <input
+                  type="checkbox"
+                  required
+                  checked={adultSelfDeclaration}
+                  onChange={(e) => setAdultSelfDeclaration(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 accent-primary"
+                />
+                <span className="font-medium">I confirm that I am 18 years of age or older.</span>
+              </label>
+              <p className="text-xs leading-5 text-muted-foreground">
+                This records a timestamped self-declaration only. It is not independent age
+                verification.
+              </p>
+            </div>
           )}
           {signupMode && (
             <label className="flex items-start gap-2 text-xs text-muted-foreground">

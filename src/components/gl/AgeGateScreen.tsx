@@ -1,18 +1,19 @@
-import { Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { ArrowRight, Hash, Lock, ShieldCheck, Sparkles, User, Users, Video } from "lucide-react";
 import { Logo } from "@/components/gl/Logo";
 import { useAuth } from "@/context/AuthContext";
 import { ApiRequestError } from "@/lib/api-client";
 import { GENDER_CATEGORIES } from "@/lib/demo-data";
+import { requiresIndependentAgeAssurance } from "@/lib/age-access";
 import type { GenderCategory } from "@/lib/types";
 
 export function AgeGateScreen({ onVerified }: { onVerified?: () => void }) {
   const { user, verifyAge, moderationSettings } = useAuth();
   const [name, setName] = useState(user?.username ?? "");
-  const [ageInput, setAgeInput] = useState("");
+  const [ageInput, setAgeInput] = useState(user?.ageYears != null ? String(user.ageYears) : "");
   const [gender, setGender] = useState<GenderCategory | "">(user?.gender ?? "");
   const [confirmed, setConfirmed] = useState(false);
+  const [adultSelfDeclaration, setAdultSelfDeclaration] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -48,29 +49,42 @@ export function AgeGateScreen({ onVerified }: { onVerified?: () => void }) {
     }
     return {
       tone: "border-success/40 bg-success/15 text-success",
-      label: `Age ${parsedAge} — Adult Space (18+). Community and friend features are available.`,
+      label: `Self-declared age ${parsedAge} — 18+ age category. This is not independent age verification.`,
     };
   }, [ageInput, minAge, parsedAge]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleanName = name.trim();
-    if (parsedAge === null || cleanName.length < 2 || !gender || !confirmed) {
+    if (
+      parsedAge === null ||
+      cleanName.length < 2 ||
+      !gender ||
+      !confirmed ||
+      (parsedAge >= 18 && !adultSelfDeclaration)
+    ) {
       if (!gender) {
         setError("Please select your category (Male, Female, Gay, Lesbian, or Both).");
+      } else if (parsedAge !== null && parsedAge >= 18 && !adultSelfDeclaration) {
+        setError("Please confirm that you are 18 years of age or older.");
       }
       return;
     }
     setError(null);
     setBusy(true);
     try {
-      await verifyAge({ age: parsedAge, name: cleanName, gender });
+      await verifyAge({
+        age: parsedAge,
+        name: cleanName,
+        gender,
+        adultSelfDeclaration: parsedAge >= 18 && adultSelfDeclaration,
+      });
       onVerified?.();
     } catch (err) {
       setError(
         err instanceof ApiRequestError
           ? err.message
-          : "Could not verify your details. Please check your name, age, and category.",
+          : "Could not record your age declaration. Please check your name, age, category, and consent.",
       );
     } finally {
       setBusy(false);
@@ -83,7 +97,32 @@ export function AgeGateScreen({ onVerified }: { onVerified?: () => void }) {
     parsedAge !== null &&
     parsedAge >= minAge &&
     gender !== "" &&
-    confirmed;
+    confirmed &&
+    (parsedAge === null || parsedAge < 18 || adultSelfDeclaration);
+
+  if (requiresIndependentAgeAssurance(user)) {
+    return (
+      <div className="relative flex min-h-screen min-h-dvh items-center justify-center bg-background px-4 py-10">
+        <div className="w-full max-w-lg rounded-3xl border border-border bg-card p-6 shadow-2xl sm:p-8">
+          <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-primary/10 text-primary">
+            <Lock className="h-6 w-6" />
+          </div>
+          <h1 className="font-display text-2xl font-bold tracking-tight">
+            Independent age assurance required
+          </h1>
+          <p className="mt-3 text-sm leading-6 text-muted-foreground">
+            Your profile declaration has been saved, but a self-declared age is not independent
+            verification. Adult or unclassified accounts remain outside the application until an
+            approved age-assurance provider confirms age eligibility and age-appropriate access.
+          </p>
+          <p className="mt-3 text-sm leading-6 text-muted-foreground">
+            This Staging service does not currently have an approved verification provider
+            configured. Your saved age and verification status have not been changed.
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-background px-4 py-10">
@@ -161,6 +200,7 @@ export function AgeGateScreen({ onVerified }: { onVerified?: () => void }) {
                 placeholder="e.g. 24, 25"
                 onChange={(e) => {
                   setAgeInput(e.target.value);
+                  setAdultSelfDeclaration(false);
                   setError(null);
                 }}
                 className="mt-2 w-full rounded-xl border border-input bg-background/90 px-4 py-3 text-base outline-hidden transition-colors focus:border-[#3b82f6]"
@@ -217,10 +257,30 @@ export function AgeGateScreen({ onVerified }: { onVerified?: () => void }) {
                 className="mt-0.5 h-4 w-4 accent-[#1d4ed8]"
               />
               <span>
-                I confirm my entered age is accurate. Teens (13–17) and adults (18+) are strictly
-                separated for safety.
+                I confirm the age I entered is my own declaration. Age categories are separated for
+                safety.
               </span>
             </label>
+
+            {parsedAge !== null && parsedAge >= 18 && (
+              <div className="space-y-2 rounded-xl border border-primary/30 bg-primary/5 p-3">
+                <label className="flex cursor-pointer items-start gap-2.5 text-sm text-foreground">
+                  <input
+                    type="checkbox"
+                    required
+                    checked={adultSelfDeclaration}
+                    onChange={(e) => setAdultSelfDeclaration(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 accent-primary"
+                  />
+                  <span className="font-medium">I confirm that I am 18 years of age or older.</span>
+                </label>
+                <p className="text-xs leading-5 text-muted-foreground">
+                  Random Loop records this as an 18+ self-declaration with a timestamp and consent
+                  version. It is not independent age verification and does not unlock random
+                  stranger chat or video.
+                </p>
+              </div>
+            )}
 
             <button
               type="submit"
@@ -239,8 +299,8 @@ export function AgeGateScreen({ onVerified }: { onVerified?: () => void }) {
                 <Lock className="h-3.5 w-3.5 text-[#60a5fa]" /> Privacy first
               </p>
               <p className="mt-1 leading-relaxed">
-                Your exact age is never shown publicly. We only store your verified age space (13–17
-                or 18+).
+                Your exact age is never shown publicly. Your age category is based on your own
+                declaration unless it is independently verified by an approved provider.
               </p>
             </div>
             <div className="rounded-xl border border-white/8 bg-background/50 p-3">

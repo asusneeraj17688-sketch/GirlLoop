@@ -1,4 +1,3 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
@@ -66,6 +65,7 @@ import {
   ROOMS,
 } from "@/lib/demo-data";
 import { pageHead } from "@/lib/seo";
+import { publicBrandName, replaceLegacyBrand } from "@/lib/brand";
 import type {
   AccountStatus,
   AdAudience,
@@ -455,7 +455,7 @@ function Admin() {
   const [adProviderPlacementId, setAdProviderPlacementId] = useState("");
 
   // Download settings state
-  const [dlVersion, setDlVersion] = useState("1.0.0");
+  const [dlVersion, setDlVersion] = useState("");
   const [dlAnnouncement, setDlAnnouncement] = useState("");
   const [dlReleaseNotes, setDlReleaseNotes] = useState("");
   const [dlInstructions, setDlInstructions] = useState("");
@@ -1606,14 +1606,16 @@ function Admin() {
                               className="grid h-9 w-9 place-items-center rounded-lg text-xs font-bold text-white"
                               style={{ backgroundColor: brandingDraft.primaryColor }}
                             >
-                              {brandingDraft.appName.slice(0, 2).toUpperCase()}
+                              {publicBrandName(brandingDraft.appName).slice(0, 2).toUpperCase()}
                             </span>
                           )}
                           <div>
                             <p className="font-display text-base font-bold">
-                              {brandingDraft.appName}
+                              {publicBrandName(brandingDraft.appName)}
                             </p>
-                            <p className="text-xs text-muted-foreground">{brandingDraft.tagline}</p>
+                            <p className="text-xs text-muted-foreground">
+                              {replaceLegacyBrand(brandingDraft.tagline)}
+                            </p>
                           </div>
                         </div>
                         <button
@@ -1633,7 +1635,7 @@ function Admin() {
                           required
                           minLength={2}
                           maxLength={40}
-                          value={brandingDraft.appName}
+                          value={publicBrandName(brandingDraft.appName)}
                           onChange={(e) =>
                             setBrandingDraft((prev) => ({ ...prev, appName: e.target.value }))
                           }
@@ -1643,7 +1645,7 @@ function Admin() {
                       <label className="block">
                         Tagline
                         <input
-                          value={brandingDraft.tagline}
+                          value={replaceLegacyBrand(brandingDraft.tagline)}
                           onChange={(e) =>
                             setBrandingDraft((prev) => ({ ...prev, tagline: e.target.value }))
                           }
@@ -2211,21 +2213,158 @@ function Admin() {
             )}
 
             {tab === "payments_bank" && (
-              <Panel title="Wallet credit policy">
-                <div className="space-y-3 text-sm">
-                  <p>
-                    Random Loop does not accept online gateway, UPI, QR, or bank checkout payments.
-                    Users can request a wallet balance credit from their Wallet page.
+              <Panel title="Manual UPI & QR payments">
+                <div className="space-y-4">
+                  <p className="text-sm text-muted-foreground">
+                    Configure the receiving UPI ID and optional QR for manual payments. Submitted
+                    UTRs stay pending until an administrator checks the actual transaction in the
+                    receiving account and approves the request. A UTR by itself is not proof of
+                    payment.
                   </p>
-                  <p className="text-muted-foreground">
-                    A request remains pending until an administrator reviews it. Only approval
-                    changes the stored balance; every approval, rejection, credit, and debit is
-                    written to the permanent wallet ledger and administrator audit history.
-                  </p>
-                  <p className="text-muted-foreground">
-                    Use the Wallet &amp; Orders section to review requests or make an audited manual
-                    balance adjustment.
-                  </p>
+                  <div className="grid min-w-0 gap-3 sm:grid-cols-2">
+                    <label className="block min-w-0 text-sm font-medium">
+                      Receiving UPI ID
+                      <input
+                        value={paymentDraft.upiId}
+                        onChange={(event) =>
+                          setPaymentDraft((current) => ({ ...current, upiId: event.target.value }))
+                        }
+                        maxLength={80}
+                        placeholder="your-business@upi"
+                        autoComplete="off"
+                        className="mt-1.5 w-full min-w-0 rounded-lg border border-input bg-background px-3 py-2.5"
+                      />
+                    </label>
+                    <label className="block min-w-0 text-sm font-medium">
+                      Payee name
+                      <input
+                        value={paymentDraft.payeeName}
+                        onChange={(event) =>
+                          setPaymentDraft((current) => ({
+                            ...current,
+                            payeeName: event.target.value,
+                          }))
+                        }
+                        maxLength={80}
+                        placeholder="Account holder / business name"
+                        className="mt-1.5 w-full min-w-0 rounded-lg border border-input bg-background px-3 py-2.5"
+                      />
+                    </label>
+                    <label className="block min-w-0 text-sm font-medium sm:col-span-2">
+                      Optional UPI app link
+                      <input
+                        value={paymentDraft.upiLink}
+                        onChange={(event) =>
+                          setPaymentDraft((current) => ({
+                            ...current,
+                            upiLink: event.target.value,
+                          }))
+                        }
+                        maxLength={300}
+                        placeholder="upi://pay?... (optional)"
+                        className="mt-1.5 w-full min-w-0 rounded-lg border border-input bg-background px-3 py-2.5"
+                      />
+                    </label>
+                    <label className="block min-w-0 text-sm font-medium sm:col-span-2">
+                      QR image URL
+                      <input
+                        value={paymentDraft.qrImageUrl ?? ""}
+                        onChange={(event) =>
+                          setPaymentDraft((current) => ({
+                            ...current,
+                            qrImageUrl: event.target.value || null,
+                          }))
+                        }
+                        maxLength={2000}
+                        placeholder="https://…"
+                        className="mt-1.5 w-full min-w-0 rounded-lg border border-input bg-background px-3 py-2.5"
+                      />
+                    </label>
+                    <label className="block min-w-0 text-sm font-medium sm:col-span-2">
+                      Payment instructions
+                      <textarea
+                        value={paymentDraft.upiInstructions}
+                        onChange={(event) =>
+                          setPaymentDraft((current) => ({
+                            ...current,
+                            upiInstructions: event.target.value,
+                          }))
+                        }
+                        rows={3}
+                        maxLength={400}
+                        className="mt-1.5 w-full min-w-0 rounded-lg border border-input bg-background px-3 py-2.5"
+                      />
+                    </label>
+                  </div>
+                  {paymentDraft.qrImageUrl && (
+                    <div className="rounded-xl border border-border bg-background p-3">
+                      <p className="mb-2 text-xs font-medium text-muted-foreground">QR preview</p>
+                      <img
+                        src={paymentDraft.qrImageUrl}
+                        alt="Configured UPI payment QR preview"
+                        className="max-h-48 max-w-full rounded-lg object-contain"
+                      />
+                    </div>
+                  )}
+                  <label className="flex cursor-pointer items-start gap-2 rounded-xl border border-border p-3 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={paymentDraft.upiEnabled}
+                      onChange={(event) =>
+                        setPaymentDraft((current) => ({
+                          ...current,
+                          upiEnabled: event.target.checked,
+                        }))
+                      }
+                      className="mt-0.5"
+                    />
+                    <span>
+                      <span className="block font-medium">Enable manual UPI instructions</span>
+                      <span className="mt-1 block text-xs text-muted-foreground">
+                        Users can view the configured UPI details and submit a UTR for manual
+                        administrator review. This does not enable a payment gateway.
+                      </span>
+                    </span>
+                  </label>
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <p className="text-xs text-muted-foreground">
+                      Gateway checkout and direct bank transfers remain disabled.
+                    </p>
+                    <button
+                      type="button"
+                      disabled={savingSection === "payments_bank"}
+                      onClick={() => {
+                        setConfirmSecretInput("");
+                        setConfirmDialog({
+                          title: "Save manual UPI settings",
+                          description:
+                            "Confirm this change with your account password or ADMIN_PASSCODE. Only enable the UPI account that you are authorized to receive payments into.",
+                          actionLabel: "Save UPI settings",
+                          onConfirm: async (secret) => {
+                            await saveWebsiteSection(
+                              "payments_bank",
+                              {
+                                upiEnabled: paymentDraft.upiEnabled,
+                                upiId: paymentDraft.upiId,
+                                upiLink: paymentDraft.upiLink,
+                                payeeName: paymentDraft.payeeName,
+                                qrImageUrl: paymentDraft.qrImageUrl,
+                                upiInstructions: paymentDraft.upiInstructions,
+                                gatewayEnabled: false,
+                                bankTransferEnabled: false,
+                              },
+                              "Updated manual UPI payment settings",
+                              secret,
+                            );
+                          },
+                        });
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-brand px-5 py-2 text-xs font-semibold text-primary-foreground shadow-glow disabled:opacity-50"
+                    >
+                      <Save className="h-3.5 w-3.5" />
+                      {savingSection === "payments_bank" ? "Saving…" : "Save UPI settings"}
+                    </button>
+                  </div>
                 </div>
               </Panel>
             )}
@@ -4161,20 +4300,19 @@ function Admin() {
                       <label className="block">
                         App Version
                         <input
-                          required
                           value={dlVersion}
                           onChange={(e) => setDlVersion(e.target.value)}
-                          placeholder="1.2.0"
+                          placeholder="Optional — e.g. 1.2.0"
                           className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm"
                         />
                       </label>
                       <label className="block">
-                        HTTPS APK Download URL
+                        HTTPS APK Download URL (leave blank to remove/unpublish)
                         <input
                           type="url"
                           value={dlUrl}
                           onChange={(e) => setDlUrl(e.target.value)}
-                          placeholder="https://cdn.example.com/randomloop-v1.apk"
+                          placeholder="https://cdn.example.com/random-loop-v1.apk"
                           className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm"
                         />
                       </label>

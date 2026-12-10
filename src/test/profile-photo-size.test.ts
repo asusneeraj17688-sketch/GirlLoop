@@ -1,4 +1,3 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { handleApiRequest } from "@/server/api-router";
 import * as secureAdmin from "@/server/supabase-admin";
@@ -12,6 +11,8 @@ function createAccount() {
     username: "Photo" + suffix,
     gender: "female",
     age: 24,
+
+    adultSelfDeclaration: true,
   });
 }
 

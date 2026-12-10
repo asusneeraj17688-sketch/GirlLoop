@@ -1,4 +1,3 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as secureAdmin from "@/server/supabase-admin";
 import { handleApiRequest } from "@/server/api-router";
@@ -300,6 +299,7 @@ describe("private initial Super Admin bootstrap", () => {
 
   it("allows an allowlisted staging test account to sign up during the launch hold", async () => {
     vi.mocked(secureAdmin.isPersistentAuthConfigured).mockReturnValue(false);
+    vi.stubEnv("RENDER_SERVICE_ID", "srv-dca1vh6k1f9s738gec9g");
     vi.stubEnv("STAGING_LOGIN_ENABLED", "true");
     vi.stubEnv("STAGING_TEST_SIGNUP_ENABLED", "true");
     const email = `staging-test-${crypto.randomUUID()}@example.test`;
@@ -326,6 +326,28 @@ describe("private initial Super Admin bootstrap", () => {
     expect(result.headers.get("set-cookie")).toContain("HttpOnly");
   });
 
+  it("does not allow the staging login exception on a different Render service", async () => {
+    vi.stubEnv("RENDER_SERVICE_ID", "srv-production-placeholder");
+    vi.stubEnv("STAGING_LOGIN_ENABLED", "true");
+    const email = `not-production-enabled-${crypto.randomUUID()}@example.test`;
+    vi.stubEnv("STAGING_LOGIN_EMAILS", email);
+    const account = serverStore.signup({
+      email,
+      password: "LongMemberPassword123!",
+      username: "WrongRenderService",
+      gender: "female",
+    });
+
+    const result = await apiJson<{ code: string }>("/api/auth/login", {
+      method: "POST",
+      body: { email, password: "LongMemberPassword123!" },
+    });
+
+    expect(account.user.role).toBe("user");
+    expect(result.status).toBe(503);
+    expect(result.data.code).toBe("PUBLIC_LAUNCH_HOLD");
+  });
+
   it("keeps staging sign-up closed for emails outside the staging allowlist", async () => {
     vi.stubEnv("STAGING_LOGIN_ENABLED", "true");
     vi.stubEnv("STAGING_TEST_SIGNUP_ENABLED", "true");
@@ -348,6 +370,7 @@ describe("private initial Super Admin bootstrap", () => {
 
   it("allows an allowlisted staging member to sign in during the launch hold", async () => {
     vi.mocked(secureAdmin.isPersistentAuthConfigured).mockReturnValue(false);
+    vi.stubEnv("RENDER_SERVICE_ID", "srv-dca1vh6k1f9s738gec9g");
     vi.stubEnv("STAGING_LOGIN_ENABLED", "true");
     const email = `staging-login-${crypto.randomUUID()}@example.test`;
     vi.stubEnv("STAGING_LOGIN_EMAILS", email);

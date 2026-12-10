@@ -1,4 +1,3 @@
-# GirlLoop production readiness
 
 **Status: not approved for public production launch.** The repository has substantial application and database work in place, but several launch-critical controls, operational tests, and a correctly configured production host are still missing.
 
@@ -25,16 +24,16 @@ Teen and adult groups are separated in the database by a declared age-space valu
 
 The most recent table listing showed:
 
-| Data area | Current live rows |
-| --- | ---: |
-| Legacy profiles | 1 |
-| Legacy rooms | 4 |
-| Legacy messages / reports / blocks | 0 / 0 / 0 |
-| Persistent app accounts / sessions | 0 / 0 |
-| Wallet accounts / credit requests / ledger | 0 / 0 / 0 |
-| Friendship links / user blocks / DMs | 0 / 0 / 0 |
-| Official seeded groups | 10 |
-| Group memberships / messages / reports | 0 / 0 / 0 |
+| Data area                                  | Current live rows |
+| ------------------------------------------ | ----------------: |
+| Legacy profiles                            |                 1 |
+| Legacy rooms                               |                 4 |
+| Legacy messages / reports / blocks         |         0 / 0 / 0 |
+| Persistent app accounts / sessions         |             0 / 0 |
+| Wallet accounts / credit requests / ledger |         0 / 0 / 0 |
+| Friendship links / user blocks / DMs       |         0 / 0 / 0 |
+| Official seeded groups                     |                10 |
+| Group memberships / messages / reports     |         0 / 0 / 0 |
 
 The legacy profile/room rows have **not** been migrated into the new custom app-account and social model. Do not claim that existing users, relationships, messages or group data have been imported. Plan and rehearse any required migration before switching real users to the new auth path.
 
@@ -43,6 +42,7 @@ Supabase's current security scan still reports **Leaked Password Protection Disa
 ## Stage 7: durable notifications (backend integration in review)
 
 The branch `stage-7-durable-notifications-schema` now includes:
+
 - `girlloop_notifications`: persistent user notification history, read state, bounded content and recipient ownership.
 - `girlloop_notification_outbox`: deduplicated delivery events with retry state, availability time, lease timestamp and delivery state.
 - An atomic, retry-idempotent SQL RPC that creates a notification and its outbox event in one database transaction.
@@ -54,6 +54,7 @@ The branch `stage-7-durable-notifications-schema` now includes:
 **Stage 7D Supabase Cron reconciliation:** the staging project now has `pg_cron` enabled and an active one-minute job named `girlloop-notification-outbox-reconcile`. The job calls a narrowly scoped `SECURITY DEFINER` function as the `postgres` database role. It claims up to 25 outbox rows with 300-second leases, verifies that the notification exists for the same recipient, then acknowledges it or schedules a bounded retry. The cron-only function is not executable by `anon`, `authenticated`, or `service_role`; the existing claim/ack/retry RPCs remain service-role-only. This removes the need for a paid always-on Render worker for the current reconciliation-only behavior.
 
 **Important limitation:** neither the Cron job nor the old Node worker sends push/email or provides instant cross-instance realtime delivery. Users receive persisted notifications through the authenticated notification API. Client-side 30-second polling, focus/online/visibility resync, and cursor-based older-history loading are implemented. This is eventual delivery while the client is active, not background push. Push/email adapters and durable fan-out for announcements and other notification categories remain future work. The notification schema and Cron migration are applied to staging only; the live Supabase project remains unchanged.
+
 ## Stage 7E notification replay API
 
 Persistent accounts request the first page with `GET /api/notifications?limit=50`, then pass `nextCursor` as the `cursor` query parameter to fetch older pages. Page size is restricted to 1–100. The server derives the recipient from the authenticated session; clients cannot choose another recipient ID. The versioned cursor is validated, and ordering uses `(created_at DESC, id DESC)` for deterministic pagination. Requests without `limit` or `cursor` retain the legacy list response for compatibility. This is history/replay, not instant push delivery.
@@ -63,6 +64,7 @@ Persistent accounts request the first page with `GET /api/notifications?limit=50
 The API now uses a database-backed fixed-window limiter so counters are shared across app instances rather than reset on each Render process. The migration creates a private RLS-enabled counter table and a narrowly scoped service_role RPC. Bucket identifiers are keyed HMAC-SHA-256 digests using the server-only Supabase service-role secret; raw IP addresses and account IDs are not stored. If the limiter database call fails, protected requests fail closed with HTTP 503 rather than silently disabling abuse controls.
 
 Initial limits:
+
 - Login: 10 attempts per IP per 15 minutes.
 - Signup: 5 attempts per IP per hour.
 - Age-gate submissions: 10 per IP per hour.
@@ -143,6 +145,7 @@ The app uses the Nitro `node-server` preset. The current GirlLoop staging servic
 - Region: Singapore is the closest offered Render region to the connected Supabase database in `ap-southeast-1`.
 
 Required server-side environment variables:
+
 - `SUPABASE_URL`
 - `SUPABASE_SERVICE_ROLE_KEY`
 - `ADMIN_EMAILS`
@@ -184,7 +187,6 @@ The public launch hold remains enforced at the API boundary. Signup and other us
 
 The production-safety test now verifies both conditions: the health check returns HTTP 200 when persistent storage responds, while the public signup API remains closed. The database-unavailable and missing-configuration paths continue returning HTTP 503.
 
-
 ## Stage 12: administrator bootstrap hardening and staging deployment — 5 December 2026
 
 This section supersedes earlier Stage 10/11 hosting snapshots above where their deployment status differs from the current state.
@@ -217,12 +219,12 @@ This section supersedes earlier Stage 10/11 hosting snapshots above where their 
 ### Public launch remains blocked
 
 The hard-coded production launch blockers remain:
+
 - Provider-backed age assurance is not integrated.
 - Independent teen-safety review is not signed off.
 - Privacy and jurisdictional review is not signed off.
 
 The app currently uses self-declared age, which is not verified age assurance. A successful staging deployment does not establish that teen/adult spaces are reliably age-separated. Public launch also still requires operational recovery/restore, monitoring and alerting, abuse/moderation operations, remaining persistence and account-recovery work, device QA, and a documented rollback rehearsal. Do not remove the production launch hold until these gates have been independently completed and verified.
-
 
 ## Current engineering checkpoint — 5 December 2026 (Stages 13–16)
 
@@ -245,7 +247,6 @@ This checkpoint supersedes the older PR/deployment snapshots above wherever they
 6. Review and merge the stacked PRs, deploy the reviewed commit to staging, verify `/api/ready` and the launch hold, then obtain independent release approval. Production remains blocked until all gates are documented as passed.
 
 **Release decision:** CI is green for Stage 16, but GirlLoop is not production-approved. Keep public registration and stranger chat/video closed. A healthy build, passing CI, or staging health check is not public-launch authorization.
-
 
 # Stage 20 — Cookie-session CSRF hardening
 
@@ -293,7 +294,6 @@ Branch: `stage-20-referral-input-validation`
 
 This is input validation hardening only. Public registration remains closed by the production launch hold. Random stranger chat/video and online payment routes remain disabled. Referral claims are not paid rewards. Provider-backed age assurance, independent teen-safety review, and privacy/jurisdiction review remain mandatory launch blockers.
 
-
 # Stage 26 — atomic friendship, block and direct-message safety
 
 Date: 6 December 2026  
@@ -317,7 +317,6 @@ Branch: `stage-26-atomic-social-safety-guards`
 - The staging account, friendship, block and direct-message tables remain at zero rows after rollback. No production database, account, wallet or user data was changed.
 - The declared age group is still self-entered; these checks enforce separation of declared spaces, not verified age assurance.
 - Public registration, random stranger chat/video and online checkout remain disabled. This change is not a public-launch approval.
-
 
 # Stage 27 — persistent user safety reports and moderator review
 
@@ -343,7 +342,6 @@ Branch: `stage-27-persistent-user-safety-reports`
 ## Release decision
 
 No production database or production deployment was changed. Age groups remain self-declared, not verified. Provider-backed age assurance, independent adult-led teen-safety approval, privacy/jurisdiction review and staffed moderation operations remain outstanding. Public signup, random stranger chat/video and online payments remain disabled.
-
 
 # Stage 29 — account-scoped login rate limits
 

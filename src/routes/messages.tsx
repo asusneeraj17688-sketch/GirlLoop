@@ -1,4 +1,3 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Ban,
@@ -111,10 +110,9 @@ function Messages() {
       setMessages(msgRes.messages);
       setCallHistory(callRes.calls);
       if (document.visibilityState === "visible") {
-        void apiRequest(
-          `/api/messages/${encodeURIComponent(selectedId)}/read`,
-          { method: "POST" },
-        ).catch(() => {});
+        void apiRequest(`/api/messages/${encodeURIComponent(selectedId)}/read`, {
+          method: "POST",
+        }).catch(() => {});
       }
     } catch {
       // ignore
@@ -134,10 +132,9 @@ function Messages() {
       )
         .then(({ messages: latestMessages }) => {
           setMessages(latestMessages);
-          return apiRequest(
-            `/api/messages/${encodeURIComponent(selectedId)}/read`,
-            { method: "POST" },
-          );
+          return apiRequest(`/api/messages/${encodeURIComponent(selectedId)}/read`, {
+            method: "POST",
+          });
         })
         .catch(() => {});
     };

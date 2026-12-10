@@ -1,4 +1,3 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
 import { AppError, serverStore } from "@/server/store";
 
 describe("₹99/month Premium Membership, Feature Gating, Minor Safety, Admin Controls & Real Session Counts", () => {
@@ -23,6 +22,8 @@ describe("₹99/month Premium Membership, Feature Gating, Minor Safety, Admin Co
       username: "prem_admin",
       gender: "female",
       age: 29,
+
+      adultSelfDeclaration: true,
     });
     const admin = serverStore.requireUser(adminRes.token);
     vi.stubEnv("ADMIN_EMAILS", "prem_admin@example.com");
@@ -34,12 +35,16 @@ describe("₹99/month Premium Membership, Feature Gating, Minor Safety, Admin Co
       username: "prem_member",
       gender: "female",
       age: 24,
+
+      adultSelfDeclaration: true,
       interests: ["Music", "Art"],
     });
     const member = serverStore.requireUser(memberRes.token);
 
     const candidateFreeRes = serverStore.verifyAge({
       age: 25,
+
+      adultSelfDeclaration: true,
       name: "free_adult_peer",
       gender: "both",
     });
@@ -84,6 +89,8 @@ describe("₹99/month Premium Membership, Feature Gating, Minor Safety, Admin Co
       username: "prem_member2",
       gender: "female",
       age: 25,
+
+      adultSelfDeclaration: true,
     });
     const member2 = serverStore.requireUser(member2Res.token);
     expect(() =>

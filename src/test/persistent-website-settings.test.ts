@@ -1,4 +1,3 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { handleApiRequest } from "@/server/api-router";
 import * as secureAdmin from "@/server/supabase-admin";
@@ -208,7 +207,7 @@ describe("persistent website settings", () => {
     expect(publicConfig.data.config.branding.appName).toBe("Durable GirlLoop");
   });
 
-  it("saves UPI details repeatedly as admin-only drafts while keeping every payment method disabled", async () => {
+  it("persists configured manual UPI details while keeping gateway and bank-transfer payments disabled", async () => {
     const admin = makeSettingsAdmin();
 
     const first = await apiJson<{
@@ -231,6 +230,8 @@ describe("persistent website settings", () => {
           upiEnabled: true,
           gatewayEnabled: true,
           bankTransferEnabled: true,
+          qrImageUrl: "https://cdn.girlloop.example/payment-qr.png",
+          upiInstructions: "Pay using the QR and submit your UTR.",
           bankAccountNumber: "DO-NOT-STORE",
         },
         note: "First UPI draft",
@@ -242,13 +243,15 @@ describe("persistent website settings", () => {
     expect(first.data.websiteConfig.paymentBank).toMatchObject({
       upiId: "first-stage@upi",
       payeeName: "GirlLoop Draft One",
-      upiEnabled: false,
+      upiEnabled: true,
       gatewayEnabled: false,
+      bankTransferEnabled: false,
+      qrImageUrl: "https://cdn.girlloop.example/payment-qr.png",
     });
     expect(first.data.websiteConfig.versions.payments_bank).toBe(2);
     expect(persisted.settings[0]?.value).toMatchObject({
       upiId: "first-stage@upi",
-      upiEnabled: false,
+      upiEnabled: true,
       gatewayEnabled: false,
       bankTransferEnabled: false,
       bankAccountNumber: "",
@@ -278,7 +281,8 @@ describe("persistent website settings", () => {
     expect(second.data.websiteConfig.paymentBank).toMatchObject({
       upiId: "second-stage@upi",
       payeeName: "GirlLoop Draft Two",
-      upiEnabled: false,
+      upiEnabled: true,
+      gatewayEnabled: false,
     });
     expect(second.data.websiteConfig.versions.payments_bank).toBe(3);
     expect(persisted.settings).toEqual([
@@ -294,10 +298,25 @@ describe("persistent website settings", () => {
     ]);
 
     const publicConfig = await apiJson<{
-      config: { paymentSummary: { upiId: string; gatewayEnabled: boolean } };
+      config: {
+        paymentSummary: {
+          upiId: string;
+          upiEnabled: boolean;
+          qrImageUrl: string | null;
+          gatewayEnabled: boolean;
+          bankTransferEnabled: boolean;
+          bankAccountNumber?: string;
+        };
+      };
     }>("/api/site-config");
-    expect(publicConfig.data.config.paymentSummary.upiId).toBe("");
-    expect(publicConfig.data.config.paymentSummary.gatewayEnabled).toBe(false);
+    expect(publicConfig.data.config.paymentSummary).toMatchObject({
+      upiId: "second-stage@upi",
+      upiEnabled: true,
+      qrImageUrl: "https://cdn.girlloop.example/payment-qr.png",
+      gatewayEnabled: false,
+      bankTransferEnabled: false,
+    });
+    expect(publicConfig.data.config.paymentSummary).not.toHaveProperty("bankAccountNumber");
   });
 
   it("reloads durable state when an optimistic update conflicts", async () => {
@@ -404,6 +423,108 @@ describe("persistent website settings", () => {
     });
     expect(badToggle.status).toBe(400);
     expect(badToggle.data.code).toBe("INVALID_ANNOUNCEMENT");
+  });
+
+  it("persists APK release settings in the existing download-maintenance section and exposes only published data", async () => {
+    const admin = makeSettingsAdmin();
+    const url = "https://downloads.example.test/releases/girlloop-2.4.0.apk";
+
+    const saved = await apiJson<{
+      appDownloadSettings: {
+        version: string;
+        downloadUrl: string | null;
+        isPublished: boolean;
+      };
+    }>("/api/admin/download-settings", {
+      method: "PATCH",
+      token: admin.token,
+      body: {
+        version: "2.4.0",
+        downloadUrl: url,
+        isPublished: true,
+        releaseNotes: "Staging release integration fixture.",
+        installInstructions: "Test fixture only.",
+      },
+    });
+
+    expect(saved.status).toBe(200);
+    expect(saved.data.appDownloadSettings).toMatchObject({
+      version: "2.4.0",
+      downloadUrl: url,
+      isPublished: true,
+    });
+
+    const persistedDownloadSettings = persisted.settings.find(
+      (row) => row.section === "download_maintenance",
+    );
+    expect(persistedDownloadSettings?.value["appDownloadSettings"]).toMatchObject({
+      version: "2.4.0",
+      downloadUrl: url,
+      isPublished: true,
+    });
+
+    // Simulate a fresh process hydrating the existing persistent settings row.
+    serverStore.hydratePersistentWebsiteSettings(structuredClone(persisted));
+    const publicConfig = serverStore.getPublicWebsiteConfig();
+    expect("appDownloadSettings" in publicConfig.downloadMaintenance).toBe(false);
+
+    const published = await apiJson<{
+      settings: {
+        version: string;
+        downloadUrl: string | null;
+        isPublished: boolean;
+      };
+    }>("/api/download");
+    expect(published.status).toBe(200);
+    expect(published.data.settings).toMatchObject({
+      version: "2.4.0",
+      downloadUrl: url,
+      isPublished: true,
+    });
+
+    const removed = await apiJson<{
+      appDownloadSettings: {
+        version: string;
+        downloadUrl: string | null;
+        isPublished: boolean;
+      };
+    }>("/api/admin/download-settings", {
+      method: "PATCH",
+      token: admin.token,
+      body: { downloadUrl: null, isPublished: true },
+    });
+    expect(removed.status).toBe(200);
+    expect(removed.data.appDownloadSettings.downloadUrl).toBeNull();
+    expect(removed.data.appDownloadSettings.isPublished).toBe(false);
+
+    const unavailable = await apiJson<{
+      settings: {
+        version: string;
+        downloadUrl: string | null;
+        isPublished: boolean;
+      };
+    }>("/api/download");
+    expect(unavailable.data.settings.downloadUrl).toBeNull();
+    expect(unavailable.data.settings.isPublished).toBe(false);
+    expect(unavailable.data.settings.version).toBe("");
+  });
+
+  it("rejects unsafe or non-HTTPS APK download URLs before persistence", async () => {
+    const admin = makeSettingsAdmin();
+    for (const downloadUrl of [
+      "http://downloads.example.test/girlloop.apk",
+      "https://user:password@downloads.example.test/girlloop.apk",
+      "https://localhost/girlloop.apk",
+      "https://192.168.1.10/girlloop.apk",
+    ]) {
+      const result = await apiJson("/api/admin/download-settings", {
+        method: "PATCH",
+        token: admin.token,
+        body: { downloadUrl, isPublished: true },
+      });
+      expect(result.status).toBe(400);
+    }
+    expect(persisted.settings.some((row) => row.section === "download_maintenance")).toBe(false);
   });
 
   it("does not expose payment-account details through settings history", async () => {

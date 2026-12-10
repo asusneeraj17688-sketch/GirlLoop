@@ -1,4 +1,3 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
 import { AppError, serverStore } from "@/server/store";
 
 describe("Age verification, non-unique Name + Age, guest access, live presence, Random Video Chat & Admin controls", () => {
@@ -60,20 +59,30 @@ describe("Age verification, non-unique Name + Age, guest access, live presence, 
         password: "password123",
         name: "Maya",
         age: 24,
+
+        adultSelfDeclaration: true,
       }),
     ).toThrowError(/select your category/i);
 
-    // 15-year-old creates verified teen guest with Name + Age + Category
+    // 15-year-old records a self-declared teen age category with Name + Age + Category
     const teenGuest = serverStore.verifyAge({ age: 15, name: "Maya", gender: "female" });
     expect(teenGuest.calculatedAge).toBe(15);
     expect(teenGuest.user.ageGroup).toBe("teen");
     expect(teenGuest.user.gender).toBe("female");
-    expect(teenGuest.user.ageVerified).toBe(true);
+    expect(teenGuest.user.ageVerified).toBe(false);
+    expect(teenGuest.user.ageVerifiedAt).toBeNull();
+    expect(teenGuest.user.ageDeclarationAt).toEqual(expect.any(String));
+    expect(teenGuest.user.ageDeclarationConsentAt).toBeNull();
     expect(teenGuest.user.isGuest).toBe(true);
     expect(teenGuest.user.username).toBe("Maya");
 
     // Duplicate Name ("Maya") at first time MUST be allowed (no unique username friction)
-    const secondMaya = serverStore.verifyAge({ age: 24, name: "Maya", gender: "lesbian" });
+    const secondMaya = serverStore.verifyAge({
+      age: 24,
+      name: "Maya",
+      gender: "lesbian",
+      adultSelfDeclaration: true,
+    });
     expect(secondMaya.calculatedAge).toBe(24);
     expect(secondMaya.user.id).not.toBe(teenGuest.user.id);
     expect(secondMaya.user.username).toBe("Maya");
@@ -81,14 +90,29 @@ describe("Age verification, non-unique Name + Age, guest access, live presence, 
     expect(secondMaya.user.gender).toBe("lesbian");
 
     // All 5 categories (male, female, gay, lesbian, both) are supported
-    const gayGuest = serverStore.verifyAge({ age: 22, name: "Alex", gender: "gay" });
-    const bothGuest = serverStore.verifyAge({ age: 23, name: "Sam", gender: "both" });
-    const maleGuest = serverStore.verifyAge({ age: 25, name: "Leo", gender: "male" });
+    const gayGuest = serverStore.verifyAge({
+      age: 22,
+      name: "Alex",
+      gender: "gay",
+      adultSelfDeclaration: true,
+    });
+    const bothGuest = serverStore.verifyAge({
+      age: 23,
+      name: "Sam",
+      gender: "both",
+      adultSelfDeclaration: true,
+    });
+    const maleGuest = serverStore.verifyAge({
+      age: 25,
+      name: "Leo",
+      gender: "male",
+      adultSelfDeclaration: true,
+    });
     expect(gayGuest.user.gender).toBe("gay");
     expect(bothGuest.user.gender).toBe("both");
     expect(maleGuest.user.gender).toBe("male");
 
-    // Upgrading teen guest to registered account keeps verified teen age group, gender & display name
+    // Upgrading teen guest preserves the self-declared teen age group, gender & display name
     const upgradedTeen = serverStore.signup({
       email: "upgraded_teen@example.com",
       password: "password123",
@@ -98,27 +122,45 @@ describe("Age verification, non-unique Name + Age, guest access, live presence, 
     expect(upgradedTeen.user.isGuest).toBe(false);
     expect(upgradedTeen.user.ageGroup).toBe("teen");
     expect(upgradedTeen.user.gender).toBe("female");
-    expect(upgradedTeen.user.ageVerified).toBe(true);
+    expect(upgradedTeen.user.ageVerified).toBe(false);
+    expect(upgradedTeen.user.ageVerifiedAt).toBeNull();
+    expect(upgradedTeen.user.ageDeclarationAt).toEqual(expect.any(String));
     expect(upgradedTeen.user.username).toBe("Maya");
 
-    // 25-year-old creates verified adult guest with Name + Age + Category
-    const adultGuest = serverStore.verifyAge({ age: 25, name: "Nova", gender: "both" });
+    // 25-year-old records an adult age declaration and explicit 18+ consent
+    const adultGuest = serverStore.verifyAge({
+      age: 25,
+      name: "Nova",
+      gender: "both",
+      adultSelfDeclaration: true,
+    });
     expect(adultGuest.calculatedAge).toBe(25);
     expect(adultGuest.user.ageGroup).toBe("adult");
     expect(adultGuest.user.gender).toBe("both");
-    expect(adultGuest.user.ageVerified).toBe(true);
+    expect(adultGuest.user.ageVerified).toBe(false);
+    expect(adultGuest.user.ageVerifiedAt).toBeNull();
+    expect(adultGuest.user.ageDeclarationAt).toEqual(expect.any(String));
+    expect(adultGuest.user.ageDeclarationConsentAt).toEqual(expect.any(String));
+    expect(adultGuest.user.ageDeclarationConsentVersion).toBe("age-declaration-v1");
     expect(adultGuest.user.isGuest).toBe(true);
     expect(adultGuest.user.username).toBe("Nova");
   });
 
   it("blocks stranger matching at the service boundary for guest, registered, and Premium accounts", () => {
-    const guestRes = serverStore.verifyAge({ age: 24, name: "GuestGuard", gender: "female" });
+    const guestRes = serverStore.verifyAge({
+      age: 24,
+      name: "GuestGuard",
+      gender: "female",
+      adultSelfDeclaration: true,
+    });
     const premiumRes = serverStore.signup({
       email: "premium_guard@example.com",
       password: "password123",
       username: "PremiumGuard",
       gender: "male",
       age: 25,
+
+      adultSelfDeclaration: true,
     });
     const guest = serverStore.requireUser(guestRes.token);
     const premium = serverStore.requireUser(premiumRes.token);
@@ -161,25 +203,26 @@ describe("Age verification, non-unique Name + Age, guest access, live presence, 
         serverStore.relayRandomVideoSignal(user, "not-a-session", "offer", {}),
       ).toThrowError(expect.objectContaining({ code: "SAFE_MODE_DISABLED" }));
       expect(() => serverStore.joinRandomChatQueue(user)).toThrowError(
-        expect.objectContaining({ code: "SAFE_MODE_DISABLED" }),
+        expect.objectContaining({ code: "AGE_VERIFICATION_REQUIRED" }),
       );
-      expect(() => serverStore.leaveRandomChatQueue(user)).toThrowError(
-        expect.objectContaining({ code: "SAFE_MODE_DISABLED" }),
-      );
+      // Leaving the queue is always allowed, including after eligibility is revoked.
+      expect(() => serverStore.leaveRandomChatQueue(user)).not.toThrow();
       expect(() => serverStore.heartbeatRandomChatQueue(user)).toThrowError(
-        expect.objectContaining({ code: "SAFE_MODE_DISABLED" }),
+        expect.objectContaining({ code: "AGE_VERIFICATION_REQUIRED" }),
       );
       expect(() => serverStore.nextRandomChat(user)).toThrowError(
-        expect.objectContaining({ code: "SAFE_MODE_DISABLED" }),
+        expect.objectContaining({ code: "AGE_VERIFICATION_REQUIRED" }),
       );
       expect(() => serverStore.sendRandomChatMessage(user, "not-a-session", "hello")).toThrowError(
-        expect.objectContaining({ code: "SAFE_MODE_DISABLED" }),
+        expect.objectContaining({ code: "AGE_VERIFICATION_REQUIRED" }),
       );
       expect(() => serverStore.endRandomChatSession(user, "not-a-session")).toThrowError(
-        expect.objectContaining({ code: "SAFE_MODE_DISABLED" }),
+        expect.objectContaining({ code: "SESSION_NOT_FOUND" }),
       );
     }
-    expect(serverStore.getActiveRandomChat(guest)).toBeNull();
+    expect(() => serverStore.getActiveRandomChat(guest)).toThrowError(
+      expect.objectContaining({ code: "AGE_VERIFICATION_REQUIRED" }),
+    );
     expect(serverStore.getRandomVideoAvailability(null)).toMatchObject({
       enabled: false,
       eligible: false,
@@ -195,6 +238,8 @@ describe("Age verification, non-unique Name + Age, guest access, live presence, 
       username: "super_admin",
       gender: "female",
       age: 28,
+
+      adultSelfDeclaration: true,
     });
     const admin = serverStore.requireUser(adminRes.token);
     vi.stubEnv("SUPER_ADMIN_EMAILS", "super_admin@example.com");
@@ -206,11 +251,23 @@ describe("Age verification, non-unique Name + Age, guest access, live presence, 
       gender: "lesbian",
     });
     const requester = serverStore.requireUser(requesterRes.token);
+    expect(() =>
+      serverStore.submitAgeSupportRequest(requester, {
+        requestedAgeGroup: "adult",
+        reason: "Entered wrong age number during onboarding.",
+      }),
+    ).toThrowError(expect.objectContaining({ code: "AGE_DECLARATION_REQUIRED" }));
+
     const ageReq = serverStore.submitAgeSupportRequest(requester, {
       requestedAgeGroup: "adult",
       reason: "Entered wrong age number during onboarding.",
+      adultSelfDeclaration: true,
     });
     expect(ageReq.status).toBe("open");
+    expect(requester.ageVerified).toBe(false);
+    expect(requester.ageVerifiedAt).toBeNull();
+    expect(requester.ageDeclarationConsentAt).toEqual(expect.any(String));
+    expect(requester.ageDeclarationConsentVersion).toBe("age-declaration-v1");
 
     const approved = serverStore.reviewAgeSupportRequest(admin, ageReq.id, {
       status: "approved",

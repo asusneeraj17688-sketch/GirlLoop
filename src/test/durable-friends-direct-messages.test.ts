@@ -1,4 +1,3 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { handleApiRequest } from "@/server/api-router";
 import * as secureAdmin from "@/server/supabase-admin";
@@ -12,6 +11,7 @@ function createAccount(label: string, age = 24) {
     username: `${label}${suffix}`,
     gender: "female",
     age,
+    adultSelfDeclaration: age >= 18,
   });
 }
 
@@ -326,26 +326,23 @@ describe("durable friend, block and direct-message routes", () => {
     );
   });
 
-  it(
-    "marks incoming direct messages read for the signed-in accepted-friend conversation",
-    async () => {
-      const viewer = createAccount("ReadView");
-      const friend = createAccount("ReadPeer");
-      enableStoredSession(viewer);
+  it("marks incoming direct messages read for the signed-in accepted-friend conversation", async () => {
+    const viewer = createAccount("ReadView");
+    const friend = createAccount("ReadPeer");
+    enableStoredSession(viewer);
 
-      const response = await apiJson<{ ok: boolean }>(
-        "/api/messages/" + friend.user.id + "/read",
-        { method: "POST", token: viewer.token },
-      );
+    const response = await apiJson<{ ok: boolean }>("/api/messages/" + friend.user.id + "/read", {
+      method: "POST",
+      token: viewer.token,
+    });
 
-      expect(response.status).toBe(200);
-      expect(response.data.ok).toBe(true);
-      expect(secureAdmin.markPersistentDirectMessagesRead).toHaveBeenCalledWith(
-        viewer.user.id,
-        friend.user.id,
-      );
-    },
-  );
+    expect(response.status).toBe(200);
+    expect(response.data.ok).toBe(true);
+    expect(secureAdmin.markPersistentDirectMessagesRead).toHaveBeenCalledWith(
+      viewer.user.id,
+      friend.user.id,
+    );
+  });
 
   it("cancels only the authenticated sender's pending friend request", async () => {
     const viewer = createAccount("CancelSender");
@@ -606,8 +603,8 @@ describe("durable friend, block and direct-message routes", () => {
     let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
 
     try {
-      const sender = createAccount("HoldSender", 24);
-      const recipient = createAccount("HoldRecipient", 24);
+      const sender = createAccount("HoldSender", 16);
+      const recipient = createAccount("HoldRecipient", 16);
       const sessions = new Map<
         string,
         {

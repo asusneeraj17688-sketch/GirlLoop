@@ -1,4 +1,3 @@
-import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState, type ReactNode } from "react";
 import {
   AlertTriangle,
@@ -22,6 +21,7 @@ import {
 } from "lucide-react";
 import { AgeGateScreen } from "@/components/gl/AgeGateScreen";
 import { useAuth } from "@/context/AuthContext";
+import { requiresAgeGate } from "@/lib/age-access";
 import { useTheme } from "@/context/ThemeContext";
 import { apiRequest } from "@/lib/api-client";
 import { formatGenderLabel, formatProfileIdentityBadge } from "@/lib/demo-data";
@@ -260,7 +260,7 @@ export function AppShell({
     await navigate({ to: "/auth" });
   };
 
-  if (requireAgeGate && !loading && (!user || !user.ageVerified)) {
+  if (requireAgeGate && !loading && requiresAgeGate(user)) {
     return <AgeGateScreen />;
   }
 

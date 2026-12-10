@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type {
   AgeGroup,
@@ -19,6 +18,9 @@ import type {
   GroupStatus,
   GroupVisibility,
   PremiumPaymentRequest,
+  RandomChatMessage,
+  RandomChatSession,
+  RandomChatSkipResult,
   ReferralRecord,
   UserProfile,
   WalletCreditRequest,
@@ -2421,9 +2423,58 @@ export async function submitPersistentPremiumPaymentRequest(input: {
   paymentApp?: string;
 }): Promise<{ request: PremiumPaymentRequest; user: UserProfile }> {
   const client = getSupabaseAdminClient();
+  const utrNumber = input.utrNumber.trim().toUpperCase().replace(/\s+/g, "");
+  if (!/^[A-Z0-9]{10,24}$/.test(utrNumber)) {
+    throw new AppError(400, "Please enter a valid UTR / transaction reference.", "INVALID_UTR");
+  }
+
+  const [pendingResult, walletDuplicate, premiumDuplicate] = await Promise.all([
+    client
+      .from("girlloop_premium_utr_requests")
+      .select("id")
+      .eq("app_user_id", input.userId)
+      .eq("status", "pending")
+      .limit(1),
+    client
+      .from("girlloop_wallet_credit_requests")
+      .select("id")
+      .ilike("reason", `UPI UTR: ${utrNumber} |%`)
+      .in("status", ["pending", "approved"])
+      .limit(1),
+    client
+      .from("girlloop_premium_utr_requests")
+      .select("id")
+      .eq("utr_number", utrNumber)
+      .in("status", ["pending", "approved"])
+      .limit(1),
+  ]);
+  if (pendingResult.error) {
+    throwDatabaseError(pendingResult.error, "Existing Premium requests could not be checked.");
+  }
+  if (walletDuplicate.error || premiumDuplicate.error) {
+    throwDatabaseError(
+      walletDuplicate.error ?? premiumDuplicate.error!,
+      "Existing payment references could not be checked.",
+    );
+  }
+  if ((pendingResult.data?.length ?? 0) > 0) {
+    throw new AppError(
+      409,
+      "You already have a Premium payment request waiting for review.",
+      "PAYMENT_REQUEST_PENDING",
+    );
+  }
+  if ((walletDuplicate.data?.length ?? 0) > 0 || (premiumDuplicate.data?.length ?? 0) > 0) {
+    throw new AppError(
+      409,
+      "This UTR / transaction reference has already been submitted.",
+      "DUPLICATE_UTR",
+    );
+  }
+
   const { data, error } = await client.rpc("gl_premium_submit_utr", {
     p_user_id: input.userId,
-    p_utr: input.utrNumber.trim().toUpperCase().replace(/\s+/g, ""),
+    p_utr: utrNumber,
     p_amount_inr: input.amountInr,
     p_kind: input.kind,
     p_payment_app: input.paymentApp ?? "UPI",
@@ -2451,6 +2502,306 @@ export async function reviewPersistentPremiumPaymentRequest(input: {
   if (error) throwDatabaseError(error, "The premium payment request could not be reviewed.");
   const result = data as { request: DbPremiumUtrRequest; targetUser: UserProfile | null };
   return { request: mapPremiumUtrRequest(result.request), targetUser: result.targetUser };
+}
+
+function throwPersistentRandomChatError(
+  error: { code?: string; message?: string },
+  fallback: string,
+): never {
+  if (error.code === "42501") {
+    throw new AppError(
+      403,
+      error.message || "This Random Chat action is not permitted.",
+      "RANDOM_CHAT_FORBIDDEN",
+    );
+  }
+  if (error.code === "22023") {
+    throw new AppError(
+      400,
+      error.message || "Please check the Random Chat request.",
+      "INVALID_RANDOM_CHAT_INPUT",
+    );
+  }
+  if (error.code === "P0001") {
+    throw new AppError(
+      429,
+      error.message || "The free skip allowance has been reached.",
+      "FREE_SKIP_LIMIT_REACHED",
+    );
+  }
+  if (error.code === "P0002") {
+    throw new AppError(
+      404,
+      error.message || "Random Chat session not found.",
+      "RANDOM_CHAT_SESSION_NOT_FOUND",
+    );
+  }
+  if (error.code === "23505" || error.code === "55000") {
+    throw new AppError(
+      409,
+      error.message || "The Random Chat state has changed.",
+      "RANDOM_CHAT_CONFLICT",
+    );
+  }
+  throwDatabaseError(error, fallback);
+}
+
+function mapPersistentRandomChatMessage(value: unknown): RandomChatMessage {
+  if (!value || typeof value !== "object") {
+    throw new AppError(
+      503,
+      "The saved Random Chat message is invalid.",
+      "INVALID_RANDOM_CHAT_MESSAGE",
+    );
+  }
+  const row = value as Record<string, unknown>;
+  if (
+    typeof row["id"] !== "string" ||
+    typeof row["sessionId"] !== "string" ||
+    typeof row["senderId"] !== "string" ||
+    typeof row["body"] !== "string" ||
+    typeof row["createdAt"] !== "string"
+  ) {
+    throw new AppError(
+      503,
+      "The saved Random Chat message is incomplete.",
+      "INVALID_RANDOM_CHAT_MESSAGE",
+    );
+  }
+  return {
+    id: row["id"],
+    sessionId: row["sessionId"],
+    senderId: row["senderId"],
+    body: row["body"],
+    createdAt: row["createdAt"],
+  };
+}
+
+function mapPersistentRandomChatSession(value: unknown): RandomChatSession | null {
+  if (value === null || value === undefined) return null;
+  if (typeof value !== "object") {
+    throw new AppError(
+      503,
+      "The saved Random Chat session is invalid.",
+      "INVALID_RANDOM_CHAT_SESSION",
+    );
+  }
+  const row = value as Record<string, unknown>;
+  if (
+    typeof row["id"] !== "string" ||
+    typeof row["userAId"] !== "string" ||
+    typeof row["userBId"] !== "string" ||
+    (row["status"] !== "connected" && row["status"] !== "ended") ||
+    typeof row["startedAt"] !== "string"
+  ) {
+    throw new AppError(
+      503,
+      "The saved Random Chat session is incomplete.",
+      "INVALID_RANDOM_CHAT_SESSION",
+    );
+  }
+  const messages = Array.isArray(row["messages"])
+    ? row["messages"].map(mapPersistentRandomChatMessage)
+    : [];
+  return {
+    id: row["id"],
+    userAId: row["userAId"],
+    userBId: row["userBId"],
+    status: row["status"],
+    startedAt: row["startedAt"],
+    endedAt: typeof row["endedAt"] === "string" ? row["endedAt"] : null,
+    endReason: typeof row["endReason"] === "string" ? row["endReason"] : null,
+    messages,
+  };
+}
+
+function assertRandomChatId(value: string, label: string): void {
+  if (!UUID_PATTERN.test(value)) {
+    throw new AppError(400, `Invalid Random Chat ${label} identifier.`, "INVALID_ID");
+  }
+}
+
+export async function joinPersistentRandomChat(
+  input: {
+    userId: string;
+    preferredGender?: string;
+    preferredAgeRange?: string;
+  },
+  client: SupabaseClient = getSupabaseAdminClient(),
+): Promise<{ status: "searching" | "matched"; session: RandomChatSession | null }> {
+  assertRandomChatId(input.userId, "account");
+  const { data, error } = await client.rpc("gl_random_chat_join", {
+    p_app_user_id: input.userId,
+    p_preferred_gender: input.preferredGender ?? "any",
+    p_preferred_age_range: input.preferredAgeRange ?? "any",
+  });
+  if (error) throwPersistentRandomChatError(error, "The Random Chat queue could not be joined.");
+  if (!data || typeof data !== "object") {
+    throw new AppError(
+      503,
+      "The saved Random Chat queue result is invalid.",
+      "INVALID_RANDOM_CHAT_RESULT",
+    );
+  }
+  const result = data as Record<string, unknown>;
+  return {
+    status: result["status"] === "matched" ? "matched" : "searching",
+    session: mapPersistentRandomChatSession(result["session"]),
+  };
+}
+
+export async function getPersistentActiveRandomChat(
+  userId: string,
+  client: SupabaseClient = getSupabaseAdminClient(),
+): Promise<RandomChatSession | null> {
+  assertRandomChatId(userId, "account");
+  const { data, error } = await client.rpc("gl_random_chat_active", {
+    p_app_user_id: userId,
+  });
+  if (error)
+    throwPersistentRandomChatError(error, "The active Random Chat session could not be loaded.");
+  return mapPersistentRandomChatSession(data);
+}
+
+export async function heartbeatPersistentRandomChat(
+  userId: string,
+  client: SupabaseClient = getSupabaseAdminClient(),
+): Promise<{
+  waiting: boolean;
+  queueCount: number;
+  session: RandomChatSession | null;
+}> {
+  assertRandomChatId(userId, "account");
+  const { data, error } = await client.rpc("gl_random_chat_heartbeat", {
+    p_app_user_id: userId,
+  });
+  if (error) throwPersistentRandomChatError(error, "The Random Chat heartbeat failed.");
+  const result = (data ?? {}) as Record<string, unknown>;
+  return {
+    waiting: result["waiting"] === true,
+    queueCount: typeof result["queueCount"] === "number" ? result["queueCount"] : 0,
+    session: mapPersistentRandomChatSession(result["session"]),
+  };
+}
+
+export async function leavePersistentRandomChatQueue(
+  userId: string,
+  client: SupabaseClient = getSupabaseAdminClient(),
+): Promise<void> {
+  assertRandomChatId(userId, "account");
+  const { error } = await client.rpc("gl_random_chat_leave", {
+    p_app_user_id: userId,
+  });
+  if (error) throwPersistentRandomChatError(error, "The Random Chat queue could not be left.");
+}
+
+export async function nextPersistentRandomChat(
+  userId: string,
+  sessionId?: string,
+  preferences?: { preferredGender?: string; preferredAgeRange?: string },
+  client: SupabaseClient = getSupabaseAdminClient(),
+): Promise<
+  RandomChatSkipResult & { status: "searching" | "matched"; session: RandomChatSession | null }
+> {
+  assertRandomChatId(userId, "account");
+  if (sessionId) assertRandomChatId(sessionId, "session");
+  const { data, error } = await client.rpc("gl_random_chat_next", {
+    p_app_user_id: userId,
+    p_session_id: sessionId ?? null,
+    p_preferred_gender: preferences?.preferredGender ?? "any",
+    p_preferred_age_range: preferences?.preferredAgeRange ?? "any",
+  });
+  if (error)
+    throwPersistentRandomChatError(error, "The next Random Chat partner could not be found.");
+  const result = (data ?? {}) as Record<string, unknown>;
+  return {
+    status: result["status"] === "matched" ? "matched" : "searching",
+    session: mapPersistentRandomChatSession(result["session"]),
+    chatSkipCount: typeof result["chatSkipCount"] === "number" ? result["chatSkipCount"] : 0,
+    showPremiumPromo: result["showPremiumPromo"] === true,
+    skipMessage: typeof result["skipMessage"] === "string" ? result["skipMessage"] : null,
+    skipDurationMs: typeof result["skipDurationMs"] === "number" ? result["skipDurationMs"] : 3200,
+  };
+}
+
+export async function sendPersistentRandomChatMessage(
+  userId: string,
+  sessionId: string,
+  body: string,
+  client: SupabaseClient = getSupabaseAdminClient(),
+): Promise<RandomChatMessage> {
+  assertRandomChatId(userId, "account");
+  assertRandomChatId(sessionId, "session");
+  const { data, error } = await client.rpc("gl_random_chat_send_message", {
+    p_app_user_id: userId,
+    p_session_id: sessionId,
+    p_body: body,
+  });
+  if (error) throwPersistentRandomChatError(error, "The Random Chat message could not be saved.");
+  return mapPersistentRandomChatMessage(data);
+}
+
+export async function endPersistentRandomChatSession(
+  userId: string,
+  sessionId: string,
+  reason = "ended",
+  client: SupabaseClient = getSupabaseAdminClient(),
+): Promise<void> {
+  assertRandomChatId(userId, "account");
+  assertRandomChatId(sessionId, "session");
+  const allowed = new Set([
+    "ended",
+    "disconnected",
+    "skipped",
+    "user_blocked",
+    "abandoned",
+    "access_revoked",
+    "peer_unavailable",
+  ]);
+  const { error } = await client.rpc("gl_random_chat_end", {
+    p_app_user_id: userId,
+    p_session_id: sessionId,
+    p_reason: allowed.has(reason) ? reason : "ended",
+  });
+  if (error) throwPersistentRandomChatError(error, "The Random Chat session could not be ended.");
+}
+
+export async function getPersistentRandomChatEventCursor(
+  userId: string,
+  client: SupabaseClient = getSupabaseAdminClient(),
+): Promise<number> {
+  assertRandomChatId(userId, "account");
+  const { data, error } = await client
+    .from("girlloop_random_chat_events")
+    .select("id")
+    .eq("recipient_user_id", userId)
+    .order("id", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) throwDatabaseError(error, "Random Chat events could not be read.");
+  return data ? Number(data.id) || 0 : 0;
+}
+
+export async function listPersistentRandomChatEventsAfter(
+  userId: string,
+  cursor: number,
+  limit = 100,
+  client: SupabaseClient = getSupabaseAdminClient(),
+): Promise<Array<{ id: number; payload: Record<string, unknown> }>> {
+  assertRandomChatId(userId, "account");
+  const safeCursor = Number.isSafeInteger(cursor) && cursor >= 0 ? cursor : 0;
+  const safeLimit = Math.max(1, Math.min(200, Math.round(limit)));
+  const { data, error } = await client
+    .from("girlloop_random_chat_events")
+    .select("id,payload")
+    .eq("recipient_user_id", userId)
+    .gt("id", safeCursor)
+    .order("id", { ascending: true })
+    .limit(safeLimit);
+  if (error) throwDatabaseError(error, "Random Chat events could not be read.");
+  return ((data ?? []) as Array<{ id: number | string; payload: Record<string, unknown> }>).map(
+    (row) => ({ id: Number(row.id), payload: row.payload }),
+  );
 }
 
 type PersistentCallSessionRow = {

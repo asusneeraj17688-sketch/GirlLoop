@@ -1,4 +1,3 @@
-import { vi } from "vitest";
 import type { AppNotification, AppNotificationType } from "@/lib/types";
 import "@testing-library/jest-dom/vitest";
 
@@ -84,6 +83,26 @@ vi.mock("@/server/supabase-admin", () => ({
   markPersistentDirectMessagesRead: vi.fn(async () => undefined),
   listPersistentGroups: vi.fn(async () => []),
   getPersistentGroupDetail: vi.fn(),
+  joinPersistentRandomChat: vi.fn(async () => ({ status: "searching", session: null })),
+  getPersistentActiveRandomChat: vi.fn(async () => null),
+  heartbeatPersistentRandomChat: vi.fn(async () => ({
+    waiting: false,
+    queueCount: 0,
+    session: null,
+  })),
+  leavePersistentRandomChatQueue: vi.fn(async () => undefined),
+  nextPersistentRandomChat: vi.fn(async () => ({
+    status: "searching",
+    session: null,
+    chatSkipCount: 0,
+    showPremiumPromo: false,
+    skipMessage: null,
+    skipDurationMs: 3200,
+  })),
+  sendPersistentRandomChatMessage: vi.fn(),
+  endPersistentRandomChatSession: vi.fn(async () => undefined),
+  getPersistentRandomChatEventCursor: vi.fn(async () => 0),
+  listPersistentRandomChatEventsAfter: vi.fn(async () => []),
   createPersistentGroup: vi.fn(),
   joinPersistentGroup: vi.fn(),
   leavePersistentGroup: vi.fn(async () => undefined),

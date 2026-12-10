@@ -1,4 +1,3 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { handleApiRequest } from "@/server/api-router";
 import { consumeApiRateLimit } from "@/server/api-rate-limit";
@@ -13,6 +12,8 @@ function createAuthenticatedAccount() {
     username: `RateUser${suffix}`,
     gender: "female",
     age: 24,
+
+    adultSelfDeclaration: true,
   });
   const expiresAt = serverStore.getSessionExpiry(created.token);
   const snapshot = serverStore.getPersistentAccountSnapshot(created.user.id);

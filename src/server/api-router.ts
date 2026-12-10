@@ -1,4 +1,3 @@
-import { timingSafeEqual } from "node:crypto";
 import type {
   AccountStatus,
   AdProviderMode,
@@ -34,6 +33,7 @@ import {
   isSafeDuringProductionLaunchHold,
 } from "./launch-gates";
 import {
+  isDedicatedStagingService,
   isStagingMemberFeatureRoute,
   isStagingTestCreditModeEnabled,
   isStagingTesterEmail,
@@ -99,6 +99,15 @@ import {
   markPersistentNotificationsRead,
   listPersistentGroups,
   getPersistentGroupDetail,
+  joinPersistentRandomChat,
+  getPersistentActiveRandomChat,
+  heartbeatPersistentRandomChat,
+  leavePersistentRandomChatQueue,
+  nextPersistentRandomChat,
+  sendPersistentRandomChatMessage,
+  endPersistentRandomChatSession,
+  getPersistentRandomChatEventCursor,
+  listPersistentRandomChatEventsAfter,
   createPersistentGroup,
   joinPersistentGroup,
   leavePersistentGroup,
@@ -195,7 +204,9 @@ async function requestTargetsAllowlistedAdmin(request: Request): Promise<boolean
 }
 
 function isAllowlistedStagingLoginEmail(email: unknown): boolean {
-  if (process.env["STAGING_LOGIN_ENABLED"] !== "true") return false;
+  if (!isDedicatedStagingService() || process.env["STAGING_LOGIN_ENABLED"] !== "true") {
+    return false;
+  }
   return emailMatchesAllowlist(normalizedEmail(email), process.env["STAGING_LOGIN_EMAILS"]);
 }
 
@@ -217,6 +228,24 @@ async function requestTargetsAllowlistedStagingSignup(request: Request): Promise
   try {
     const body = await readJson<{ email?: unknown }>(request.clone());
     return isAllowlistedStagingSignupEmail(body.email);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Profile declarations during the production launch hold are restricted to an
+ * already-authenticated, persistent, allowlisted Staging tester. This route is
+ * not a public guest-account creation path and does not grant age verification.
+ */
+async function requestTargetsAllowlistedStagingMember(request: Request): Promise<boolean> {
+  if (!isStagingTesterModeEnabled() || !isPersistentAuthConfigured()) return false;
+  const token = getAuthToken(request).token;
+  if (!token) return false;
+
+  try {
+    const saved = await findPersistentAppSession(token);
+    return Boolean(saved && isStagingTesterEmail(saved.account.email ?? ""));
   } catch {
     return false;
   }
@@ -419,7 +448,8 @@ async function hydratePersistentCallPeers(
 function safePaymentBankDraft(value: Record<string, unknown>): Record<string, unknown> {
   return {
     ...value,
-    upiEnabled: false,
+    // Allow only the admin-configured manual UPI instructions to be public.
+    // Card/gateway and direct bank-transfer collection remain disabled.
     gatewayEnabled: false,
     walletEnabled: true,
     bankTransferEnabled: false,
@@ -463,6 +493,19 @@ async function persistUserAndSession(userId: string, token: string): Promise<voi
   await persistPersistentAppSession(token, userId, new Date(expiresAt).toISOString());
 }
 
+/**
+ * Durable Random Chat storage is optional until the dedicated migration is
+ * installed and reviewed in an isolated non-production database. This flag
+ * only selects storage; it never disables the production stranger-chat hold.
+ */
+function isPersistentRandomChatEnabled(): boolean {
+  return (
+    isPersistentAuthConfigured() &&
+    process.env["RANDOM_CHAT_PERSISTENCE_ENABLED"] === "true" &&
+    process.env["NODE_ENV"] !== "production"
+  );
+}
+
 export async function handleApiRequest(request: Request): Promise<Response | null> {
   const url = new URL(request.url);
   if (!url.pathname.startsWith("/api/")) return null;
@@ -470,19 +513,26 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
   const path = url.pathname;
   const method = request.method.toUpperCase();
 
-  // GirlLoop safety mode: disable stranger-to-stranger random chat/video at the API boundary.
-  // The app supports teen and adult accounts, so discovery must happen in moderated,
-  // age-separated communities and through mutually accepted friendships.
+  // Random stranger entry remains unavailable in production until the independent
+  // age-assurance provider and the required teen-safety/privacy approvals are complete.
+  // Local development and isolated tests may exercise the text engine, whose database
+  // RPCs independently require provider-backed adult verification. Random Video stays
+  // disabled in every environment; it is not the Friends WebRTC calling system.
+  const isRandomChatPath = path === "/api/random-chat" || path.startsWith("/api/random-chat/");
+  const isRandomAudioPath = path === "/api/random-audio" || path.startsWith("/api/random-audio/");
+  const isRandomVideoPath = path === "/api/random-video" || path.startsWith("/api/random-video/");
   if (
-    path === "/api/random-chat" ||
-    path.startsWith("/api/random-chat/") ||
-    path === "/api/random-video" ||
-    path.startsWith("/api/random-video/")
+    isRandomAudioPath ||
+    isRandomVideoPath ||
+    (isRandomChatPath && process.env["NODE_ENV"] === "production")
   ) {
     return jsonResponse(
       {
-        error:
-          "Random stranger chat and video are unavailable. Explore moderated communities instead.",
+        error: isRandomVideoPath
+          ? "Random stranger video is unavailable."
+          : isRandomAudioPath
+            ? "Random stranger audio is unavailable."
+            : "Random stranger chat is unavailable while the public safety launch gate is active.",
         code: "SAFE_MODE_DISABLED",
       },
       410,
@@ -535,6 +585,11 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     method === "POST" &&
     path === "/api/auth/signup" &&
     (await requestTargetsAllowlistedStagingSignup(request));
+  const allowlistedStagingAgeDeclarationDuringHold =
+    isProductionLaunchHeld() &&
+    method === "POST" &&
+    path === "/api/age/verify" &&
+    (await requestTargetsAllowlistedStagingMember(request));
   const stagingMemberFeatureDuringHold =
     isProductionLaunchHeld() && isStagingMemberFeatureRoute(method, path);
 
@@ -544,6 +599,7 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     !allowlistedAdminLoginDuringHold &&
     !allowlistedStagingLoginDuringHold &&
     !allowlistedStagingSignupDuringHold &&
+    !allowlistedStagingAgeDeclarationDuringHold &&
     !stagingMemberFeatureDuringHold
   ) {
     return jsonResponse(
@@ -890,6 +946,7 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         name?: string;
         username?: string;
         gender?: GenderCategory | string;
+        adultSelfDeclaration?: boolean;
         anonClientId?: string;
       }>(request);
       const parsedAge = body.age !== undefined && body.age !== "" ? Number(body.age) : undefined;
@@ -899,6 +956,9 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         ...(body.name !== undefined ? { name: body.name } : {}),
         ...(body.username !== undefined ? { username: body.username } : {}),
         ...(body.gender !== undefined ? { gender: body.gender } : {}),
+        ...(body.adultSelfDeclaration !== undefined
+          ? { adultSelfDeclaration: body.adultSelfDeclaration }
+          : {}),
         ...(body.anonClientId !== undefined ? { anonClientId: body.anonClientId } : {}),
         existingToken: token,
       });
@@ -924,6 +984,7 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         ageGroup?: AgeGroup;
         age?: number | string;
         dob?: string;
+        adultSelfDeclaration?: boolean;
         interests?: string[];
         referralCode?: string;
       }>(request);
@@ -960,6 +1021,9 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         ...(body.ageGroup !== undefined ? { ageGroup: body.ageGroup } : {}),
         ...(parsedAge !== undefined ? { age: parsedAge } : {}),
         ...(body.dob !== undefined ? { dob: body.dob } : {}),
+        ...(body.adultSelfDeclaration !== undefined
+          ? { adultSelfDeclaration: body.adultSelfDeclaration }
+          : {}),
         ...(body.interests !== undefined ? { interests: body.interests } : {}),
         ...(!persistentAuth && body.referralCode !== undefined
           ? { referralCode: body.referralCode }
@@ -1046,6 +1110,7 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       if (
         isProductionLaunchHeld() &&
         resolvedUser &&
+        !resolvedUser.isGuest &&
         resolvedUser.role !== "admin" &&
         resolvedUser.role !== "super_admin"
       ) {
@@ -1118,7 +1183,8 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     }
 
     if (method === "GET" && path === "/api/download") {
-      return jsonResponse({ settings: serverStore.getAppDownloadSettings() });
+      await refreshWebsiteSettingsFromPersistence(false);
+      return jsonResponse({ settings: serverStore.getPublicAppDownloadSettings() });
     }
 
     // All remaining routes require an active verified session (guest or registered).
@@ -1135,6 +1201,26 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         403,
         "This member feature is available only to allowlisted staging testers.",
         "STAGING_TESTER_NOT_ALLOWLISTED",
+      );
+    }
+    const isStagingAgeSensitiveSocialRoute =
+      path === "/api/friends" ||
+      path.startsWith("/api/friends/") ||
+      path.startsWith("/api/messages/") ||
+      path === "/api/realtime/stream" ||
+      path.startsWith("/api/calls/");
+    const hasDeclaredTeenAccess =
+      currentUser.ageGroup === "teen" && Boolean(currentUser.ageDeclarationAt);
+    if (
+      isProductionLaunchHeld() &&
+      isStagingAgeSensitiveSocialRoute &&
+      !currentUser.ageVerified &&
+      !hasDeclaredTeenAccess
+    ) {
+      throw new AppError(
+        403,
+        "Independent age assurance is required before age-separated social features are available.",
+        "AGE_ASSURANCE_REQUIRED",
       );
     }
     const isWebsiteSettingsAdminRoute =
@@ -1183,7 +1269,9 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
               ? { scope: "report-write-user", limit: 5, windowSeconds: 60 * 60 }
               : path === "/api/wallet/credit-requests"
                 ? { scope: "wallet-request-user", limit: 3, windowSeconds: 60 * 60 }
-                : { scope: "mutation-write-user", limit: 60, windowSeconds: 60 };
+                : path === "/api/premium/requests"
+                  ? { scope: "premium-request-user", limit: 3, windowSeconds: 60 * 60 }
+                  : { scope: "mutation-write-user", limit: 60, windowSeconds: 60 };
       const limit = await consumeApiRateLimit({
         ...policy,
         identifier: currentUser.id,
@@ -1272,10 +1360,15 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     }
 
     if (method === "POST" && path === "/api/age/support-request") {
-      const body = await readJson<{ requestedAgeGroup?: AgeGroup; reason?: string }>(request);
+      const body = await readJson<{
+        requestedAgeGroup?: AgeGroup;
+        reason?: string;
+        adultSelfDeclaration?: boolean;
+      }>(request);
       const reqItem = serverStore.submitAgeSupportRequest(currentUser, {
         requestedAgeGroup: body.requestedAgeGroup === "teen" ? "teen" : "adult",
         reason: body.reason ?? "",
+        adultSelfDeclaration: body.adultSelfDeclaration === true,
       });
       return jsonResponse({ request: reqItem }, 201);
     }
@@ -1299,6 +1392,22 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         kind?: "subscription" | "renewal";
         paymentApp?: string;
       }>(request);
+      const cleanUtr = (body.utrNumber ?? "").trim().toUpperCase().replace(/\s+/g, "");
+      if (!/^[A-Z0-9]{10,24}$/.test(cleanUtr)) {
+        throw new AppError(
+          400,
+          "Please enter a valid 10–24 character UTR / UPI transaction reference.",
+          "INVALID_UTR",
+        );
+      }
+      await refreshWebsiteSettingsFromPersistence();
+      if (!serverStore.getPublicWebsiteConfig().paymentSummary.upiEnabled) {
+        throw new AppError(
+          503,
+          "Manual UPI payments are not configured. No Premium payment request can be accepted.",
+          "UPI_NOT_CONFIGURED",
+        );
+      }
       if (isPersistentAuthConfigured()) {
         const settings = serverStore.getPremiumSettings();
         if (!settings.premiumEnabled) {
@@ -1306,14 +1415,6 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
             403,
             "Premium subscriptions are temporarily paused by an administrator.",
             "PREMIUM_PAUSED",
-          );
-        }
-        const cleanUtr = (body.utrNumber ?? "").trim().toUpperCase().replace(/\s+/g, "");
-        if (!/^[A-Z0-9]{10,24}$/.test(cleanUtr)) {
-          throw new AppError(
-            400,
-            "Please enter a valid 12-digit UTR or 10–24 character UPI transaction reference.",
-            "INVALID_UTR",
           );
         }
         const isActive =
@@ -1333,7 +1434,7 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         return jsonResponse(result, 201);
       }
       const result = serverStore.submitPremiumPaymentRequest(currentUser, {
-        utrNumber: body.utrNumber ?? "",
+        utrNumber: cleanUtr,
         ...(body.kind !== undefined ? { kind: body.kind } : {}),
         ...(body.paymentApp !== undefined ? { paymentApp: body.paymentApp } : {}),
       });
@@ -1769,6 +1870,7 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       let polling = false;
       let lastCallSignature: string | null = null;
       let lastSignalId = 0;
+      let lastRandomChatEventId = 0;
 
       const stream = new ReadableStream({
         start(controller) {
@@ -1837,6 +1939,19 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
                   send({ type: "call:signal", signal: entry.signal }, entry.id);
                   lastSignalId = entry.id;
                 }
+
+                if (isPersistentRandomChatEnabled()) {
+                  const randomChatEvents = await listPersistentRandomChatEventsAfter(
+                    currentUser.id,
+                    lastRandomChatEventId,
+                    100,
+                  );
+                  for (const entry of randomChatEvents) {
+                    if (entry.id <= lastRandomChatEventId) continue;
+                    send(entry.payload);
+                    lastRandomChatEventId = entry.id;
+                  }
+                }
               } catch (error) {
                 console.warn("[realtime] Persistent call event polling failed", {
                   code: error instanceof AppError ? error.code : "UNKNOWN",
@@ -1861,6 +1976,17 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
                   code: error instanceof AppError ? error.code : "UNKNOWN",
                 });
                 lastSignalId = 0;
+              }
+
+              if (isPersistentRandomChatEnabled()) {
+                try {
+                  lastRandomChatEventId = await getPersistentRandomChatEventCursor(currentUser.id);
+                } catch (error) {
+                  console.warn("[realtime] Random Chat event cursor could not be loaded", {
+                    code: error instanceof AppError ? error.code : "UNKNOWN",
+                  });
+                  lastRandomChatEventId = 0;
+                }
               }
 
               if (disposed) return;
@@ -2139,68 +2265,109 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       }
     }
 
-    // ==================== RANDOM TEXT CHAT (AGE-ISOLATED + PREMIUM 18+ PREFS) ====================
+    // ==================== RANDOM TEXT CHAT (PROVIDER-VERIFIED ADULTS ONLY) ====================
+    const randomChatPreferences = () => {
+      const preferredGender = currentUser.preferredMatchGender ?? "any";
+      const preferredAgeRange = currentUser.preferredMatchAgeRange ?? "any";
+      const advancedMatchingEnabled =
+        serverStore.isUserPremiumActive(currentUser) &&
+        serverStore.getPremiumSettings().features.advancedMatching;
+      // Expired/downgraded Premium users keep access to basic matching; stale
+      // advanced filters are ignored server-side rather than blocking the queue.
+      return advancedMatchingEnabled
+        ? { preferredGender, preferredAgeRange }
+        : { preferredGender: "any" as const, preferredAgeRange: "any" as const };
+    };
+
+    const enforceRandomChatRateLimit = async (
+      action: string,
+      limit: number,
+      windowSeconds: number,
+    ) => {
+      if (!isPersistentAuthConfigured()) return;
+      const result = await consumeApiRateLimit({
+        scope: "random-chat-" + action,
+        identifier: currentUser.id,
+        limit,
+        windowSeconds,
+      });
+      if (!result.allowed) {
+        throw new AppError(
+          429,
+          "Too many Random Chat actions. Please wait before trying again.",
+          "RATE_LIMITED",
+          { retryAfterSeconds: result.retryAfterSeconds },
+        );
+      }
+    };
+
     if (method === "GET" && path === "/api/random-chat/active") {
-      return jsonResponse({ session: serverStore.getActiveRandomChat(currentUser) });
+      const session = isPersistentRandomChatEnabled()
+        ? await getPersistentActiveRandomChat(currentUser.id)
+        : serverStore.getActiveRandomChat(currentUser);
+      return jsonResponse({ session });
     }
 
     if (method === "POST" && path === "/api/random-chat/join") {
-      const body = await readJson<{
-        preferredGender?: PreferredMatchGender | string;
-        preferredAgeRange?: PreferredAdultAgeRange | string;
-      }>(request).catch(() => ({ preferredGender: undefined, preferredAgeRange: undefined }));
-      return jsonResponse(
-        serverStore.joinRandomChatQueue(currentUser, undefined, {
-          ...(body.preferredGender !== undefined ? { preferredGender: body.preferredGender } : {}),
-          ...(body.preferredAgeRange !== undefined
-            ? { preferredAgeRange: body.preferredAgeRange }
-            : {}),
-        }),
-      );
+      await enforceRandomChatRateLimit("join", 8, 60);
+      const prefs = randomChatPreferences();
+      const result = isPersistentRandomChatEnabled()
+        ? await joinPersistentRandomChat({
+            userId: currentUser.id,
+            preferredGender: prefs.preferredGender,
+            preferredAgeRange: prefs.preferredAgeRange,
+          })
+        : serverStore.joinRandomChatQueue(currentUser, undefined, prefs);
+      return jsonResponse(result);
     }
 
     if (method === "POST" && path === "/api/random-chat/leave") {
-      serverStore.leaveRandomChatQueue(currentUser);
+      await enforceRandomChatRateLimit("leave", 12, 60);
+      if (isPersistentRandomChatEnabled()) {
+        await leavePersistentRandomChatQueue(currentUser.id);
+      } else {
+        serverStore.leaveRandomChatQueue(currentUser);
+      }
       return jsonResponse({ ok: true });
     }
 
     if (method === "POST" && path === "/api/random-chat/queue-heartbeat") {
-      return jsonResponse(serverStore.heartbeatRandomChatQueue(currentUser));
+      await enforceRandomChatRateLimit("heartbeat", 60, 60);
+      const result = isPersistentRandomChatEnabled()
+        ? await heartbeatPersistentRandomChat(currentUser.id)
+        : serverStore.heartbeatRandomChatQueue(currentUser);
+      return jsonResponse(result);
     }
 
     if (method === "POST" && path === "/api/random-chat/next") {
-      const body = await readJson<{
-        sessionId?: string;
-        preferredGender?: PreferredMatchGender | string;
-        preferredAgeRange?: PreferredAdultAgeRange | string;
-        countSkip?: boolean;
-      }>(request).catch(() => ({
+      await enforceRandomChatRateLimit("skip", 10, 60);
+      const body = await readJson<{ sessionId?: string }>(request).catch(() => ({
         sessionId: undefined,
-        preferredGender: undefined,
-        preferredAgeRange: undefined,
-        countSkip: undefined,
       }));
-      return jsonResponse(
-        serverStore.nextRandomChat(currentUser, body.sessionId, {
-          ...(body.preferredGender !== undefined ? { preferredGender: body.preferredGender } : {}),
-          ...(body.preferredAgeRange !== undefined
-            ? { preferredAgeRange: body.preferredAgeRange }
-            : {}),
-          ...(body.countSkip !== undefined ? { countSkip: body.countSkip } : {}),
-        }),
-      );
+      const prefs = randomChatPreferences();
+      const result = isPersistentRandomChatEnabled()
+        ? await nextPersistentRandomChat(currentUser.id, body.sessionId, prefs)
+        : serverStore.nextRandomChat(currentUser, body.sessionId, prefs);
+      return jsonResponse(result);
     }
 
     const rcActionMatch = path.match(/^\/api\/random-chat\/([^/]+)\/(message|end)$/);
     if (method === "POST" && rcActionMatch && rcActionMatch[1] && rcActionMatch[2]) {
       const sessionId = decodeURIComponent(rcActionMatch[1]);
       if (rcActionMatch[2] === "message") {
+        await enforceRandomChatRateLimit("message", 20, 10);
         const body = await readJson<{ body?: string }>(request);
-        const message = serverStore.sendRandomChatMessage(currentUser, sessionId, body.body ?? "");
+        const message = isPersistentRandomChatEnabled()
+          ? await sendPersistentRandomChatMessage(currentUser.id, sessionId, body.body ?? "")
+          : serverStore.sendRandomChatMessage(currentUser, sessionId, body.body ?? "");
         return jsonResponse({ message }, 201);
       }
       const body = await readJson<{ reason?: string }>(request).catch(() => ({ reason: "ended" }));
-      serverStore.endRandomChatSession(currentUser, sessionId, body.reason);
+      if (isPersistentRandomChatEnabled()) {
+        await endPersistentRandomChatSession(currentUser.id, sessionId, body.reason);
+      } else {
+        serverStore.endRandomChatSession(currentUser, sessionId, body.reason);
+      }
       return jsonResponse({ ok: true });
     }
 
@@ -2252,6 +2419,14 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
           utrNumber: cleanUtr,
         });
         return jsonResponse({ request: requestItem }, 201);
+      }
+      await refreshWebsiteSettingsFromPersistence();
+      if (!serverStore.getPublicWebsiteConfig().paymentSummary.upiEnabled) {
+        throw new AppError(
+          503,
+          "Manual UPI payments are not configured. No wallet-credit request can be accepted.",
+          "UPI_NOT_CONFIGURED",
+        );
       }
       const creditRequest = await requestWalletCredit({
         email: currentUser.email,
@@ -3108,9 +3283,19 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         downloadUrl?: string | null;
         isPublished?: boolean;
       }>(request);
-      return jsonResponse({
-        appDownloadSettings: serverStore.adminUpdateDownloadSettings(currentUser, body),
+      const expectedVersion = serverStore.settingsVersions.download_maintenance;
+      const previousValue = serverStore.getWebsiteSettingsSectionSnapshot("download_maintenance");
+      const appDownloadSettings = serverStore.adminUpdateDownloadSettings(currentUser, body);
+      const value = serverStore.getWebsiteSettingsSectionSnapshot("download_maintenance");
+      await persistWebsiteSettingsSection({
+        section: "download_maintenance",
+        expectedVersion,
+        previousValue,
+        value,
+        currentUser,
+        note: "Updated Android app download release settings.",
       });
+      return jsonResponse({ appDownloadSettings });
     }
 
     if (method === "GET" && path === "/api/admin/website-settings") {

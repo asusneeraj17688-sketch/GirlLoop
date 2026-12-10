@@ -1,3 +1,8 @@
+
+export function isDedicatedStagingService(): boolean {
+  return process.env["RENDER_SERVICE_ID"] === STAGING_RENDER_SERVICE_ID;
+}
+
 const STAGING_FRIEND_ROUTE_METHODS = new Set([
   "GET /api/friends",
   "GET /api/friends/search",
@@ -16,6 +21,7 @@ function normalizedEmail(value: string): string {
 
 export function isStagingTesterModeEnabled(): boolean {
   return (
+    isDedicatedStagingService() &&
     process.env["NODE_ENV"] === "production" &&
     process.env["STAGING_LOGIN_ENABLED"] === "true" &&
     process.env["STAGING_TESTER_FEATURES_ENABLED"] === "true"

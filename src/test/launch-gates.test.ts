@@ -1,9 +1,9 @@
-import { describe, expect, it } from "vitest";
 
 import { isSafeDuringProductionLaunchHold } from "@/server/launch-gates";
 
 describe("friend messaging routes during the production launch hold", () => {
   it.each([
+    ["GET", "/api/auth/me"],
     ["GET", "/api/friends"],
     ["POST", "/api/friends/request"],
     ["POST", "/api/friends/respond"],
@@ -20,6 +20,7 @@ describe("friend messaging routes during the production launch hold", () => {
 
   it.each([
     ["POST", "/api/auth/signup"],
+    ["POST", "/api/age/verify"],
     ["POST", "/api/auth/login"],
     ["GET", "/api/random-chat"],
     ["POST", "/api/random-chat/join"],

@@ -1,4 +1,3 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
 import serverEntry from "@/server";
 import { handleApiRequest } from "@/server/api-router";
 import { serverStore } from "@/server/store";
@@ -44,6 +43,8 @@ describe("GirlLoop Final Functional Upgrade, Super Admin RBAC, Legal Pages & Dyn
       username: "SuperOwner",
       gender: "female",
       age: 28,
+
+      adultSelfDeclaration: true,
     });
 
     // Only the configured Super Admin email may bootstrap the Super Admin role.
@@ -62,6 +63,8 @@ describe("GirlLoop Final Functional Upgrade, Super Admin RBAC, Legal Pages & Dyn
       username: "ModElena",
       gender: "female",
       age: 25,
+
+      adultSelfDeclaration: true,
     });
 
     // Role change without confirmSecret must be rejected (403)
@@ -133,6 +136,8 @@ describe("GirlLoop Final Functional Upgrade, Super Admin RBAC, Legal Pages & Dyn
       username: "Rachel",
       gender: "female",
       age: 24,
+
+      adultSelfDeclaration: true,
     });
     const banNoReason = await apiJson("/api/admin/users/" + regularUser.user.id, {
       method: "PATCH",
@@ -166,6 +171,8 @@ describe("GirlLoop Final Functional Upgrade, Super Admin RBAC, Legal Pages & Dyn
       username: "IdAlice",
       gender: "female",
       age: 25,
+
+      adultSelfDeclaration: true,
     });
     const bobSignup = serverStore.signup({
       email: "id_bob@example.com",
@@ -173,6 +180,8 @@ describe("GirlLoop Final Functional Upgrade, Super Admin RBAC, Legal Pages & Dyn
       username: "IdBob",
       gender: "male",
       age: 26,
+
+      adultSelfDeclaration: true,
     });
     const strangerAdult = serverStore.signup({
       email: "id_stranger@example.com",
@@ -180,6 +189,8 @@ describe("GirlLoop Final Functional Upgrade, Super Admin RBAC, Legal Pages & Dyn
       username: "StrangerSam",
       gender: "male",
       age: 27,
+
+      adultSelfDeclaration: true,
     });
 
     // Alice sets voluntary identity to non_binary with showIdentityOnProfile: false (private)
@@ -303,6 +314,8 @@ describe("GirlLoop Final Functional Upgrade, Super Admin RBAC, Legal Pages & Dyn
       username: "DiscSeeker",
       gender: "female",
       age: 24,
+
+      adultSelfDeclaration: true,
       interests: ["Coding", "Gaming", "Music"],
     });
     const coderPeer = serverStore.signup({
@@ -311,6 +324,8 @@ describe("GirlLoop Final Functional Upgrade, Super Admin RBAC, Legal Pages & Dyn
       username: "DiscCoder",
       gender: "male",
       age: 27,
+
+      adultSelfDeclaration: true,
       interests: ["Coding", "Gaming"],
     });
     const teenPeer = serverStore.signup({
@@ -335,7 +350,10 @@ describe("GirlLoop Final Functional Upgrade, Super Admin RBAC, Legal Pages & Dyn
     expect(premDiscover.data.users.some((u) => u.username === coderPeer.user.username)).toBe(true);
     expect(premDiscover.data.users.some((u) => u.username === teenPeer.user.username)).toBe(false);
 
-    // Stranger connection routes are disabled at the API boundary.
+    // Production stranger connection routes stay disabled even when local development
+    // can exercise the synthetic provider-verified text matching engine.
+    const priorNodeEnv = process.env["NODE_ENV"];
+    vi.stubEnv("NODE_ENV", "production");
     const randomChatBlocked = await apiJson<{ code: string }>("/api/random-chat/next", {
       method: "POST",
       token: seeker.token,
@@ -351,6 +369,11 @@ describe("GirlLoop Final Functional Upgrade, Super Admin RBAC, Legal Pages & Dyn
     });
     expect(randomVideoBlocked.status).toBe(410);
     expect(randomVideoBlocked.data.code).toBe("SAFE_MODE_DISABLED");
+    if (priorNodeEnv === undefined) {
+      delete process.env["NODE_ENV"];
+    } else {
+      vi.stubEnv("NODE_ENV", priorNodeEnv);
+    }
 
     // Referral attribution can be created, but rewards cannot be paid while the ledger is paused.
     const referrer = serverStore.signup({
@@ -359,6 +382,8 @@ describe("GirlLoop Final Functional Upgrade, Super Admin RBAC, Legal Pages & Dyn
       username: "RefHost",
       gender: "female",
       age: 25,
+
+      adultSelfDeclaration: true,
     });
     const referred = await apiJson<{ token: string; user: { id: string } }>("/api/auth/signup", {
       method: "POST",
@@ -368,6 +393,8 @@ describe("GirlLoop Final Functional Upgrade, Super Admin RBAC, Legal Pages & Dyn
         name: "RefJoiner",
         gender: "female",
         age: 24,
+
+        adultSelfDeclaration: true,
         referralCode: referrer.user.referralCode,
       },
     });

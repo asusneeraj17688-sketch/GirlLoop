@@ -1,4 +1,3 @@
-import {
   createContext,
   useCallback,
   useContext,
@@ -127,6 +126,7 @@ type AuthContextValue = {
     age: number;
     name: string;
     gender: GenderCategory;
+    adultSelfDeclaration?: boolean;
   }) => Promise<{ user: UserProfile; calculatedAge: number }>;
   signup: (input: {
     email: string;
@@ -137,6 +137,7 @@ type AuthContextValue = {
     ageGroup?: AgeGroup;
     age?: number;
     dob?: string;
+    adultSelfDeclaration?: boolean;
     interests?: string[];
     referralCode?: string;
   }) => Promise<UserProfile>;
@@ -642,7 +643,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [user?.id]);
 
   const verifyAge = useCallback(
-    async (input: { age: number; name: string; gender: GenderCategory }) => {
+    async (input: {
+      age: number;
+      name: string;
+      gender: GenderCategory;
+      adultSelfDeclaration?: boolean;
+    }) => {
       const data = await apiRequest<{
         user: UserProfile;
         token: string;
@@ -653,6 +659,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           age: input.age,
           name: input.name,
           gender: input.gender,
+          adultSelfDeclaration: input.adultSelfDeclaration === true,
           anonClientId: anonClientIdRef.current,
         }),
       });
@@ -673,6 +680,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       ageGroup?: AgeGroup;
       age?: number;
       dob?: string;
+      adultSelfDeclaration?: boolean;
       interests?: string[];
       referralCode?: string;
     }) => {

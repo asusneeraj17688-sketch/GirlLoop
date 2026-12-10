@@ -1,4 +1,3 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as secureAdmin from "@/server/supabase-admin";
 import { handleApiRequest } from "@/server/api-router";
@@ -34,6 +33,7 @@ function signup(email: string, username: string, age = 16) {
 
 function configureStaging(testEmails: string[]): string {
   vi.stubEnv("NODE_ENV", "production");
+  vi.stubEnv("RENDER_SERVICE_ID", "srv-dca1vh6k1f9s738gec9g");
   vi.stubEnv("STAGING_LOGIN_ENABLED", "true");
   vi.stubEnv("STAGING_TEST_SIGNUP_ENABLED", "true");
   vi.stubEnv("STAGING_TESTER_FEATURES_ENABLED", "true");
@@ -275,6 +275,33 @@ describe("allowlisted staging member capabilities", () => {
     });
     expect(denied.status).toBe(403);
     expect(denied.data.code).toBe("STAGING_TESTER_NOT_ALLOWLISTED");
+  });
+
+  it("requires independent age assurance before adult-declared testers can use social features", async () => {
+    const email = `staging-adult-social-${crypto.randomUUID()}@example.test`;
+    configureStaging([email]);
+    const member = serverStore.signup({
+      email,
+      password: "StagingTestPassword123!",
+      username: "AdultStagingTester",
+      gender: "female",
+      age: 24,
+      adultSelfDeclaration: true,
+    });
+
+    expect(member.user.ageGroup).toBe("adult");
+    expect(member.user.ageVerified).toBe(false);
+
+    for (const path of [
+      "/api/friends",
+      "/api/messages/not-a-real-conversation",
+      "/api/calls/active",
+      "/api/realtime/stream",
+    ]) {
+      const result = await apiJson<{ code: string }>(path, { token: member.token });
+      expect(result.status).toBe(403);
+      expect(result.data.code).toBe("AGE_ASSURANCE_REQUIRED");
+    }
   });
 
   it("rejects random stranger chat and video while leaving friend calls available", async () => {

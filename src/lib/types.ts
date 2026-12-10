@@ -1,4 +1,6 @@
-export type AgeGroup = "teen" | "adult";
+
+/** Version identifier for the explicit, user-entered 18+ declaration. */
+export const AGE_DECLARATION_CONSENT_VERSION = "age-declaration-v1";
 
 // "not_applicable" is reserved for operations-only accounts; user signup rejects it.
 export type GenderCategory = "male" | "female" | "gay" | "lesbian" | "both" | "not_applicable";
@@ -54,8 +56,15 @@ export type UserProfile = {
   profileIdentityCustom: string;
   showIdentityOnProfile: boolean;
   ageLocked: boolean;
+  /** True only after an independent provider-backed age-assurance result. */
   ageVerified: boolean;
   ageVerifiedAt: string | null;
+  /** User-entered age category; it is not independent verification. */
+  ageDeclarationAt?: string | null;
+  /** Timestamp and version of the separate adult self-declaration consent. */
+  ageDeclarationConsentAt?: string | null;
+  ageDeclarationConsentVersion?: string | null;
+  ageVerificationSource?: "independent_provider" | null;
   isGuest: boolean;
   interests: string[];
   preferredLanguages: string[];

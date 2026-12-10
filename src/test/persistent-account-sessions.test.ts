@@ -1,4 +1,3 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { handleApiRequest } from "@/server/api-router";
 import * as secureAdmin from "@/server/supabase-admin";
@@ -84,6 +83,8 @@ describe("persistent app accounts and hashed sessions", () => {
       username: identity.username,
       gender: "female",
       age: 24,
+
+      adultSelfDeclaration: true,
     });
     const snapshot = serverStore.getPersistentAccountSnapshot(created.user.id);
     const expiry = serverStore.getSessionExpiry(created.token);
@@ -119,6 +120,8 @@ describe("persistent app accounts and hashed sessions", () => {
         username: identity.username,
         gender: "female",
         age: 24,
+
+        adultSelfDeclaration: true,
       },
     });
 
@@ -147,6 +150,8 @@ describe("persistent app accounts and hashed sessions", () => {
       username: identity.username,
       gender: "female",
       age: 24,
+
+      adultSelfDeclaration: true,
     });
     const snapshot = serverStore.getPersistentAccountSnapshot(created.user.id)!;
     const savedAccount = makePersistedAccount(snapshot.profileData, snapshot.passwordHash!);
@@ -180,6 +185,8 @@ describe("persistent app accounts and hashed sessions", () => {
       username: identity.username,
       gender: "female",
       age: 24,
+
+      adultSelfDeclaration: true,
     });
     const second = serverStore.login({
       email: identity.email,
@@ -224,6 +231,8 @@ describe("persistent app accounts and hashed sessions", () => {
       username: identity.username,
       gender: "female",
       age: 24,
+
+      adultSelfDeclaration: true,
     });
     const snapshot = serverStore.getPersistentAccountSnapshot(created.user.id)!;
     const savedAccount = makePersistedAccount(snapshot.profileData, snapshot.passwordHash!);
@@ -284,6 +293,8 @@ describe("persistent app accounts and hashed sessions", () => {
         username: identity.username,
         gender: "female",
         age: 24,
+
+        adultSelfDeclaration: true,
         referralCode: " invite2026 ",
       },
     });
@@ -313,6 +324,8 @@ describe("persistent app accounts and hashed sessions", () => {
         username: identity.username,
         gender: "female",
         age: 24,
+
+        adultSelfDeclaration: true,
         referralCode: { unexpected: "object" },
       },
     });
@@ -335,6 +348,8 @@ describe("persistent app accounts and hashed sessions", () => {
         username: identity.username,
         gender: "female",
         age: 24,
+
+        adultSelfDeclaration: true,
         referralCode: "A".repeat(65),
       },
     });
@@ -355,6 +370,8 @@ describe("persistent app accounts and hashed sessions", () => {
         username: identity.username,
         gender: "female",
         age: 24,
+
+        adultSelfDeclaration: true,
       },
     });
     expect(signup.status).toBe(201);

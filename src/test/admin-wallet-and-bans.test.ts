@@ -1,4 +1,3 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { handleApiRequest } from "@/server/api-router";
 import * as secureAdmin from "@/server/supabase-admin";
@@ -35,6 +34,8 @@ function createUser(email: string, username: string) {
     username,
     gender: "female",
     age: 24,
+
+    adultSelfDeclaration: true,
   });
 }
 
@@ -72,6 +73,8 @@ describe("admin-approved wallet credits and persistent moderation", () => {
   afterEach(() => {
     vi.mocked(secureAdmin.isPersistentAuthConfigured).mockReturnValue(false);
     vi.mocked(secureAdmin.findPersistentAppSession).mockResolvedValue(null);
+    serverStore.paymentBankSettings.upiEnabled = false;
+    serverStore.paymentBankSettings.upiId = "";
   });
 
   it("creates a pending wallet credit request without changing the account balance", async () => {
@@ -90,6 +93,8 @@ describe("admin-approved wallet credits and persistent moderation", () => {
       createdAt: new Date("2026-12-05T00:00:00.000Z").toISOString(),
     };
     vi.mocked(secureAdmin.requestWalletCredit).mockResolvedValue(pendingRequest);
+    serverStore.paymentBankSettings.upiEnabled = true;
+    serverStore.paymentBankSettings.upiId = "girl-loop-test@upi";
 
     const response = await apiJson<{ request: typeof pendingRequest }>(
       "/api/wallet/credit-requests",

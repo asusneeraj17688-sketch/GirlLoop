@@ -1,4 +1,3 @@
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import {
   Camera,
@@ -551,17 +550,19 @@ function Profile() {
             </div>
             {interests.some((item) => !INTERESTS.includes(item)) && (
               <div className="mt-2 flex flex-wrap gap-1.5">
-                {interests.filter((item) => !INTERESTS.includes(item)).map((item) => (
-                  <button
-                    key={item}
-                    type="button"
-                    onClick={() => toggleInterest(item)}
-                    aria-label={"Remove custom interest " + item}
-                    className="rounded-full border border-primary/40 bg-primary/10 px-3 py-1 text-xs text-foreground"
-                  >
-                    {item} ×
-                  </button>
-                ))}
+                {interests
+                  .filter((item) => !INTERESTS.includes(item))
+                  .map((item) => (
+                    <button
+                      key={item}
+                      type="button"
+                      onClick={() => toggleInterest(item)}
+                      aria-label={"Remove custom interest " + item}
+                      className="rounded-full border border-primary/40 bg-primary/10 px-3 py-1 text-xs text-foreground"
+                    >
+                      {item} ×
+                    </button>
+                  ))}
               </div>
             )}
           </div>

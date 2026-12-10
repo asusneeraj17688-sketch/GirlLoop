@@ -1,4 +1,3 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { CallReport } from "@/lib/types";
 import { handleApiRequest } from "@/server/api-router";
@@ -13,6 +12,8 @@ function createAccount(label: string) {
     username: `${label}${suffix}`,
     gender: "female",
     age: 24,
+
+    adultSelfDeclaration: true,
   });
 }
 

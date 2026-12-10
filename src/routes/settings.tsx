@@ -1,4 +1,3 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { Bell, Check, Crown, LifeBuoy, Moon, Sparkles, Sun } from "lucide-react";
 import { toast } from "sonner";
@@ -83,6 +82,7 @@ function Settings() {
   const [requestedAgeGroup, setRequestedAgeGroup] = useState<AgeGroup>(
     user?.ageGroup === "teen" ? "adult" : "teen",
   );
+  const [adultAgeCorrectionConsent, setAdultAgeCorrectionConsent] = useState(false);
   const [supportReason, setSupportReason] = useState("");
   const [submittingSupport, setSubmittingSupport] = useState(false);
 
@@ -97,6 +97,7 @@ function Settings() {
       setPreferredMatchGender(user.preferredMatchGender ?? "any");
       setPreferredMatchAgeRange(user.preferredMatchAgeRange ?? "any");
       setRequestedAgeGroup(user.ageGroup === "teen" ? "adult" : "teen");
+      setAdultAgeCorrectionConsent(false);
       void apiRequest<{ blocked: PublicUserSummary[] }>("/api/friends")
         .then((res) => setBlocked(res.blocked))
         .catch(() => {});
@@ -180,14 +181,23 @@ function Settings() {
   const submitAgeSupport = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!supportReason.trim()) return;
+    if (requestedAgeGroup === "adult" && !adultAgeCorrectionConsent) {
+      toast.error("Please confirm that you are 18 years of age or older.");
+      return;
+    }
     setSubmittingSupport(true);
     try {
       await apiRequest("/api/age/support-request", {
         method: "POST",
-        body: JSON.stringify({ requestedAgeGroup, reason: supportReason }),
+        body: JSON.stringify({
+          requestedAgeGroup,
+          reason: supportReason,
+          adultSelfDeclaration: requestedAgeGroup === "adult" && adultAgeCorrectionConsent,
+        }),
       });
       toast.success("Age correction support request submitted to moderators.");
       setSupportReason("");
+      setAdultAgeCorrectionConsent(false);
     } catch (err) {
       toast.error(err instanceof ApiRequestError ? err.message : "Could not submit request.");
     } finally {
@@ -437,27 +447,50 @@ function Settings() {
         )}
 
         {user && (
-          <Panel title="Age verification & account support">
+          <Panel title="Age declaration & account support">
             <p className="text-sm text-muted-foreground">
-              Verified space:{" "}
+              Recorded age category:{" "}
               <span className="font-semibold text-foreground">
                 {user.ageGroup === "teen" ? "Teen (13–17)" : "Adult (18+)"}
               </span>
-              . Age spaces are locked for safety. If you entered the wrong date of birth by mistake,
-              submit a review request below.
+              . This is based on your declaration unless independently verified by an approved
+              provider. If your age entry was incorrect, submit a review request below.
             </p>
             <form onSubmit={(e) => void submitAgeSupport(e)} className="mt-4 space-y-3 text-sm">
               <label className="block">
                 Requested age space
                 <select
                   value={requestedAgeGroup}
-                  onChange={(e) => setRequestedAgeGroup(e.target.value as AgeGroup)}
+                  onChange={(e) => {
+                    setRequestedAgeGroup(e.target.value as AgeGroup);
+                    setAdultAgeCorrectionConsent(false);
+                  }}
                   className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm"
                 >
                   <option value="teen">Teen (13–17)</option>
                   <option value="adult">Adult (18+)</option>
                 </select>
               </label>
+              {requestedAgeGroup === "adult" && (
+                <div className="rounded-xl border border-primary/30 bg-primary/5 p-3">
+                  <label className="flex cursor-pointer items-start gap-2.5 text-sm text-foreground">
+                    <input
+                      type="checkbox"
+                      required
+                      checked={adultAgeCorrectionConsent}
+                      onChange={(e) => setAdultAgeCorrectionConsent(e.target.checked)}
+                      className="mt-0.5 h-4 w-4 accent-primary"
+                    />
+                    <span className="font-medium">
+                      I confirm that I am 18 years of age or older.
+                    </span>
+                  </label>
+                  <p className="mt-2 text-xs leading-5 text-muted-foreground">
+                    This records a self-declaration timestamp and version. It is not independent age
+                    verification.
+                  </p>
+                </div>
+              )}
               <label className="block">
                 Explanation
                 <textarea
@@ -473,7 +506,11 @@ function Settings() {
               </label>
               <button
                 type="submit"
-                disabled={submittingSupport || supportReason.trim().length < 3}
+                disabled={
+                  submittingSupport ||
+                  supportReason.trim().length < 3 ||
+                  (requestedAgeGroup === "adult" && !adultAgeCorrectionConsent)
+                }
                 className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-brand px-4 py-2 text-xs font-semibold text-primary-foreground disabled:opacity-50"
               >
                 <LifeBuoy className="h-3.5 w-3.5" /> Request age review

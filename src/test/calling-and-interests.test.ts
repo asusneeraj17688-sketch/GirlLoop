@@ -1,4 +1,3 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
 import { serverStore, AppError } from "@/server/store";
 
 describe("Optional interests & Real-time calling backend", () => {
@@ -10,6 +9,7 @@ describe("Optional interests & Real-time calling backend", () => {
       username: "opt_user_1",
       gender: "female",
       ageGroup: "adult",
+      adultSelfDeclaration: true,
       interests: [],
     });
     const u2 = serverStore.signup({
@@ -18,6 +18,7 @@ describe("Optional interests & Real-time calling backend", () => {
       username: "opt_user_2",
       gender: "lesbian",
       ageGroup: "adult",
+      adultSelfDeclaration: true,
       interests: ["Music", "Art"],
     });
 
@@ -46,6 +47,7 @@ describe("Optional interests & Real-time calling backend", () => {
       username: "alice_call",
       gender: "female",
       ageGroup: "adult",
+      adultSelfDeclaration: true,
     });
     const bobAuth = serverStore.signup({
       email: "bob_call@example.com",
@@ -53,6 +55,7 @@ describe("Optional interests & Real-time calling backend", () => {
       username: "bob_call",
       gender: "male",
       ageGroup: "adult",
+      adultSelfDeclaration: true,
     });
     const charlieAuth = serverStore.signup({
       email: "charlie_call@example.com",
@@ -60,6 +63,7 @@ describe("Optional interests & Real-time calling backend", () => {
       username: "charlie_call",
       gender: "gay",
       ageGroup: "adult",
+      adultSelfDeclaration: true,
     });
     const teenAuth = serverStore.signup({
       email: "teen_call@example.com",
@@ -153,6 +157,8 @@ describe("Optional interests & Real-time calling backend", () => {
       username: "SignalSender",
       gender: "female",
       age: 24,
+
+      adultSelfDeclaration: true,
     });
     const recipientAuth = serverStore.signup({
       email: "signal_recipient@example.com",
@@ -160,6 +166,8 @@ describe("Optional interests & Real-time calling backend", () => {
       username: "SignalRecipient",
       gender: "male",
       age: 24,
+
+      adultSelfDeclaration: true,
     });
     const sender = serverStore.requireUser(senderAuth.token);
     const recipient = serverStore.requireUser(recipientAuth.token);

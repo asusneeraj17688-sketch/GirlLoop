@@ -1,4 +1,3 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { checkPersistentAuthStorage, isPersistentAuthConfigured } from "@/server/supabase-admin";
 
@@ -9,6 +8,10 @@ describe("production safety gates", () => {
   beforeEach(() => {
     vi.mocked(isPersistentAuthConfigured).mockReturnValue(false);
     vi.mocked(checkPersistentAuthStorage).mockResolvedValue(undefined);
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
   });
 
   it("keeps the liveness endpoint independent of database readiness", async () => {
@@ -59,9 +62,13 @@ describe("production safety gates", () => {
     "/api/random-chat/active",
     "/api/random-chat/join",
     "/api/random-chat/next",
+    "/api/random-audio/availability",
+    "/api/random-audio/join",
     "/api/random-video/availability",
     "/api/random-video/join",
   ])("rejects stranger connection endpoint %s", async (path) => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("RANDOM_CHAT_PERSISTENCE_ENABLED", "true");
     const response = await handleApiRequest(
       new Request(`https://girlloop.example${path}`, { method: "POST" }),
     );
@@ -73,13 +80,21 @@ describe("production safety gates", () => {
   });
 
   it("rejects stranger entry points for anonymous, guest, authenticated, and Premium access", async () => {
-    const guest = serverStore.verifyAge({ age: 24, name: "RouteGuest", gender: "female" });
+    vi.stubEnv("NODE_ENV", "production");
+    const guest = serverStore.verifyAge({
+      age: 24,
+      name: "RouteGuest",
+      gender: "female",
+      adultSelfDeclaration: true,
+    });
     const member = serverStore.signup({
       email: "route_member@example.com",
       password: "password123",
       username: "RouteMember",
       gender: "male",
       age: 24,
+
+      adultSelfDeclaration: true,
     });
     const adminAuth = serverStore.signup({
       email: "route_admin@example.com",
@@ -87,6 +102,8 @@ describe("production safety gates", () => {
       username: "RouteAdmin",
       gender: "female",
       age: 30,
+
+      adultSelfDeclaration: true,
     });
     const premium = serverStore.signup({
       email: "route_premium@example.com",
@@ -94,6 +111,8 @@ describe("production safety gates", () => {
       username: "RoutePremium",
       gender: "female",
       age: 27,
+
+      adultSelfDeclaration: true,
     });
     const admin = serverStore.requireUser(adminAuth.token);
     const storedAdmin = serverStore.users.get(admin.id);
@@ -106,6 +125,8 @@ describe("production safety gates", () => {
       ["GET", "/api/random-chat/active"],
       ["POST", "/api/random-chat/join"],
       ["POST", "/api/random-chat/next"],
+      ["GET", "/api/random-audio/availability"],
+      ["POST", "/api/random-audio/join"],
       ["GET", "/api/random-video/availability"],
       ["POST", "/api/random-video/join"],
     ] as const;
@@ -130,6 +151,8 @@ describe("production safety gates", () => {
       username: "SseMember",
       gender: "female",
       age: 24,
+
+      adultSelfDeclaration: true,
     });
     const response = await handleApiRequest(
       new Request("https://girlloop.example/api/realtime/stream", {
@@ -169,6 +192,8 @@ describe("production safety gates", () => {
       username: "PaidGate",
       gender: "female",
       age: 24,
+
+      adultSelfDeclaration: true,
     });
 
     const response = await handleApiRequest(
@@ -195,6 +220,8 @@ describe("production safety gates", () => {
             email: "new@example.com",
             password: "ValidPassword123!",
             age: 24,
+
+            adultSelfDeclaration: true,
           }),
         }),
       );
@@ -241,36 +268,57 @@ describe("production safety gates", () => {
     },
   );
 
-  it.each([
-    "/api/age/verify",
-    "/api/messages",
-    "/api/groups",
-    "/api/groups/group_1/join",
-    "/api/notifications/read",
-  ])("keeps public social mutation closed during the production launch hold: %s", async (path) => {
+  it("keeps age declaration closed to anonymous requests during production launch hold", async () => {
     vi.stubEnv("NODE_ENV", "production");
     try {
       const response = await handleApiRequest(
-        new Request(`https://girlloop.example${path}`, {
+        new Request("https://girlloop.example/api/age/verify", {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({}),
+          body: JSON.stringify({
+            age: 22,
+            name: "LaunchHoldGuest",
+            gender: "female",
+            adultSelfDeclaration: true,
+          }),
         }),
       );
-
       expect(response?.status).toBe(503);
       await expect(response?.json()).resolves.toMatchObject({
         code: "PUBLIC_LAUNCH_HOLD",
-        blockers: [
-          "AGE_ASSURANCE_PROVIDER_NOT_INTEGRATED",
-          "TEEN_SAFETY_REVIEW_NOT_SIGNED_OFF",
-          "PRIVACY_AND_JURISDICTION_REVIEW_NOT_SIGNED_OFF",
-        ],
       });
     } finally {
       vi.unstubAllEnvs();
     }
   });
+
+  it.each(["/api/messages", "/api/groups", "/api/groups/group_1/join", "/api/notifications/read"])(
+    "keeps public social mutation closed during the production launch hold: %s",
+    async (path) => {
+      vi.stubEnv("NODE_ENV", "production");
+      try {
+        const response = await handleApiRequest(
+          new Request(`https://girlloop.example${path}`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({}),
+          }),
+        );
+
+        expect(response?.status).toBe(503);
+        await expect(response?.json()).resolves.toMatchObject({
+          code: "PUBLIC_LAUNCH_HOLD",
+          blockers: [
+            "AGE_ASSURANCE_PROVIDER_NOT_INTEGRATED",
+            "TEEN_SAFETY_REVIEW_NOT_SIGNED_OFF",
+            "PRIVACY_AND_JURISDICTION_REVIEW_NOT_SIGNED_OFF",
+          ],
+        });
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
 
   it("allows account session revocation while the public production launch is held", async () => {
     vi.stubEnv("NODE_ENV", "production");
@@ -339,6 +387,8 @@ describe("production safety gates", () => {
         username: "UnlistedBootstrap",
         gender: "female",
         age: 24,
+
+        adultSelfDeclaration: true,
       });
 
       const response = await handleApiRequest(
@@ -369,6 +419,8 @@ describe("production safety gates", () => {
         username: "AllowlistedAdmin",
         gender: "female",
         age: 24,
+
+        adultSelfDeclaration: true,
       });
 
       const response = await handleApiRequest(
@@ -394,6 +446,8 @@ describe("production safety gates", () => {
       username: "RegularWalletUser",
       gender: "female",
       age: 24,
+
+      adultSelfDeclaration: true,
     });
 
     const response = await handleApiRequest(

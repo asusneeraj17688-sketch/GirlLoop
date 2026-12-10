@@ -1,4 +1,3 @@
-import crypto from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { handleApiRequest } from "@/server/api-router";
 import { serverStore } from "@/server/store";
@@ -51,6 +50,8 @@ describe("GirlLoop Wallet, Groups (₹15/₹10), Referrals (₹20), Ads, QR Uplo
       username: "wallet_admin",
       gender: "female",
       age: 27,
+
+      adultSelfDeclaration: true,
     });
     const adminUser = serverStore.requireUser(adminSignup.token);
     serverStore.claimAdmin(adminUser);
@@ -59,7 +60,12 @@ describe("GirlLoop Wallet, Groups (₹15/₹10), Referrals (₹20), Ads, QR Uplo
   }
 
   it("enforces registered accounts on Wallet, Groups, Referrals, and Premium checkout while blocking guests", async () => {
-    const guestRes = serverStore.verifyAge({ age: 23, name: "GuestGirl", gender: "female" });
+    const guestRes = serverStore.verifyAge({
+      age: 23,
+      name: "GuestGirl",
+      gender: "female",
+      adultSelfDeclaration: true,
+    });
 
     const walletRes = await apiJson("/api/wallet", { token: guestRes.token });
     expect(walletRes.status).toBe(401);
@@ -89,6 +95,8 @@ describe("GirlLoop Wallet, Groups (₹15/₹10), Referrals (₹20), Ads, QR Uplo
       username: "PaymentsPaused",
       gender: "female",
       age: 24,
+
+      adultSelfDeclaration: true,
     });
 
     const removedGatewayPaths = [
@@ -132,6 +140,98 @@ describe("GirlLoop Wallet, Groups (₹15/₹10), Referrals (₹20), Ads, QR Uplo
     expect(webhook.data.code).toBe("PAYMENT_GATEWAY_REMOVED");
   });
 
+  it("does not accept valid UTR requests until a manual UPI receiving account is configured", async () => {
+    const account = serverStore.signup({
+      email: "upi_not_configured@example.com",
+      password: "password123",
+      username: "UpiNotConfigured",
+      gender: "female",
+      age: 24,
+      adultSelfDeclaration: true,
+    });
+
+    const premium = await apiJson<{ code: string }>("/api/premium/requests", {
+      method: "POST",
+      token: account.token,
+      body: { utrNumber: "UPI1234567890" },
+    });
+    expect(premium.status).toBe(503);
+    expect(premium.data.code).toBe("UPI_NOT_CONFIGURED");
+
+    const wallet = await apiJson<{ code: string }>("/api/wallet/credit-requests", {
+      method: "POST",
+      token: account.token,
+      body: {
+        amountInr: 100,
+        reason: "Wallet top-up",
+        utrNumber: "WALLET123456",
+      },
+    });
+    expect(wallet.status).toBe(503);
+    expect(wallet.data.code).toBe("UPI_NOT_CONFIGURED");
+  });
+
+  it("keeps Premium pending after UTR submission and activates only after administrator approval", async () => {
+    const previousUpiEnabled = serverStore.paymentBankSettings.upiEnabled;
+    const previousUpiId = serverStore.paymentBankSettings.upiId;
+    const previousPayeeName = serverStore.paymentBankSettings.payeeName;
+    serverStore.paymentBankSettings.upiEnabled = true;
+    serverStore.paymentBankSettings.upiId = "premium-test@upi";
+    serverStore.paymentBankSettings.payeeName = "GirlLoop Test Payee";
+
+    try {
+      const account = serverStore.signup({
+        email: "premium_manual_review@example.com",
+        password: "password123",
+        username: "PremiumManualReview",
+        gender: "female",
+        age: 24,
+        adultSelfDeclaration: true,
+      });
+
+      const submitted = await apiJson<{
+        request: { id: string; status: string; utrNumber: string; amountInr: number };
+      }>("/api/premium/requests", {
+        method: "POST",
+        token: account.token,
+        body: { utrNumber: "PREMIUM123456" },
+      });
+
+      expect(submitted.status).toBe(201);
+      expect(submitted.data.request).toMatchObject({
+        status: "pending",
+        utrNumber: "PREMIUM123456",
+        amountInr: 99,
+      });
+      expect(serverStore.requireUser(account.token).premiumStatus).toBe("pending");
+      expect(serverStore.requireUser(account.token).isPremium).toBe(false);
+
+      const secondRequest = await apiJson<{ code: string }>("/api/premium/requests", {
+        method: "POST",
+        token: account.token,
+        body: { utrNumber: "PREMIUM654321" },
+      });
+      expect(secondRequest.status).toBe(409);
+      expect(secondRequest.data.code).toBe("PAYMENT_REQUEST_PENDING");
+
+      const reviewed = await apiJson<{
+        request: { status: string };
+        targetUser: { isPremium: boolean };
+      }>("/api/admin/premium-requests/" + encodeURIComponent(submitted.data.request.id), {
+        method: "PATCH",
+        token: ensureAdminToken(),
+        body: { status: "approved", adminNotes: "Payment checked in receiving account." },
+      });
+      expect(reviewed.status).toBe(200);
+      expect(reviewed.data.request.status).toBe("approved");
+      expect(reviewed.data.targetUser.isPremium).toBe(true);
+    } finally {
+      serverStore.paymentBankSettings.upiEnabled = previousUpiEnabled;
+      serverStore.paymentBankSettings.upiId = previousUpiId;
+      serverStore.paymentBankSettings.payeeName = previousPayeeName;
+    }
+  });
+
   it("requires a valid UTR before creating an administrator-reviewed wallet credit request", async () => {
     const account = serverStore.signup({
       email: "wallet_utr_validation@example.com",
@@ -139,6 +239,8 @@ describe("GirlLoop Wallet, Groups (₹15/₹10), Referrals (₹20), Ads, QR Uplo
       username: "WalletUtrValidation",
       gender: "female",
       age: 24,
+
+      adultSelfDeclaration: true,
     });
 
     const missingUtr = await apiJson<{ code: string }>("/api/wallet/credit-requests", {
@@ -172,6 +274,8 @@ describe("GirlLoop Wallet, Groups (₹15/₹10), Referrals (₹20), Ads, QR Uplo
       username: "OwnerPaused",
       gender: "female",
       age: 24,
+
+      adultSelfDeclaration: true,
     });
 
     const createPaused = await apiJson<{ code: string }>("/api/groups", {
@@ -201,6 +305,8 @@ describe("GirlLoop Wallet, Groups (₹15/₹10), Referrals (₹20), Ads, QR Uplo
 
   it("blocks random stranger routes while preserving ad safety, app download, and analytics", async () => {
     const adminToken = ensureAdminToken();
+    const priorNodeEnv = process.env["NODE_ENV"];
+    vi.stubEnv("NODE_ENV", "production");
 
     const adultViewer = serverStore.signup({
       email: "ad_viewer@example.com",
@@ -208,6 +314,8 @@ describe("GirlLoop Wallet, Groups (₹15/₹10), Referrals (₹20), Ads, QR Uplo
       username: "AdViewer",
       gender: "female",
       age: 26,
+
+      adultSelfDeclaration: true,
     });
 
     const randomChatBlocked = await apiJson<{ code: string }>("/api/random-chat/join", {
@@ -225,8 +333,13 @@ describe("GirlLoop Wallet, Groups (₹15/₹10), Referrals (₹20), Ads, QR Uplo
     });
     expect(randomVideoBlocked.status).toBe(410);
     expect(randomVideoBlocked.data.code).toBe("SAFE_MODE_DISABLED");
+    if (priorNodeEnv === undefined) {
+      delete process.env["NODE_ENV"];
+    } else {
+      vi.stubEnv("NODE_ENV", priorNodeEnv);
+    }
 
-    // Ads safety: adult_only ad hidden from teen viewer, visible to adult viewer
+    // Adult-only ad inventory requires independent provider assurance; a self-declaration alone is insufficient.
     const adCreate = await apiJson<{ placement: { id: string } }>("/api/admin/ads/placements", {
       method: "POST",
       token: adminToken,
@@ -253,7 +366,7 @@ describe("GirlLoop Wallet, Groups (₹15/₹10), Referrals (₹20), Ads, QR Uplo
       "/api/ads?slot=homepage_banner",
       { token: adultViewer.token },
     );
-    expect(adultAds.data.placements.some((p) => p.id === adCreate.data.placement.id)).toBe(true);
+    expect(adultAds.data.placements.some((p) => p.id === adCreate.data.placement.id)).toBe(false);
 
     // App download settings reject non-https URL, accept https URL
     const badDl = await apiJson("/api/admin/download-settings", {
