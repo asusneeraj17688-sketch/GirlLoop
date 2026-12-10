@@ -36,7 +36,7 @@ describe("Age verification, non-unique Name + Age, guest access, live presence, 
     expect(serverStore.getActiveUsersCount()).toBe(0);
   });
 
-  it("blocks under-13 entry, requires gender category, allows duplicate display names, and preserves verified details on signup upgrade", () => {
+  it("blocks under-13 entry, supports minimal Guest declarations, requires registration category, allows duplicate display names, and preserves verified details on signup upgrade", () => {
     // Under 13 must be blocked
     expect(() => serverStore.verifyAge({ age: 11, name: "Maya", gender: "female" })).toThrowError(
       AppError,
@@ -47,12 +47,25 @@ describe("Age verification, non-unique Name + Age, guest access, live presence, 
       AppError,
     );
 
-    // Missing or invalid gender category must be rejected
-    expect(() => serverStore.verifyAge({ age: 24, name: "Maya" })).toThrowError(
-      /select your category/i,
-    );
+    // Guest age declaration does not require a name or gender category.
+    const minimalGuest = serverStore.verifyAge({
+      age: 24,
+      adultSelfDeclaration: true,
+      termsAccepted: true,
+    });
+    expect(minimalGuest.user.isGuest).toBe(true);
+    expect(minimalGuest.user.gender).toBe("not_applicable");
+    expect(minimalGuest.user.ageVerified).toBe(false);
+    expect(minimalGuest.user.username).toMatch(/^Guest \d{4}$/);
+
+    // Invalid explicit gender values are still rejected; permanent registration requires a category.
     expect(() =>
-      serverStore.verifyAge({ age: 24, name: "Maya", gender: "other_invalid" }),
+      serverStore.verifyAge({
+        age: 24,
+        name: "Maya",
+        gender: "other_invalid",
+        adultSelfDeclaration: true,
+      }),
     ).toThrowError(/select your category/i);
     expect(() =>
       serverStore.signup({

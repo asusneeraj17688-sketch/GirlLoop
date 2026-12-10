@@ -988,7 +988,6 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       return jsonResponse(
         {
           user: result.user,
-          token: result.token,
           calculatedAge: result.calculatedAge,
         },
         200,

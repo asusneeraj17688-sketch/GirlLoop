@@ -1,18 +1,14 @@
 import { Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
-import { ArrowRight, Hash, Lock, ShieldCheck, Sparkles, User, Users, Video } from "lucide-react";
+import { ArrowRight, Hash, Lock, ShieldCheck, Sparkles, Video } from "lucide-react";
 import { Logo } from "@/components/gl/Logo";
 import { useAuth } from "@/context/AuthContext";
 import { ApiRequestError } from "@/lib/api-client";
-import { GENDER_CATEGORIES } from "@/lib/demo-data";
 import { requiresIndependentAgeAssurance } from "@/lib/age-access";
-import type { GenderCategory } from "@/lib/types";
 
 export function AgeGateScreen({ onVerified }: { onVerified?: () => void }) {
   const { user, verifyAge, moderationSettings } = useAuth();
-  const [name, setName] = useState(user?.username ?? "");
   const [ageInput, setAgeInput] = useState(user?.ageYears != null ? String(user.ageYears) : "");
-  const [gender, setGender] = useState<GenderCategory | "">(user?.gender ?? "");
   const [confirmed, setConfirmed] = useState(false);
   const [adultSelfDeclaration, setAdultSelfDeclaration] = useState(false);
   const [termsAccepted, setTermsAccepted] = useState(false);
@@ -79,17 +75,14 @@ export function AgeGateScreen({ onVerified }: { onVerified?: () => void }) {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const cleanName = name.trim();
     if (
       parsedAge === null ||
-      cleanName.length < 2 ||
-      !gender ||
       !confirmed ||
       !termsAccepted ||
       (parsedAge >= 18 && !adultSelfDeclaration)
     ) {
-      if (!gender) {
-        setError("Please select your category (Male, Female, Gay, Lesbian, or Both).");
+      if (!confirmed) {
+        setError("Please confirm that the age you entered is your own declaration.");
       } else if (!termsAccepted) {
         setError("Please accept the Terms and Privacy Policy to continue.");
       } else if (parsedAge !== null && parsedAge >= 18 && !adultSelfDeclaration) {
@@ -102,8 +95,6 @@ export function AgeGateScreen({ onVerified }: { onVerified?: () => void }) {
     try {
       await verifyAge({
         age: parsedAge,
-        name: cleanName,
-        gender,
         adultSelfDeclaration: parsedAge >= 18 && adultSelfDeclaration,
         termsAccepted: true,
       });
@@ -112,7 +103,7 @@ export function AgeGateScreen({ onVerified }: { onVerified?: () => void }) {
       setError(
         err instanceof ApiRequestError
           ? err.message
-          : "Could not record your age declaration. Please check your name, age, category, and consent.",
+          : "Could not record your age declaration. Please check your age and consent.",
       );
     } finally {
       setBusy(false);
@@ -121,10 +112,8 @@ export function AgeGateScreen({ onVerified }: { onVerified?: () => void }) {
 
   const canSubmit =
     !busy &&
-    name.trim().length >= 2 &&
     parsedAge !== null &&
     parsedAge >= minAge &&
-    gender !== "" &&
     confirmed &&
     termsAccepted &&
     (parsedAge === null || parsedAge < 18 || adultSelfDeclaration);
@@ -196,14 +185,15 @@ export function AgeGateScreen({ onVerified }: { onVerified?: () => void }) {
         <div className="rounded-3xl border border-white/10 bg-card/85 p-6 shadow-2xl backdrop-blur-xl sm:p-8">
           <div className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-accent/60 px-3 py-1 text-xs text-muted-foreground">
             <ShieldCheck className="h-3.5 w-3.5 text-[#60a5fa]" />
-            Quick intro · Name &amp; age
+            One-time Guest entry
           </div>
 
           <h1 className="mt-4 font-display text-3xl font-bold tracking-tight sm:text-4xl">
             Welcome to Random Loop!
           </h1>
           <p className="mt-2 text-base text-muted-foreground">
-            Let&apos;s get to know you. What&apos;s your name and how old are you?
+            Confirm your age and accept the Terms to create a private Guest session. No email or
+            password is needed.
           </p>
 
           <form onSubmit={(e) => void handleSubmit(e)} className="mt-6 space-y-5">
@@ -215,26 +205,6 @@ export function AgeGateScreen({ onVerified }: { onVerified?: () => void }) {
                 {error}
               </div>
             )}
-
-            <label className="block text-sm font-medium">
-              <span className="flex items-center gap-2 text-foreground">
-                <User className="h-4 w-4 text-[#60a5fa]" />
-                Your name
-              </span>
-              <input
-                type="text"
-                required
-                minLength={2}
-                maxLength={24}
-                value={name}
-                placeholder="e.g. Maya, Alex, Priya"
-                onChange={(e) => {
-                  setName(e.target.value);
-                  setError(null);
-                }}
-                className="mt-2 w-full rounded-xl border border-input bg-background/90 px-4 py-3 text-base outline-hidden transition-colors focus:border-[#3b82f6]"
-              />
-            </label>
 
             <label className="block text-sm font-medium">
               <span className="flex items-center gap-2 text-foreground">
@@ -259,40 +229,10 @@ export function AgeGateScreen({ onVerified }: { onVerified?: () => void }) {
               />
             </label>
 
-            <fieldset className="space-y-2">
-              <legend className="flex items-center gap-2 text-sm font-medium text-foreground">
-                <Users className="h-4 w-4 text-[#60a5fa]" />
-                Gender / Category <span className="text-xs text-[#60a5fa]">* Required</span>
-              </legend>
-              <div
-                role="radiogroup"
-                aria-label="Gender or category"
-                className="grid grid-cols-2 gap-2 sm:grid-cols-3"
-              >
-                {GENDER_CATEGORIES.map((option) => {
-                  const selected = gender === option.value;
-                  return (
-                    <button
-                      key={option.value}
-                      type="button"
-                      role="radio"
-                      aria-checked={selected}
-                      onClick={() => {
-                        setGender(option.value);
-                        setError(null);
-                      }}
-                      className={`rounded-xl border px-3 py-2.5 text-sm font-medium transition-all ${
-                        selected
-                          ? "border-[#3b82f6] bg-gradient-brand text-primary-foreground shadow-glow"
-                          : "border-input bg-background/80 text-muted-foreground hover:border-[#3b82f6]/50 hover:text-foreground"
-                      }`}
-                    >
-                      {option.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </fieldset>
+            <p className="rounded-xl border border-border bg-background/60 px-3.5 py-3 text-xs leading-5 text-muted-foreground">
+              A private Guest ID is created automatically after you continue. You can choose a
+              display name and profile details later; no email or password is required to enter.
+            </p>
 
             {eligibilityBadge && (
               <div className={`rounded-xl border px-3.5 py-2.5 text-xs ${eligibilityBadge.tone}`}>

@@ -1063,7 +1063,9 @@ class GirlLoopStore {
     const ageGroup: AgeGroup = age >= 18 ? "adult" : "teen";
     const gender: GenderCategory = input.operationsOnly
       ? "not_applicable"
-      : parseGenderCategory(input.gender);
+      : input.gender === undefined
+        ? "not_applicable"
+        : parseGenderCategory(input.gender);
     if (age >= 18 && input.adultSelfDeclaration !== true) {
       throw new AppError(
         400,
@@ -4995,8 +4997,7 @@ class GirlLoopStore {
       const session = this.createRandomChatMatch(candidateEntry, queueEntry);
       if (session) {
         return { status: "matched", session: this.toPublicRandomChat(user, session) };
-      }
-    }
+      }    }
     return { status: "searching", session: null };
   }
 

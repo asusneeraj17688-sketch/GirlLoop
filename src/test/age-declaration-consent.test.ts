@@ -59,8 +59,6 @@ describe("18+ self-declaration and anonymous guest sessions", () => {
   it("creates an adult guest without registration and records consent separately from verification", async () => {
     const response = await ageDeclarationRequest({
       age: 24,
-      name: "GuestConsentAccepted",
-      gender: "female",
       adultSelfDeclaration: true,
     });
 
@@ -69,6 +67,7 @@ describe("18+ self-declaration and anonymous guest sessions", () => {
       user: {
         email: string;
         isGuest: boolean;
+        gender: string;
         ageGroup: string;
         ageVerified: boolean;
         ageVerifiedAt: string | null;
@@ -78,7 +77,6 @@ describe("18+ self-declaration and anonymous guest sessions", () => {
         termsConsentAt: string | null;
         termsConsentVersion: string | null;
       };
-      token: string;
       calculatedAge: number;
     };
 
@@ -95,7 +93,8 @@ describe("18+ self-declaration and anonymous guest sessions", () => {
     expect(result.user.termsConsentAt).toEqual(expect.any(String));
     expect(result.user.ageDeclarationAt).toEqual(expect.any(String));
     expect(result.user.ageDeclarationConsentAt).toEqual(expect.any(String));
-    expect(result.token).toEqual(expect.any(String));
+    expect(result).not.toHaveProperty("token");
+    expect(result.user.gender).toBe("not_applicable");
 
     const cookie = response?.headers.get("set-cookie") ?? "";
     expect(cookie).toContain("gl_session=");

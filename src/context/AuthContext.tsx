@@ -125,8 +125,8 @@ type AuthContextValue = {
   markNotificationsRead: (ids?: string[]) => Promise<void>;
   verifyAge: (input: {
     age: number;
-    name: string;
-    gender: GenderCategory;
+    name?: string;
+    gender?: GenderCategory;
     adultSelfDeclaration?: boolean;
     termsAccepted: boolean;
   }) => Promise<{ user: UserProfile; calculatedAge: number }>;
@@ -655,27 +655,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const verifyAge = useCallback(
     async (input: {
       age: number;
-      name: string;
-      gender: GenderCategory;
+      name?: string;
+      gender?: GenderCategory;
       adultSelfDeclaration?: boolean;
       termsAccepted: boolean;
     }) => {
       const data = await apiRequest<{
         user: UserProfile;
-        token: string;
         calculatedAge: number;
       }>("/api/age/verify", {
         method: "POST",
         body: JSON.stringify({
           age: input.age,
-          name: input.name,
-          gender: input.gender,
+          ...(input.name ? { name: input.name } : {}),
+          ...(input.gender ? { gender: input.gender } : {}),
           adultSelfDeclaration: input.adultSelfDeclaration === true,
           termsAccepted: input.termsAccepted === true,
           anonClientId: anonClientIdRef.current,
         }),
       });
-      setMemoryBearerToken(data.token);
       setUser(data.user);
       return { user: data.user, calculatedAge: data.calculatedAge };
     },
