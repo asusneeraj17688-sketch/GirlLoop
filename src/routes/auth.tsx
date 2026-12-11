@@ -10,16 +10,19 @@ import { replaceLegacyBrand } from "@/lib/brand";
 import type { GenderCategory } from "@/lib/types";
 
 export const Route = createFileRoute("/auth")({
-  validateSearch: (s: Record<string, unknown>): { mode?: "signup"; ref?: string } => ({
+  validateSearch: (
+    s: Record<string, unknown>,
+  ): { mode?: "signup"; ref?: string; next?: "staging-preview" } => ({
     ...(s["mode"] === "signup" ? { mode: "signup" } : {}),
     ...(typeof s["ref"] === "string" && s["ref"].trim() ? { ref: s["ref"].trim() } : {}),
+    ...(s["next"] === "staging-preview" ? { next: "staging-preview" } : {}),
   }),
   head: () => pageHead("Log in", "Log in or create your Random Loop account."),
   component: Auth,
 });
 
 function Auth() {
-  const { mode, ref } = Route.useSearch();
+  const { mode, ref, next } = Route.useSearch();
   const signupMode = mode === "signup" || Boolean(ref);
   const navigate = useNavigate();
   const { user, signup, login, moderationSettings, websiteConfig } = useAuth();
@@ -90,7 +93,7 @@ function Auth() {
         await navigate({ to: "/profile" });
       } else {
         await login({ email, password });
-        await navigate({ to: "/app" });
+        await navigate({ to: next === "staging-preview" ? "/staging-preview" : "/app" });
       }
     } catch (err) {
       setError(
