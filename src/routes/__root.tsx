@@ -151,7 +151,8 @@ function RootShell({ children }: { children: ReactNode }) {
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
   const syntheticPreviewOnly = useRouterState({
-    select: (state) => state.location.pathname === "/staging-preview",
+    select: (state) =>
+      state.location.pathname === "/staging-preview" || state.location.pathname === "/demo",
   });
 
   return (
