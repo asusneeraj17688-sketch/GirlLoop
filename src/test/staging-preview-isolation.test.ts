@@ -32,7 +32,7 @@ describe("synthetic Staging preview isolation", () => {
   });
 
   it("does not mount AuthProvider, CallProvider or CallOverlay on the preview route", () => {
-    expect(rootSource).toContain('state.location.pathname === "/staging-preview"');
+    expect(rootSource).toContain('["/staging-preview", "/demo"].includes(state.location.pathname)');
     expect(rootSource).toContain("{syntheticPreviewOnly ? (");
     expect(rootSource).toContain("<AuthProvider>");
     expect(rootSource).toContain("<CallProvider>");

@@ -57,8 +57,7 @@ describe("public Random Loop offline UI demo", () => {
   });
 
   it("bypasses live auth and calling providers only for the isolated demo route", () => {
-    expect(rootSource).toContain('state.location.pathname === "/demo"');
-    expect(rootSource).toContain('state.location.pathname === "/staging-preview"');
+    expect(rootSource).toContain('["/staging-preview", "/demo"].includes(state.location.pathname)');
     expect(rootSource).toContain("{syntheticPreviewOnly ? (");
     expect(rootSource).toContain("<AuthProvider>");
     expect(rootSource).toContain("<CallProvider>");
