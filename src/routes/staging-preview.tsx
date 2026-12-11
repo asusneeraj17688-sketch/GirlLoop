@@ -16,6 +16,7 @@ import { pageHead } from "@/lib/seo";
 type PreviewTab = "home" | "guest" | "text" | "video" | "account" | "safety";
 type PreviewState = "checking" | "enabled" | "disabled";
 type PreviewAuthState = "checking" | "authorized" | "unauthorized";
+type PreviewAuthFailure = "signed_out" | "restricted" | "unavailable";
 type OwnPreviewProfile = {
   username: string;
   isGuest: boolean;
@@ -44,6 +45,7 @@ export const Route = createFileRoute("/staging-preview")({
 function StagingPreview() {
   const [availability, setAvailability] = useState<PreviewState>("checking");
   const [authState, setAuthState] = useState<PreviewAuthState>("checking");
+  const [authFailure, setAuthFailure] = useState<PreviewAuthFailure>("signed_out");
   const [ownProfile, setOwnProfile] = useState<OwnPreviewProfile | null>(null);
   const [tab, setTab] = useState<PreviewTab>("home");
 
@@ -73,6 +75,7 @@ function StagingPreview() {
         });
         if (!active) return;
         if (!accessResponse.ok) {
+          setAuthFailure(accessResponse.status === 401 ? "signed_out" : "restricted");
           setAuthState("unauthorized");
           return;
         }
@@ -94,6 +97,7 @@ function StagingPreview() {
           !access.scope.includes("home_preview") ||
           !access.profile
         ) {
+          setAuthFailure("restricted");
           setAuthState("unauthorized");
           return;
         }
@@ -106,7 +110,10 @@ function StagingPreview() {
         });
         setAuthState("authorized");
       } catch {
-        if (active) setAuthState("unauthorized");
+        if (active) {
+          setAuthFailure("unavailable");
+          setAuthState("unauthorized");
+        }
       }
     })();
     return () => {
@@ -133,8 +140,14 @@ function StagingPreview() {
             account, age declaration and verification status are not used or changed here.
           </p>
           <Link
+            to="/demo"
+            className="mt-5 inline-flex min-h-11 items-center justify-center rounded-xl bg-primary/10 px-4 py-3 text-sm font-semibold text-primary"
+          >
+            Open Offline UI Demo
+          </Link>
+          <Link
             to="/"
-            className="mt-5 inline-flex items-center gap-2 text-sm font-semibold text-primary hover:underline"
+            className="mt-3 inline-flex items-center gap-2 text-sm font-semibold text-primary hover:underline"
           >
             <ArrowLeft className="h-4 w-4" /> Return to Random Loop
           </Link>
@@ -152,26 +165,55 @@ function StagingPreview() {
   }
 
   if (authState !== "authorized" || !ownProfile) {
+    const signedOut = authFailure === "signed_out";
+    const unavailable = authFailure === "unavailable";
     return (
       <main className="grid min-h-dvh place-items-center bg-background px-4 py-10">
-        <section className="w-full max-w-md rounded-3xl border border-border bg-card p-7 text-center">
+        <section className="w-full max-w-lg rounded-3xl border border-border bg-card p-7 text-center">
           <LockKeyhole className="mx-auto h-9 w-9 text-muted-foreground" />
-          <h1 className="mt-4 font-display text-2xl font-bold">Staging tester sign-in required</h1>
-          <p className="mt-2 text-sm leading-6 text-muted-foreground">
-            Sign in with your existing allowlisted Staging tester account. This static preview is
-            separate from real member features and still follows the Staging preview eligibility
-            rule.
+          <h1 className="mt-4 font-display text-2xl font-bold">
+            {signedOut
+              ? "Restricted Staging tester sign-in required"
+              : unavailable
+                ? "Restricted Staging preview could not be checked"
+                : "Restricted Staging preview unavailable for this account"}
+          </h1>
+          <p className="mt-3 text-sm leading-6 text-muted-foreground">
+            {signedOut
+              ? "This restricted preview is available only to an authenticated, allowlisted Staging tester account that also satisfies all existing eligibility checks."
+              : unavailable
+                ? "The Staging authorization service could not be reached. No account or age information was changed. You can still inspect the disconnected visual demo."
+                : "This account or session does not meet all requirements for the restricted Staging preview, including the existing tester allowlist and applicable age-eligibility checks. Signing in again will not remove those requirements."}
           </p>
-          <Link
-            to="/auth"
-            search={{ next: "staging-preview" }}
-            className="mt-5 inline-flex min-h-11 items-center justify-center rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-primary-foreground"
-          >
-            Sign in to Staging
-          </Link>
-          <Link to="/" className="mt-4 block text-sm font-medium text-primary hover:underline">
-            Return to Random Loop
-          </Link>
+          {!signedOut && !unavailable && (
+            <p className="mt-3 rounded-xl border border-amber-500/20 bg-amber-500/5 p-3 text-xs leading-5 text-muted-foreground">
+              Age classifications, declarations and independent verification records are unchanged.
+              Real member access remains restricted.
+            </p>
+          )}
+          <div className="mt-5 grid gap-2 sm:grid-cols-2">
+            {signedOut && (
+              <Link
+                to="/auth"
+                search={{ next: "staging-preview" }}
+                className="inline-flex min-h-11 items-center justify-center rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-primary-foreground"
+              >
+                Sign in to Staging
+              </Link>
+            )}
+            <Link
+              to="/demo"
+              className="inline-flex min-h-11 items-center justify-center rounded-xl border border-primary/40 bg-primary/10 px-5 py-3 text-sm font-semibold text-primary hover:bg-primary/15"
+            >
+              Open Offline UI Demo
+            </Link>
+            <Link
+              to="/"
+              className="inline-flex min-h-11 items-center justify-center rounded-xl border border-border px-5 py-3 text-sm font-medium hover:bg-accent"
+            >
+              Return to Random Loop
+            </Link>
+          </div>
         </section>
       </main>
     );

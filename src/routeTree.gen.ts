@@ -15,6 +15,7 @@ import { Route as AdminRouteImport } from './routes/admin'
 import { Route as AppRouteImport } from './routes/app'
 import { Route as AuthRouteImport } from './routes/auth'
 import { Route as ChatRouteImport } from './routes/chat'
+import { Route as DemoRouteImport } from './routes/demo'
 import { Route as DiscoverRouteImport } from './routes/discover'
 import { Route as DownloadRouteImport } from './routes/download'
 import { Route as FriendsRouteImport } from './routes/friends'
@@ -63,6 +64,11 @@ const AuthRoute = AuthRouteImport.update({
 const ChatRoute = ChatRouteImport.update({
   id: '/chat',
   path: '/chat',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DemoRoute = DemoRouteImport.update({
+  id: '/demo',
+  path: '/demo',
   getParentRoute: () => rootRouteImport,
 } as any)
 const DiscoverRoute = DiscoverRouteImport.update({
@@ -168,6 +174,7 @@ export interface FileRoutesByFullPath {
   '/app': typeof AppRoute
   '/auth': typeof AuthRoute
   '/chat': typeof ChatRoute
+  '/demo': typeof DemoRoute
   '/discover': typeof DiscoverRoute
   '/download': typeof DownloadRoute
   '/friends': typeof FriendsRoute
@@ -195,6 +202,7 @@ export interface FileRoutesByTo {
   '/app': typeof AppRoute
   '/auth': typeof AuthRoute
   '/chat': typeof ChatRoute
+  '/demo': typeof DemoRoute
   '/discover': typeof DiscoverRoute
   '/download': typeof DownloadRoute
   '/friends': typeof FriendsRoute
@@ -223,6 +231,7 @@ export interface FileRoutesById {
   '/app': typeof AppRoute
   '/auth': typeof AuthRoute
   '/chat': typeof ChatRoute
+  '/demo': typeof DemoRoute
   '/discover': typeof DiscoverRoute
   '/download': typeof DownloadRoute
   '/friends': typeof FriendsRoute
@@ -252,6 +261,7 @@ export interface FileRouteTypes {
     | '/app'
     | '/auth'
     | '/chat'
+    | '/demo'
     | '/discover'
     | '/download'
     | '/friends'
@@ -279,6 +289,7 @@ export interface FileRouteTypes {
     | '/app'
     | '/auth'
     | '/chat'
+    | '/demo'
     | '/discover'
     | '/download'
     | '/friends'
@@ -306,6 +317,7 @@ export interface FileRouteTypes {
     | '/app'
     | '/auth'
     | '/chat'
+    | '/demo'
     | '/discover'
     | '/download'
     | '/friends'
@@ -334,6 +346,7 @@ export interface RootRouteChildren {
   AppRoute: typeof AppRoute
   AuthRoute: typeof AuthRoute
   ChatRoute: typeof ChatRoute
+  DemoRoute: typeof DemoRoute
   DiscoverRoute: typeof DiscoverRoute
   DownloadRoute: typeof DownloadRoute
   FriendsRoute: typeof FriendsRoute
@@ -397,6 +410,13 @@ declare module '@tanstack/react-router' {
       path: '/chat'
       fullPath: '/chat'
       preLoaderRoute: typeof ChatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/demo': {
+      id: '/demo'
+      path: '/demo'
+      fullPath: '/demo'
+      preLoaderRoute: typeof DemoRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/discover': {
@@ -542,6 +562,7 @@ const rootRouteChildren: RootRouteChildren = {
   AppRoute: AppRoute,
   AuthRoute: AuthRoute,
   ChatRoute: ChatRoute,
+  DemoRoute: DemoRoute,
   DiscoverRoute: DiscoverRoute,
   DownloadRoute: DownloadRoute,
   FriendsRoute: FriendsRoute,
