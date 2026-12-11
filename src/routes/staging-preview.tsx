@@ -34,7 +34,10 @@ const tabs: Array<{ id: PreviewTab; label: string }> = [
 
 export const Route = createFileRoute("/staging-preview")({
   head: () =>
-    pageHead("Authenticated Synthetic Staging Preview", "Authorized, read-only synthetic Random Loop interface preview."),
+    pageHead(
+      "Authenticated Synthetic Staging Preview",
+      "Authorized, read-only synthetic Random Loop interface preview.",
+    ),
   component: StagingPreview,
 });
 
@@ -153,9 +156,7 @@ function StagingPreview() {
       <main className="grid min-h-dvh place-items-center bg-background px-4 py-10">
         <section className="w-full max-w-md rounded-3xl border border-border bg-card p-7 text-center">
           <LockKeyhole className="mx-auto h-9 w-9 text-muted-foreground" />
-          <h1 className="mt-4 font-display text-2xl font-bold">
-            Staging tester sign-in required
-          </h1>
+          <h1 className="mt-4 font-display text-2xl font-bold">Staging tester sign-in required</h1>
           <p className="mt-2 text-sm leading-6 text-muted-foreground">
             Sign in with your existing allowlisted Staging tester account. This static preview is
             separate from real member features and still follows the Staging preview eligibility
