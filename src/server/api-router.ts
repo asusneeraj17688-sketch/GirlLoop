@@ -1247,6 +1247,12 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         mode: "read_only",
         scope: ["home_preview", "own_profile", "safety_information"],
         ageVerified: currentUser.ageVerified === true,
+        profile: {
+          username: currentUser.username,
+          isGuest: currentUser.isGuest,
+          ageGroup: currentUser.ageGroup,
+          ageVerified: currentUser.ageVerified === true,
+        },
       });
     }
     if (

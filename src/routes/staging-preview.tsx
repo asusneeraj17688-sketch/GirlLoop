@@ -15,6 +15,13 @@ import { pageHead } from "@/lib/seo";
 
 type PreviewTab = "home" | "guest" | "text" | "video" | "account" | "safety";
 type PreviewState = "checking" | "enabled" | "disabled";
+type PreviewAuthState = "checking" | "authorized" | "unauthorized";
+type OwnPreviewProfile = {
+  username: string;
+  isGuest: boolean;
+  ageGroup: string;
+  ageVerified: boolean;
+};
 
 const tabs: Array<{ id: PreviewTab; label: string }> = [
   { id: "home", label: "Home" },
@@ -27,37 +34,81 @@ const tabs: Array<{ id: PreviewTab; label: string }> = [
 
 export const Route = createFileRoute("/staging-preview")({
   head: () =>
-    pageHead("Synthetic Staging Preview", "Static, synthetic-only Random Loop interface preview."),
+    pageHead(
+      "Authenticated Synthetic Staging Preview",
+      "Authorized, read-only synthetic Random Loop interface preview.",
+    ),
   component: StagingPreview,
 });
 
 function StagingPreview() {
   const [availability, setAvailability] = useState<PreviewState>("checking");
+  const [authState, setAuthState] = useState<PreviewAuthState>("checking");
+  const [ownProfile, setOwnProfile] = useState<OwnPreviewProfile | null>(null);
   const [tab, setTab] = useState<PreviewTab>("home");
 
   useEffect(() => {
     let active = true;
-    void fetch("/api/staging/preview-mode", {
-      credentials: "omit",
-      cache: "no-store",
-      headers: { Accept: "application/json" },
-    })
-      .then(async (response) => {
-        if (!response.ok) return null;
-        return (await response.json()) as { enabled?: boolean; mode?: string };
-      })
-      .then((result) => {
-        if (active) {
-          setAvailability(
-            result?.enabled === true && result.mode === "synthetic_read_only"
-              ? "enabled"
-              : "disabled",
-          );
+    void (async () => {
+      try {
+        const modeResponse = await fetch("/api/staging/preview-mode", {
+          credentials: "omit",
+          cache: "no-store",
+          headers: { Accept: "application/json" },
+        });
+        const mode = modeResponse.ok
+          ? ((await modeResponse.json()) as { enabled?: boolean; mode?: string })
+          : null;
+        if (!active) return;
+        if (mode?.enabled !== true || mode.mode !== "synthetic_read_only") {
+          setAvailability("disabled");
+          return;
         }
-      })
-      .catch(() => {
-        if (active) setAvailability("disabled");
-      });
+        setAvailability("enabled");
+
+        const accessResponse = await fetch("/api/staging/preview-access", {
+          credentials: "include",
+          cache: "no-store",
+          headers: { Accept: "application/json" },
+        });
+        if (!active) return;
+        if (!accessResponse.ok) {
+          setAuthState("unauthorized");
+          return;
+        }
+        const access = (await accessResponse.json()) as {
+          allowed?: boolean;
+          mode?: string;
+          scope?: string[];
+          profile?: {
+            username?: unknown;
+            isGuest?: unknown;
+            ageGroup?: unknown;
+            ageVerified?: unknown;
+          };
+        };
+        if (
+          access.allowed !== true ||
+          access.mode !== "read_only" ||
+          !access.scope?.includes("own_profile") ||
+          !access.scope.includes("home_preview") ||
+          !access.profile
+        ) {
+          setAuthState("unauthorized");
+          return;
+        }
+        setOwnProfile({
+          username: typeof access.profile.username === "string" ? access.profile.username : "",
+          isGuest: access.profile.isGuest === true,
+          ageGroup:
+            typeof access.profile.ageGroup === "string" ? access.profile.ageGroup : "unknown",
+          ageVerified: access.profile.ageVerified === true,
+        });
+        setAuthState("authorized");
+      } catch {
+        if (active) setAuthState("unauthorized");
+      }
+    })();
     return () => {
       active = false;
     };
@@ -86,6 +137,40 @@ function StagingPreview() {
             className="mt-5 inline-flex items-center gap-2 text-sm font-semibold text-primary hover:underline"
           >
             <ArrowLeft className="h-4 w-4" /> Return to Random Loop
+          </Link>
+        </section>
+      </main>
+    );
+  }
+
+  if (authState === "checking") {
+    return (
+      <main className="grid min-h-dvh place-items-center bg-background px-4">
+        <p className="text-sm text-muted-foreground">Checking your authorized Staging session…</p>
+      </main>
+    );
+  }
+
+  if (authState !== "authorized" || !ownProfile) {
+    return (
+      <main className="grid min-h-dvh place-items-center bg-background px-4 py-10">
+        <section className="w-full max-w-md rounded-3xl border border-border bg-card p-7 text-center">
+          <LockKeyhole className="mx-auto h-9 w-9 text-muted-foreground" />
+          <h1 className="mt-4 font-display text-2xl font-bold">Staging tester sign-in required</h1>
+          <p className="mt-2 text-sm leading-6 text-muted-foreground">
+            Sign in with your existing allowlisted Staging tester account. This static preview is
+            separate from real member features and still follows the Staging preview eligibility
+            rule.
+          </p>
+          <Link
+            to="/auth"
+            search={{ next: "staging-preview" }}
+            className="mt-5 inline-flex min-h-11 items-center justify-center rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-primary-foreground"
+          >
+            Sign in to Staging
+          </Link>
+          <Link to="/" className="mt-4 block text-sm font-medium text-primary hover:underline">
+            Return to Random Loop
           </Link>
         </section>
       </main>
@@ -368,7 +453,41 @@ function StagingPreview() {
 
           {tab === "account" && (
             <article className="min-w-0 rounded-3xl border border-border bg-card p-6 sm:p-8">
-              <h1 className="font-display text-2xl font-bold">Create a permanent account</h1>
+              <div className="mb-5 rounded-2xl border border-border bg-background p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h1 className="font-display text-lg font-bold">Your Staging account</h1>
+                  <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs font-semibold text-emerald-300">
+                    Authenticated · read only
+                  </span>
+                </div>
+                <dl className="mt-3 grid gap-3 text-sm sm:grid-cols-2">
+                  <div>
+                    <dt className="text-xs text-muted-foreground">Account type</dt>
+                    <dd className="mt-1 font-semibold">
+                      {ownProfile.isGuest ? "Guest" : "Registered"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-muted-foreground">Username</dt>
+                    <dd className="mt-1 font-semibold">{ownProfile.username || "Not set"}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-muted-foreground">Declared age group</dt>
+                    <dd className="mt-1 font-semibold">{ownProfile.ageGroup}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-muted-foreground">Independent age verification</dt>
+                    <dd className="mt-1 font-semibold">
+                      {ownProfile.ageVerified ? "Verified" : "Not verified"}
+                    </dd>
+                  </div>
+                </dl>
+                <p className="mt-3 text-xs leading-5 text-muted-foreground">
+                  Only a limited summary of your own account is shown. No email, exact age, account
+                  ID, or other users' information is loaded.
+                </p>
+              </div>
+              <h2 className="font-display text-2xl font-bold">Create a permanent account</h2>
               <p className="mt-2 text-sm leading-6 text-muted-foreground">
                 The real Guest conversion flow links the existing Guest identity to a registered
                 account after server-side validation. This example form is non-functional and

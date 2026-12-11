@@ -9,10 +9,16 @@ const previewSource = readFileSync(
 const rootSource = readFileSync(resolve(process.cwd(), "src/routes/__root.tsx"), "utf8");
 
 describe("synthetic Staging preview isolation", () => {
-  it("uses only the cookie-free preview-mode signal and synthetic content", () => {
+  it("requires the server-issued authenticated Staging preview scope before rendering", () => {
     expect(previewSource).toContain("/api/staging/preview-mode");
     expect(previewSource).toContain('credentials: "omit"');
-    expect(previewSource).toContain('cache: "no-store"');
+    expect(previewSource).toContain("/api/staging/preview-access");
+    expect(previewSource).toContain('credentials: "include"');
+    expect(previewSource).toContain('"own_profile"');
+    expect(previewSource).toContain('"home_preview"');
+    expect(previewSource).toContain("Staging tester sign-in required");
+    expect(previewSource).toContain('search={{ next: "staging-preview" }}');
+    expect(previewSource).toContain("Your Staging account");
     expect(previewSource).not.toContain("useAuth");
     expect(previewSource).not.toContain("apiRequest");
     expect(previewSource).not.toContain("/api/auth/me");
