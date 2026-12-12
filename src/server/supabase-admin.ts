@@ -638,7 +638,29 @@ function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();
 }
 
-function throwDatabaseError(error: { code?: string; message?: string }, fallback: string): never {
+export function isPendingPremiumRequestDatabaseError(error: {
+  code?: string;
+  message?: string;
+}): boolean {
+  return (
+    (error.code === "P0001" &&
+      /Premium payment request is already pending/i.test(error.message ?? "")) ||
+    (error.code === "23505" &&
+      /girlloop_premium_utr_one_pending_per_user_idx/i.test(error.message ?? ""))
+  );
+}
+
+function throwDatabaseError(
+  error: { code?: string; message?: string; constraint?: string },
+  fallback: string,
+): never {
+  if (isPendingPremiumRequestDatabaseError(error)) {
+    throw new AppError(
+      409,
+      "You already have a Premium payment request waiting for review.",
+      "PAYMENT_REQUEST_PENDING",
+    );
+  }
   if (error.code === "P0001" && /UTR.*already been submitted/i.test(error.message ?? "")) {
     throw new AppError(
       409,
