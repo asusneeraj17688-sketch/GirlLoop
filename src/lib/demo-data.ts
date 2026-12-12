@@ -570,6 +570,20 @@ export function createDefaultPaymentBankSettings(): PaymentBankSettings {
       "Use NEFT/IMPS/RTGS only from a bank account in your own name and share the bank reference ID in support.",
     minTopupInr: 100,
     quickTopupAmounts: [100, 200, 500, 1000],
+    // Premium purchase remains disabled until an administrator verifies and enables UPI.
+    premiumEnabled: false,
+    premiumPriceInr: 99,
+    premiumDurationDays: 30,
+    premiumFeatures: {
+      advancedMatching: true,
+      interestConnections: true,
+      advancedFilters: true,
+      priorityConnections: true,
+      premiumBadge: true,
+      exclusiveChatThemes: true,
+      enhancedProfileCustomization: true,
+      prioritySupport: true,
+    },
     refundPolicyText: `Failed or declined paid group requests are automatically refunded to your ${BRAND_NAME} Wallet. Completed wallet transactions may be reviewed for refund by an admin.`,
     updatedAt: now,
   };

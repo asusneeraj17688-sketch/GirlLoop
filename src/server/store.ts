@@ -495,7 +495,7 @@ class GirlLoopStore {
     upiId: "",
     payeeName: "",
     qrImageUrl: null,
-    premiumEnabled: true,
+    premiumEnabled: false,
     features: {
       advancedMatching: true,
       interestConnections: true,
@@ -552,7 +552,8 @@ class GirlLoopStore {
         u.profileTheme = "default";
         return false;
       }
-      return this.premiumSettings.premiumEnabled && !u.isBanned && u.accountStatus === "active";
+      // Existing approved entitlements remain valid while new purchases are paused.
+      return !u.isBanned && u.accountStatus === "active";
     }
     return false;
   }
@@ -769,9 +770,9 @@ class GirlLoopStore {
       interests: target.privacySettings.interests ? [...target.interests] : [],
       sharedInterests,
       preferredLanguages: [...target.preferredLanguages],
-      isPremium: activePremium && this.premiumSettings.features.premiumBadge,
+      isPremium: activePremium && this.paymentBankSettings.premiumFeatures.premiumBadge,
       profileTheme:
-        activePremium && this.premiumSettings.features.enhancedProfileCustomization
+        activePremium && this.paymentBankSettings.premiumFeatures.enhancedProfileCustomization
           ? target.profileTheme
           : "default",
       online: showOnline ? this.isUserOnline(target.id) : false,
@@ -1872,7 +1873,8 @@ class GirlLoopStore {
       }
       if (
         patch.chatTheme !== "default" &&
-        (!this.isUserPremiumActive(user) || !this.premiumSettings.features.exclusiveChatThemes)
+        (!this.isUserPremiumActive(user) ||
+          !this.paymentBankSettings.premiumFeatures.exclusiveChatThemes)
       ) {
         throw new AppError(
           403,
@@ -1896,7 +1898,7 @@ class GirlLoopStore {
       if (
         patch.profileTheme !== "default" &&
         (!this.isUserPremiumActive(user) ||
-          !this.premiumSettings.features.enhancedProfileCustomization)
+          !this.paymentBankSettings.premiumFeatures.enhancedProfileCustomization)
       ) {
         throw new AppError(
           403,
@@ -2100,7 +2102,7 @@ class GirlLoopStore {
     const viewerIsPremium = this.isUserPremiumActive(user);
     if (
       usesAdvancedFilters &&
-      (!viewerIsPremium || !this.premiumSettings.features.advancedFilters)
+      (!viewerIsPremium || !this.paymentBankSettings.premiumFeatures.advancedFilters)
     ) {
       throw new AppError(
         403,
@@ -2132,15 +2134,19 @@ class GirlLoopStore {
     }
 
     const hasInterests =
-      user.interests.length > 0 && this.premiumSettings.features.interestConnections;
+      user.interests.length > 0 && this.paymentBankSettings.premiumFeatures.interestConnections;
     const summaries = eligible.map((other) => this.toSummary(user, other));
 
     summaries.sort((a, b) => {
-      if (viewerIsPremium && this.premiumSettings.features.advancedMatching && hasInterests) {
+      if (
+        viewerIsPremium &&
+        this.paymentBankSettings.premiumFeatures.advancedMatching &&
+        hasInterests
+      ) {
         const interestDiff = b.sharedInterests.length - a.sharedInterests.length;
         if (interestDiff !== 0) return interestDiff;
       }
-      if (this.premiumSettings.features.priorityConnections) {
+      if (this.paymentBankSettings.premiumFeatures.priorityConnections) {
         const premDiff = Number(b.isPremium) - Number(a.isPremium);
         if (premDiff !== 0) return premDiff;
       }
@@ -2180,7 +2186,10 @@ class GirlLoopStore {
     totalMatches: number;
   } {
     this.requireRegisteredUser(user);
-    if (!this.isUserPremiumActive(user) || !this.premiumSettings.features.interestConnections) {
+    if (
+      !this.isUserPremiumActive(user) ||
+      !this.paymentBankSettings.premiumFeatures.interestConnections
+    ) {
       throw new AppError(
         403,
         `Find People Who Share Your Interests requires an active Admin-approved ${BRAND_NAME} Premium membership.`,
@@ -3152,7 +3161,10 @@ class GirlLoopStore {
           "ADULT_ONLY_FEATURE",
         );
       }
-      if (!this.isUserPremiumActive(user) || !this.premiumSettings.features.advancedMatching) {
+      if (
+        !this.isUserPremiumActive(user) ||
+        !this.paymentBankSettings.premiumFeatures.advancedMatching
+      ) {
         throw new AppError(
           403,
           `Choosing a preferred category or 18+ age range requires an active ${BRAND_NAME} Premium membership.`,
@@ -4164,13 +4176,20 @@ class GirlLoopStore {
   // ==================== ₹99/MONTH PREMIUM SUBSCRIPTION & ADMIN CONTROLS ====================
 
   getPremiumSettings(): PremiumSettings {
+    const payment = this.paymentBankSettings;
+    const validUpiId = /^[A-Za-z0-9][A-Za-z0-9._-]{1,63}@[A-Za-z0-9][A-Za-z0-9.-]{1,31}$/.test(
+      payment.upiId,
+    );
+    const manualUpiReady = Boolean(payment.upiEnabled && validUpiId && payment.payeeName.trim());
     return {
       ...this.premiumSettings,
-      premiumEnabled: false,
-      upiId: "",
-      payeeName: "",
-      qrImageUrl: null,
-      features: { ...this.premiumSettings.features },
+      priceInr: payment.premiumPriceInr,
+      durationDays: payment.premiumDurationDays,
+      premiumEnabled: Boolean(payment.premiumEnabled && manualUpiReady),
+      upiId: manualUpiReady ? payment.upiId : "",
+      payeeName: manualUpiReady ? payment.payeeName : "",
+      qrImageUrl: manualUpiReady ? payment.qrImageUrl : null,
+      features: { ...payment.premiumFeatures },
     };
   }
 
@@ -4223,7 +4242,8 @@ class GirlLoopStore {
     },
   ): { request: PremiumPaymentRequest; user: UserProfile } {
     this.requireRegisteredUser(user);
-    if (!this.premiumSettings.premiumEnabled) {
+    const settings = this.getPremiumSettings();
+    if (!settings.premiumEnabled) {
       throw new AppError(
         403,
         "Premium subscriptions are temporarily paused by an administrator.",
@@ -4282,7 +4302,7 @@ class GirlLoopStore {
       username: user.username,
       email: user.email,
       utrNumber: cleanUtr,
-      amountInr: this.premiumSettings.priceInr,
+      amountInr: settings.priceInr,
       kind,
       paymentApp: (input.paymentApp ?? "UPI").trim().slice(0, 40) || "UPI",
       status: "pending",
@@ -4328,7 +4348,7 @@ class GirlLoopStore {
 
     const now = new Date().toISOString();
     const isPriority =
-      this.isUserPremiumActive(user) && this.premiumSettings.features.prioritySupport;
+      this.isUserPremiumActive(user) && this.paymentBankSettings.premiumFeatures.prioritySupport;
 
     const ticket: PremiumSupportTicket = {
       id: crypto.randomUUID(),
@@ -4361,17 +4381,29 @@ class GirlLoopStore {
     this.requireAdmin(admin);
     if (patch.priceInr !== undefined) {
       const price = Math.round(Number(patch.priceInr));
-      if (!Number.isFinite(price) || price < 1 || price > 99999) {
+      if (
+        typeof patch.priceInr !== "number" ||
+        !Number.isInteger(price) ||
+        price < 1 ||
+        price > 99999
+      ) {
         throw new AppError(400, "Premium price must be between ₹1 and ₹99,999.", "INVALID_PRICE");
       }
       this.premiumSettings.priceInr = price;
+      this.paymentBankSettings.premiumPriceInr = price;
     }
     if (patch.durationDays !== undefined) {
       const days = Math.round(Number(patch.durationDays));
-      if (!Number.isFinite(days) || days < 1 || days > 365) {
+      if (
+        typeof patch.durationDays !== "number" ||
+        !Number.isInteger(days) ||
+        days < 1 ||
+        days > 365
+      ) {
         throw new AppError(400, "Duration must be between 1 and 365 days.", "INVALID_DURATION");
       }
       this.premiumSettings.durationDays = days;
+      this.paymentBankSettings.premiumDurationDays = days;
     }
     if (patch.upiId !== undefined) {
       const nextUpi = patch.upiId.trim().slice(0, 80);
@@ -4395,11 +4427,31 @@ class GirlLoopStore {
       this.paymentBankSettings.qrImageUrl = nextQr;
     }
     if (patch.premiumEnabled !== undefined) {
-      this.premiumSettings.premiumEnabled = Boolean(patch.premiumEnabled);
+      if (typeof patch.premiumEnabled !== "boolean") {
+        throw new AppError(400, "Premium enablement must be a boolean.", "INVALID_PREMIUM_ENABLED");
+      }
+      if (
+        patch.premiumEnabled &&
+        (!this.paymentBankSettings.upiEnabled ||
+          !this.paymentBankSettings.upiId ||
+          !this.paymentBankSettings.payeeName)
+      ) {
+        throw new AppError(
+          400,
+          "Configure and enable manual UPI before enabling Premium.",
+          "PREMIUM_UPI_REQUIRED",
+        );
+      }
+      this.premiumSettings.premiumEnabled = patch.premiumEnabled;
+      this.paymentBankSettings.premiumEnabled = patch.premiumEnabled;
     }
     if (patch.features) {
       this.premiumSettings.features = {
         ...this.premiumSettings.features,
+        ...patch.features,
+      };
+      this.paymentBankSettings.premiumFeatures = {
+        ...this.paymentBankSettings.premiumFeatures,
         ...patch.features,
       };
     }
@@ -4437,9 +4489,9 @@ class GirlLoopStore {
       target.premiumActivatedAt = new Date(nowMs).toISOString();
     }
     target.premiumStatus = "active";
-    target.premiumPlanName = `${BRAND_NAME} Premium (₹${this.premiumSettings.priceInr}/mo)`;
+    target.premiumPlanName = `${BRAND_NAME} Premium (₹${this.getPremiumSettings().priceInr}/mo)`;
     target.premiumExpiresAt = expiresAt;
-    target.isPremium = this.premiumSettings.premiumEnabled && !target.isBanned;
+    target.isPremium = !target.isBanned && target.accountStatus === "active";
   }
 
   reviewPremiumPaymentRequest(
@@ -4461,7 +4513,10 @@ class GirlLoopStore {
     const target = this.users.get(req.userId);
     if (target) {
       if (input.status === "approved") {
-        const days = Math.max(1, Math.round(input.extendDays ?? this.premiumSettings.durationDays));
+        const days = Math.max(
+          1,
+          Math.round(input.extendDays ?? this.getPremiumSettings().durationDays),
+        );
         this.applyPremiumExtension(target, days);
         this.maybeCreditReferralReward(target, req.utrNumber);
         this.pushNotification(target.id, {
@@ -4560,7 +4615,7 @@ class GirlLoopStore {
       target.premiumPlanName = `${BRAND_NAME} Premium (Staging Test)`;
       target.premiumExpiresAt = new Date(baseMs + days * 24 * 60 * 60 * 1000).toISOString();
       target.premiumAutoRenew = false;
-      target.isPremium = !target.isBanned;
+      target.isPremium = !target.isBanned && target.accountStatus === "active";
       this.pushNotification(target.id, {
         type: "premium_approved",
         title: "Premium test access activated",
@@ -4595,7 +4650,7 @@ class GirlLoopStore {
 
     const days = Math.max(
       1,
-      Math.min(365, Math.round(input.days ?? this.premiumSettings.durationDays)),
+      Math.min(365, Math.round(input.days ?? this.getPremiumSettings().durationDays)),
     );
 
     if (input.action === "revoke") {
@@ -4945,7 +5000,7 @@ class GirlLoopStore {
     }
 
     const advancedMatchingEnabled =
-      this.isUserPremiumActive(user) && this.premiumSettings.features.advancedMatching;
+      this.isUserPremiumActive(user) && this.paymentBankSettings.premiumFeatures.advancedMatching;
     const filters = this.resolveMatchFilters(user, {
       preferredGender: advancedMatchingEnabled
         ? (prefs?.preferredGender ?? user.preferredMatchGender)
@@ -5845,26 +5900,27 @@ class GirlLoopStore {
     idempotencyKey?: string,
   ): { user: UserProfile; transaction: WalletTransaction } {
     this.requireRegisteredUser(user);
-    if (!this.premiumSettings.premiumEnabled) {
+    const settings = this.getPremiumSettings();
+    if (!settings.premiumEnabled) {
       throw new AppError(403, "Premium subscriptions are currently paused.", "PREMIUM_PAUSED");
     }
-    const price = this.premiumSettings.priceInr;
+    const price = settings.priceInr;
     const ledgerRes = this.applyWalletLedger({
       userId: user.id,
       kind: "debit",
       purpose: "premium_purchase",
       amountInr: price,
       ...(idempotencyKey ? { idempotencyKey: `prem_${user.id}_${idempotencyKey}` } : {}),
-      description: `${BRAND_NAME} Premium (${this.premiumSettings.durationDays} days)`,
+      description: `${BRAND_NAME} Premium (${settings.durationDays} days)`,
     });
 
     if (!ledgerRes.deduplicated) {
-      this.applyPremiumExtension(user, this.premiumSettings.durationDays);
+      this.applyPremiumExtension(user, settings.durationDays);
       this.maybeCreditReferralReward(user, ledgerRes.tx.referenceId);
       this.pushNotification(user.id, {
         type: "premium_approved",
         title: `${BRAND_NAME} Premium activated`,
-        body: `₹${price} paid from Wallet. Premium is active for ${this.premiumSettings.durationDays} days.`,
+        body: `₹${price} paid from Wallet. Premium is active for ${settings.durationDays} days.`,
         targetUrl: "/premium",
       });
     }
@@ -6764,7 +6820,11 @@ class GirlLoopStore {
   }
 
   getPublicWebsiteConfig(): PublicWebsiteConfig {
-    const { bankAccountNumber: _secret, ...safePayment } = this.paymentBankSettings;
+    const {
+      bankAccountNumber: _secret,
+      premiumFeatures: _premiumFeatureFlags,
+      ...safePayment
+    } = this.paymentBankSettings;
     return {
       branding: { ...this.brandingSettings },
       chatExperience: {
@@ -6923,6 +6983,34 @@ class GirlLoopStore {
               (item): item is number => typeof item === "number" && Number.isFinite(item),
             )
           : createDefaultPaymentBankSettings().quickTopupAmounts;
+        const defaultPaymentSettings = createDefaultPaymentBankSettings();
+        const premiumPrice = Number(value["premiumPriceInr"]);
+        const premiumDuration = Number(value["premiumDurationDays"]);
+        this.paymentBankSettings.premiumEnabled = value["premiumEnabled"] === true;
+        this.paymentBankSettings.premiumPriceInr =
+          Number.isInteger(premiumPrice) && premiumPrice >= 1 && premiumPrice <= 99999
+            ? premiumPrice
+            : defaultPaymentSettings.premiumPriceInr;
+        this.paymentBankSettings.premiumDurationDays =
+          Number.isInteger(premiumDuration) && premiumDuration >= 1 && premiumDuration <= 365
+            ? premiumDuration
+            : defaultPaymentSettings.premiumDurationDays;
+        this.paymentBankSettings.premiumFeatures = { ...defaultPaymentSettings.premiumFeatures };
+        const premiumFeatures = value["premiumFeatures"];
+        if (
+          premiumFeatures &&
+          typeof premiumFeatures === "object" &&
+          !Array.isArray(premiumFeatures)
+        ) {
+          for (const key of Object.keys(defaultPaymentSettings.premiumFeatures) as Array<
+            keyof PremiumFeatureFlags
+          >) {
+            const featureValue = (premiumFeatures as Record<string, unknown>)[key];
+            if (typeof featureValue === "boolean") {
+              this.paymentBankSettings.premiumFeatures[key] = featureValue;
+            }
+          }
+        }
       } else if (section === "referral_config") {
         this.referralConfigSettings = {
           ...createDefaultReferralConfigSettings(),
@@ -7116,6 +7204,97 @@ class GirlLoopStore {
       this.verifySensitiveAuth(admin, confirmSecret);
     }
 
+    if (section === "payments_bank") {
+      const p = patch as Partial<PaymentBankSettings>;
+      if (p.upiId !== undefined) {
+        if (typeof p.upiId !== "string") {
+          throw new AppError(400, "Receiving UPI ID must be text.", "INVALID_UPI_ID");
+        }
+        const candidateUpiId = p.upiId.trim().slice(0, 80);
+        if (
+          candidateUpiId &&
+          !/^[A-Za-z0-9][A-Za-z0-9._-]{1,63}@[A-Za-z0-9][A-Za-z0-9.-]{1,31}$/.test(candidateUpiId)
+        ) {
+          throw new AppError(400, "Enter a valid receiving UPI ID.", "INVALID_UPI_ID");
+        }
+      }
+      if (p.payeeName !== undefined && typeof p.payeeName !== "string") {
+        throw new AppError(400, "UPI payee name must be text.", "INVALID_PAYEE_NAME");
+      }
+      if (p.qrImageUrl !== undefined) {
+        this.validateUploadedImageUrl(p.qrImageUrl, true);
+      }
+      if (p.upiEnabled !== undefined && typeof p.upiEnabled !== "boolean") {
+        throw new AppError(400, "UPI enablement must be a boolean.", "INVALID_UPI_ENABLED");
+      }
+      if (
+        p.premiumPriceInr !== undefined &&
+        (typeof p.premiumPriceInr !== "number" ||
+          !Number.isInteger(p.premiumPriceInr) ||
+          p.premiumPriceInr < 1 ||
+          p.premiumPriceInr > 99999)
+      ) {
+        throw new AppError(
+          400,
+          "Premium price must be between ₹1 and ₹99,999.",
+          "INVALID_PREMIUM_PRICE",
+        );
+      }
+      if (
+        p.premiumDurationDays !== undefined &&
+        (typeof p.premiumDurationDays !== "number" ||
+          !Number.isInteger(p.premiumDurationDays) ||
+          p.premiumDurationDays < 1 ||
+          p.premiumDurationDays > 365)
+      ) {
+        throw new AppError(
+          400,
+          "Premium duration must be between 1 and 365 days.",
+          "INVALID_PREMIUM_DURATION",
+        );
+      }
+      if (p.premiumEnabled !== undefined && typeof p.premiumEnabled !== "boolean") {
+        throw new AppError(400, "Premium enablement must be a boolean.", "INVALID_PREMIUM_ENABLED");
+      }
+      if (p.premiumFeatures !== undefined) {
+        if (
+          !p.premiumFeatures ||
+          typeof p.premiumFeatures !== "object" ||
+          Array.isArray(p.premiumFeatures)
+        ) {
+          throw new AppError(
+            400,
+            "Premium feature settings must be an object.",
+            "INVALID_PREMIUM_FEATURES",
+          );
+        }
+        const allowed = new Set(Object.keys(this.paymentBankSettings.premiumFeatures));
+        for (const [key, enabled] of Object.entries(p.premiumFeatures)) {
+          if (!allowed.has(key) || typeof enabled !== "boolean") {
+            throw new AppError(
+              400,
+              "Premium feature settings contain an invalid value.",
+              "INVALID_PREMIUM_FEATURES",
+            );
+          }
+        }
+      }
+      const nextUpiEnabled = p.upiEnabled ?? this.paymentBankSettings.upiEnabled;
+      const nextUpiId = p.upiId?.trim() ?? this.paymentBankSettings.upiId;
+      const nextPayeeName = p.payeeName?.trim() ?? this.paymentBankSettings.payeeName;
+      if (p.premiumEnabled === true) {
+        const validUpiId = /^[A-Za-z0-9][A-Za-z0-9._-]{1,63}@[A-Za-z0-9][A-Za-z0-9.-]{1,31}$/.test(
+          nextUpiId,
+        );
+        if (!nextUpiEnabled || !validUpiId || !nextPayeeName) {
+          throw new AppError(
+            400,
+            "Configure and enable a valid manual UPI receiving account before enabling Premium purchases.",
+            "PREMIUM_UPI_REQUIRED",
+          );
+        }
+      }
+    }
     const nowIso = new Date().toISOString();
     // Save prior snapshot before mutating so v1 is always restorable cleanly
     const alreadyHasInitial = this.settingsHistory.some(
@@ -7420,6 +7599,100 @@ class GirlLoopStore {
           )
           .slice(0, 6);
         if (valid.length > 0) this.paymentBankSettings.quickTopupAmounts = valid;
+      }
+      if (p.premiumPriceInr !== undefined) {
+        const price = Number(p.premiumPriceInr);
+        if (
+          typeof p.premiumPriceInr !== "number" ||
+          !Number.isInteger(price) ||
+          price < 1 ||
+          price > 99999
+        ) {
+          throw new AppError(
+            400,
+            "Premium price must be between ₹1 and ₹99,999.",
+            "INVALID_PREMIUM_PRICE",
+          );
+        }
+        this.paymentBankSettings.premiumPriceInr = price;
+      }
+      if (p.premiumDurationDays !== undefined) {
+        const days = Number(p.premiumDurationDays);
+        if (
+          typeof p.premiumDurationDays !== "number" ||
+          !Number.isInteger(days) ||
+          days < 1 ||
+          days > 365
+        ) {
+          throw new AppError(
+            400,
+            "Premium duration must be between 1 and 365 days.",
+            "INVALID_PREMIUM_DURATION",
+          );
+        }
+        this.paymentBankSettings.premiumDurationDays = days;
+      }
+      if (p.premiumFeatures !== undefined) {
+        if (
+          !p.premiumFeatures ||
+          typeof p.premiumFeatures !== "object" ||
+          Array.isArray(p.premiumFeatures)
+        ) {
+          throw new AppError(
+            400,
+            "Premium feature settings must be an object.",
+            "INVALID_PREMIUM_FEATURES",
+          );
+        }
+        const allowedKeys = Object.keys(this.paymentBankSettings.premiumFeatures) as Array<
+          keyof PremiumFeatureFlags
+        >;
+        const nextFeatures = { ...this.paymentBankSettings.premiumFeatures };
+        for (const [rawKey, enabled] of Object.entries(p.premiumFeatures)) {
+          if (
+            !allowedKeys.includes(rawKey as keyof PremiumFeatureFlags) ||
+            typeof enabled !== "boolean"
+          ) {
+            throw new AppError(
+              400,
+              "Premium feature settings contain an invalid value.",
+              "INVALID_PREMIUM_FEATURES",
+            );
+          }
+          nextFeatures[rawKey as keyof PremiumFeatureFlags] = enabled;
+        }
+        this.paymentBankSettings.premiumFeatures = nextFeatures;
+      }
+      if (p.premiumEnabled !== undefined) {
+        if (typeof p.premiumEnabled !== "boolean") {
+          throw new AppError(
+            400,
+            "Premium enablement must be a boolean.",
+            "INVALID_PREMIUM_ENABLED",
+          );
+        }
+        const enablePremium = p.premiumEnabled;
+        if (
+          enablePremium &&
+          (!this.paymentBankSettings.upiEnabled ||
+            !this.paymentBankSettings.upiId ||
+            !this.paymentBankSettings.payeeName)
+        ) {
+          throw new AppError(
+            400,
+            "Configure and enable a valid manual UPI receiving account before enabling Premium purchases.",
+            "PREMIUM_UPI_REQUIRED",
+          );
+        }
+        this.paymentBankSettings.premiumEnabled = enablePremium;
+      }
+      // Turning off or removing the receiving account automatically pauses Premium.
+      if (
+        !this.paymentBankSettings.upiEnabled ||
+        !this.paymentBankSettings.upiId ||
+        !this.paymentBankSettings.payeeName
+      ) {
+        this.paymentBankSettings.premiumEnabled = false;
       }
       if (p.refundPolicyText !== undefined) {
         this.paymentBankSettings.refundPolicyText = p.refundPolicyText.trim().slice(0, 600);

@@ -201,6 +201,11 @@ function Auth() {
             Email
             <input
               type="email"
+              name="email"
+              autoComplete="email"
+              inputMode="email"
+              autoCapitalize="none"
+              spellCheck={false}
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
@@ -211,6 +216,8 @@ function Auth() {
             Password
             <input
               type="password"
+              name="password"
+              autoComplete={signupMode ? "new-password" : "current-password"}
               required
               minLength={8}
               value={password}

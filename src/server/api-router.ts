@@ -1142,7 +1142,8 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         resolvedUser &&
         !resolvedUser.isGuest &&
         resolvedUser.role !== "admin" &&
-        resolvedUser.role !== "super_admin"
+        resolvedUser.role !== "super_admin" &&
+        !isAllowlistedStagingLoginEmail(resolvedUser.email)
       ) {
         resolvedUser = null;
       }

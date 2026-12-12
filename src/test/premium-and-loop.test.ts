@@ -1,8 +1,17 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppError, serverStore } from "@/server/store";
 
 describe("₹99/month Premium Membership, Feature Gating, Minor Safety, Admin Controls & Real Session Counts", () => {
-  afterEach(() => vi.unstubAllEnvs());
+  let savedPaymentSettings = structuredClone(serverStore.paymentBankSettings);
+
+  beforeEach(() => {
+    savedPaymentSettings = structuredClone(serverStore.paymentBankSettings);
+  });
+
+  afterEach(() => {
+    serverStore.paymentBankSettings = structuredClone(savedPaymentSettings);
+    vi.unstubAllEnvs();
+  });
   it("keeps stranger-video availability disabled pending safety approval", () => {
     const avail = serverStore.getRandomVideoAvailability(null);
     expect(avail.enabled).toBe(false);
@@ -72,6 +81,13 @@ describe("₹99/month Premium Membership, Feature Gating, Minor Safety, Admin Co
       AppError,
     );
     expect(() => serverStore.getDiscovery(member, { language: "Hindi" })).toThrowError(AppError);
+
+    // Configure a synthetic receiving account for this in-memory manual-UTR test.
+    // No real payment or persistent settings are created.
+    serverStore.paymentBankSettings.upiEnabled = true;
+    serverStore.paymentBankSettings.upiId = "premium-test@upi";
+    serverStore.paymentBankSettings.payeeName = "Synthetic Test Recipient";
+    serverStore.paymentBankSettings.premiumEnabled = true;
 
     // 4. Submitting a UTR puts account in PENDING (no fake Premium access!)
     const submission = serverStore.submitPremiumPaymentRequest(member, {

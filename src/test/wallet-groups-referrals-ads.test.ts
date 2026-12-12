@@ -176,9 +176,11 @@ describe("GirlLoop Wallet, Groups (₹15/₹10), Referrals (₹20), Ads, QR Uplo
     const previousUpiEnabled = serverStore.paymentBankSettings.upiEnabled;
     const previousUpiId = serverStore.paymentBankSettings.upiId;
     const previousPayeeName = serverStore.paymentBankSettings.payeeName;
+    const previousPremiumEnabled = serverStore.paymentBankSettings.premiumEnabled;
     serverStore.paymentBankSettings.upiEnabled = true;
     serverStore.paymentBankSettings.upiId = "premium-test@upi";
     serverStore.paymentBankSettings.payeeName = "GirlLoop Test Payee";
+    serverStore.paymentBankSettings.premiumEnabled = true;
 
     try {
       const account = serverStore.signup({
@@ -230,6 +232,7 @@ describe("GirlLoop Wallet, Groups (₹15/₹10), Referrals (₹20), Ads, QR Uplo
       serverStore.paymentBankSettings.upiEnabled = previousUpiEnabled;
       serverStore.paymentBankSettings.upiId = previousUpiId;
       serverStore.paymentBankSettings.payeeName = previousPayeeName;
+      serverStore.paymentBankSettings.premiumEnabled = previousPremiumEnabled;
     }
   });
 
