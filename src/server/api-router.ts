@@ -124,6 +124,8 @@ import {
   setPersistentAccountBan,
   createPersistentReferralClaim,
   getPersistentReferralRecordsForUser,
+  listPersistentReferralRecordsForAdmin,
+  reversePersistentReferralReward,
   getPersistentWebsiteSettings,
   updatePersistentWebsiteSettings,
 } from "./supabase-admin";
@@ -2837,6 +2839,10 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         : isPersistentAuthConfigured() && canSeeFinance
           ? await listPersistentPremiumPaymentRequests()
           : overview.premiumRequests;
+      const durableReferrals =
+        isPersistentAuthConfigured() && canSeeFinance
+          ? await listPersistentReferralRecordsForAdmin()
+          : overview.referrals;
       const approvedPremiumRequests = durablePremiumRequests.filter(
         (item) => item.status === "approved",
       );
@@ -2850,10 +2856,11 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       return jsonResponse({
         ...overview,
         premiumRequests: durablePremiumRequests,
+        referrals: durableReferrals,
         premiumStats,
         ...groupData,
         ...walletData,
-        envStatus: getSafeCallingEnvStatus(),
+        envStatus: getSafeCallingEnvStatus(serverStore.getCallingSettings()),
       });
     }
 
@@ -3055,7 +3062,18 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         status?: "approved" | "rejected";
         adminNotes?: string;
         extendDays?: number;
+        paymentVerified?: boolean;
       }>(request);
+      if (body.status !== "approved" && body.status !== "rejected") {
+        throw new AppError(400, "Choose an approval or rejection status.", "INVALID_REVIEW_STATUS");
+      }
+      if (body.status === "approved" && body.paymentVerified !== true) {
+        throw new AppError(
+          400,
+          "Independently verify the payment in the receiving account before approving this request.",
+          "PAYMENT_VERIFICATION_REQUIRED",
+        );
+      }
       if (isStagingTesterModeEnabled()) {
         throw new AppError(
           403,
@@ -3071,11 +3089,12 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
           ...(body.adminNotes !== undefined ? { adminNotes: body.adminNotes } : {}),
           extendDays: body.extendDays ?? serverStore.getPremiumSettings().durationDays,
           adminEmail: currentUser.email,
+          paymentVerified: body.paymentVerified === true,
         });
         return jsonResponse(result);
       }
       const result = serverStore.reviewPremiumPaymentRequest(currentUser, reqId, {
-        status: body.status === "approved" ? "approved" : "rejected",
+        status: body.status,
         ...(body.adminNotes !== undefined ? { adminNotes: body.adminNotes } : {}),
         ...(body.extendDays !== undefined ? { extendDays: body.extendDays } : {}),
       });
@@ -3211,9 +3230,14 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     );
     if (method === "POST" && creditReviewMatch && creditReviewMatch[1]) {
       serverStore.requireAdmin(currentUser);
-      const body = await readJson<{ status?: "approved" | "rejected"; adminNote?: string }>(
-        request,
-      );
+      const body = await readJson<{
+        status?: "approved" | "rejected";
+        adminNote?: string;
+        paymentVerified?: boolean;
+      }>(request);
+      if (body.status !== "approved" && body.status !== "rejected") {
+        throw new AppError(400, "Choose an approval or rejection status.", "INVALID_REVIEW_STATUS");
+      }
       const requestId = decodeURIComponent(creditReviewMatch[1]);
       if (isStagingTestWalletRequestId(requestId)) {
         if (!isStagingTestCreditModeEnabled()) {
@@ -3235,11 +3259,19 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
           "STAGING_TEST_WALLET_ISOLATED",
         );
       }
+      if (body.status === "approved" && body.paymentVerified !== true) {
+        throw new AppError(
+          400,
+          "Independently verify the payment in the receiving account before approving this request.",
+          "PAYMENT_VERIFICATION_REQUIRED",
+        );
+      }
       const result = await reviewWalletCreditRequest({
         requestId,
         approve: body.status === "approved",
         ...(body.adminNote !== undefined ? { adminNote: body.adminNote } : {}),
         adminEmail: currentUser.email,
+        paymentVerified: body.paymentVerified === true,
       });
       return jsonResponse(result);
     }
@@ -3283,6 +3315,15 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       const body = await readJson<{ reason?: string }>(request).catch(() => ({
         reason: "Reversed by administrator",
       }));
+      if (isPersistentAuthConfigured()) {
+        serverStore.requireAdmin(currentUser);
+        const result = await reversePersistentReferralReward({
+          referralId,
+          reason: body.reason ?? "Reversed by administrator",
+          adminEmail: currentUser.email,
+        });
+        return jsonResponse(result);
+      }
       return jsonResponse({
         referral: serverStore.adminReverseReferralReward(
           currentUser,

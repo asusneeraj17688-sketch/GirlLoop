@@ -217,13 +217,30 @@ describe("GirlLoop Wallet, Groups (₹15/₹10), Referrals (₹20), Ads, QR Uplo
       expect(secondRequest.status).toBe(409);
       expect(secondRequest.data.code).toBe("PAYMENT_REQUEST_PENDING");
 
+      const adminToken = ensureAdminToken();
+      const unverifiedApproval = await apiJson<{ code: string }>(
+        "/api/admin/premium-requests/" + encodeURIComponent(submitted.data.request.id),
+        {
+          method: "PATCH",
+          token: adminToken,
+          body: { status: "approved", adminNotes: "UTR supplied but not verified." },
+        },
+      );
+      expect(unverifiedApproval.status).toBe(400);
+      expect(unverifiedApproval.data.code).toBe("PAYMENT_VERIFICATION_REQUIRED");
+      expect(serverStore.requireUser(account.token).premiumStatus).toBe("pending");
+
       const reviewed = await apiJson<{
         request: { status: string };
         targetUser: { isPremium: boolean };
       }>("/api/admin/premium-requests/" + encodeURIComponent(submitted.data.request.id), {
         method: "PATCH",
-        token: ensureAdminToken(),
-        body: { status: "approved", adminNotes: "Payment checked in receiving account." },
+        token: adminToken,
+        body: {
+          status: "approved",
+          paymentVerified: true,
+          adminNotes: "Payment checked in receiving account.",
+        },
       });
       expect(reviewed.status).toBe(200);
       expect(reviewed.data.request.status).toBe("approved");
@@ -262,6 +279,19 @@ describe("GirlLoop Wallet, Groups (₹15/₹10), Referrals (₹20), Ads, QR Uplo
     });
     expect(malformedUtr.status).toBe(400);
     expect(malformedUtr.data.code).toBe("INVALID_UTR");
+  });
+
+  it("requires explicit independent receipt verification before wallet credit approval", async () => {
+    const rejected = await apiJson<{ code: string }>(
+      "/api/admin/wallet/credit-requests/00000000-0000-4000-8000-000000000001/review",
+      {
+        method: "POST",
+        token: ensureAdminToken(),
+        body: { status: "approved" },
+      },
+    );
+    expect(rejected.status).toBe(400);
+    expect(rejected.data.code).toBe("PAYMENT_VERIFICATION_REQUIRED");
   });
 
   it("shows community groups but pauses paid group creation and entry", async () => {
@@ -371,6 +401,16 @@ describe("GirlLoop Wallet, Groups (₹15/₹10), Referrals (₹20), Ads, QR Uplo
       { token: adultViewer.token },
     );
     expect(adultAds.data.placements.some((p) => p.id === adCreate.data.placement.id)).toBe(false);
+
+    // Active Premium suppresses the entire server ad response, not only a placement in the UI.
+    const adminUser = serverStore.requireUser(adminToken);
+    serverStore.adminManageUserPremium(adminUser, adultViewer.user.id, { action: "activate" });
+    const premiumAds = await apiJson<{ adsEnabled: boolean; placements: Array<{ id: string }> }>(
+      "/api/ads",
+      { token: adultViewer.token },
+    );
+    expect(premiumAds.data.adsEnabled).toBe(false);
+    expect(premiumAds.data.placements).toHaveLength(0);
 
     // App download settings reject non-https URL, accept https URL
     const badDl = await apiJson("/api/admin/download-settings", {

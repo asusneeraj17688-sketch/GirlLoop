@@ -6661,7 +6661,7 @@ class GirlLoopStore {
   // ==================== ADVERTISEMENT MANAGEMENT & SAFE RENDERING ====================
 
   getPublicAdConfig(viewer: StoredUser | null): AdConfig {
-    if (!this.adSettings.adsEnabled) {
+    if (!this.adSettings.adsEnabled || (viewer !== null && this.isUserPremiumActive(viewer))) {
       return {
         adsEnabled: false,
         providerMode: this.adSettings.providerMode,

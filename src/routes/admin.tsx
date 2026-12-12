@@ -97,6 +97,7 @@ import type {
   NotificationConfigSettings,
   PaymentBankSettings,
   PremiumFeatureFlags,
+  PremiumPaymentRequest,
   PremiumSettings,
   PremiumStats,
   PremiumSupportTicket,
@@ -402,6 +403,7 @@ function Admin() {
   const [callingSettings, setCallingSettings] = useState<CallingSettings | null>(null);
   const [moderationSettings, setModerationSettings] = useState<ModerationSettings | null>(null);
   const [premiumSettings, setPremiumSettings] = useState<PremiumSettings | null>(null);
+  const [premiumRequests, setPremiumRequests] = useState<PremiumPaymentRequest[]>([]);
   const [premiumTickets, setPremiumTickets] = useState<PremiumSupportTicket[]>([]);
   const [premiumStats, setPremiumStats] = useState<PremiumStats>({
     activePremiumUsers: 0,
@@ -556,6 +558,7 @@ function Admin() {
         callingSettings: CallingSettings;
         moderationSettings: ModerationSettings;
         premiumSettings: PremiumSettings;
+        premiumRequests: PremiumPaymentRequest[];
         premiumSupportTickets: PremiumSupportTicket[];
         premiumStats: PremiumStats;
         walletTransactions: WalletTransaction[];
@@ -581,6 +584,7 @@ function Admin() {
       setCallingSettings(data.callingSettings);
       setModerationSettings(data.moderationSettings);
       setPremiumSettings(data.premiumSettings);
+      setPremiumRequests(data.premiumRequests ?? []);
       setPremiumTickets(data.premiumSupportTickets);
       setPremiumStats(data.premiumStats);
       setWalletTransactions(data.walletTransactions ?? []);
@@ -1049,20 +1053,67 @@ function Admin() {
   };
 
   const reviewWalletCreditRequest = async (requestId: string, status: "approved" | "rejected") => {
+    if (
+      status === "approved" &&
+      !window.confirm(
+        "Before approval, inspect the receiving UPI/bank account and confirm the exact amount and payee. Do not approve based on the submitted UTR alone. Confirm only after the funds are actually received.",
+      )
+    ) {
+      return;
+    }
     try {
       await apiRequest(
         `/api/admin/wallet/credit-requests/${encodeURIComponent(requestId)}/review`,
         {
           method: "POST",
-          body: JSON.stringify({ status }),
+          body: JSON.stringify({ status, paymentVerified: status === "approved" }),
         },
       );
       toast.success(
-        status === "approved" ? "Wallet balance credited." : "Wallet credit request rejected.",
+        status === "approved"
+          ? "Verified wallet payment approved and credited."
+          : "Wallet credit request rejected.",
       );
       await Promise.all([loadOverview(), refreshMe()]);
     } catch (err) {
       toast.error(err instanceof ApiRequestError ? err.message : "Could not review request.");
+    }
+  };
+
+  const reviewPremiumPaymentRequest = async (
+    requestId: string,
+    status: "approved" | "rejected",
+  ) => {
+    if (
+      status === "approved" &&
+      !window.confirm(
+        "Before approval, inspect the receiving UPI/bank account and confirm the exact amount and payee. Do not approve based on the submitted UTR alone. Confirm only after the funds are actually received.",
+      )
+    ) {
+      return;
+    }
+    try {
+      await apiRequest(`/api/admin/premium-requests/${encodeURIComponent(requestId)}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          status,
+          paymentVerified: status === "approved",
+          adminNotes:
+            status === "approved"
+              ? "Manually verified against the receiving account."
+              : "Rejected by an administrator.",
+        }),
+      });
+      toast.success(
+        status === "approved"
+          ? "Verified Premium payment approved."
+          : "Premium payment request rejected.",
+      );
+      await Promise.all([loadOverview(), refreshMe()]);
+    } catch (err) {
+      toast.error(
+        err instanceof ApiRequestError ? err.message : "Could not review Premium request.",
+      );
     }
   };
 
@@ -2922,9 +2973,21 @@ function Admin() {
                         <span className="font-semibold text-foreground">
                           {serverEnvStatus.turnEnvConfigured
                             ? `Configured (${serverEnvStatus.turnProviderName})`
-                            : "Not configured (STUN-only fallback)"}
+                            : serverEnvStatus.turnDisabledByProviderMode
+                              ? "Disabled by STUN-only provider mode"
+                              : "Not configured (STUN-only fallback)"}
                         </span>
                       </li>
+                      {!serverEnvStatus.turnEnvConfigured &&
+                        !serverEnvStatus.turnDisabledByProviderMode &&
+                        (serverEnvStatus.turnMissingEnvironmentVariables ?? []).length > 0 && (
+                          <li className="break-words">
+                            Missing TURN configuration:{" "}
+                            <span className="font-mono text-foreground">
+                              {serverEnvStatus.turnMissingEnvironmentVariables?.join("; ")}
+                            </span>
+                          </li>
+                        )}
                       <li>
                         Payment webhook HMAC:{" "}
                         <span className="font-semibold text-foreground">
@@ -3397,6 +3460,69 @@ function Admin() {
                       </Panel>
                     </div>
                   </>
+                )}
+
+                {isAdmin && (
+                  <Panel title={`Premium Payment Requests (${premiumRequests.length})`}>
+                    {premiumRequests.length === 0 ? (
+                      <p className="text-sm text-muted-foreground">
+                        No Premium UTR requests have been submitted.
+                      </p>
+                    ) : (
+                      <ul className="divide-y divide-border text-sm">
+                        {premiumRequests.slice(0, 100).map((paymentRequest) => (
+                          <li key={paymentRequest.id} className="space-y-2 py-3">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <p className="font-medium">
+                                {paymentRequest.username} · {paymentRequest.kind} · ₹
+                                {paymentRequest.amountInr.toLocaleString("en-IN")}
+                              </p>
+                              <span className="rounded-full border border-border px-2 py-0.5 text-xs capitalize">
+                                {paymentRequest.status}
+                              </span>
+                            </div>
+                            <p className="break-all text-xs text-muted-foreground">
+                              {paymentRequest.email} · {paymentRequest.paymentApp} ·{" "}
+                              {new Date(paymentRequest.createdAt).toLocaleString("en-IN")}
+                            </p>
+                            <p className="text-xs text-muted-foreground">
+                              UTR:{" "}
+                              <span className="break-all font-mono">
+                                {paymentRequest.utrNumber}
+                              </span>
+                            </p>
+                            {paymentRequest.status === "pending" && (
+                              <div className="flex flex-wrap gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void reviewPremiumPaymentRequest(paymentRequest.id, "approved")
+                                  }
+                                  className="rounded-lg bg-gradient-brand px-3 py-1.5 text-xs font-semibold text-primary-foreground"
+                                >
+                                  Approve verified payment
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void reviewPremiumPaymentRequest(paymentRequest.id, "rejected")
+                                  }
+                                  className="rounded-lg border border-destructive/50 px-3 py-1.5 text-xs text-destructive hover:bg-destructive/15"
+                                >
+                                  Reject
+                                </button>
+                              </div>
+                            )}
+                            {paymentRequest.adminNotes && (
+                              <p className="text-xs text-muted-foreground">
+                                Admin note: {paymentRequest.adminNotes}
+                              </p>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </Panel>
                 )}
 
                 <Panel title={`Priority & Membership Support Tickets (${premiumTickets.length})`}>

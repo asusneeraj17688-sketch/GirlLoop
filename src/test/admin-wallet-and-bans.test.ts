@@ -148,7 +148,7 @@ describe("admin-approved wallet credits and persistent moderation", () => {
       {
         method: "POST",
         token: adminToken,
-        body: { status: "approved", adminNote: "Reviewed" },
+        body: { status: "approved", adminNote: "Reviewed", paymentVerified: true },
       },
     );
 
@@ -159,6 +159,7 @@ describe("admin-approved wallet credits and persistent moderation", () => {
       approve: true,
       adminNote: "Reviewed",
       adminEmail: "wallet_moderation_admin@example.com",
+      paymentVerified: true,
     });
   });
 

@@ -842,6 +842,9 @@ export type CallingEnvStatus = {
   supabaseConfigured: boolean;
   turnEnvConfigured: boolean;
   turnProviderName: string;
+  /** Missing names only; secret values are never returned to the browser. */
+  turnMissingEnvironmentVariables?: string[];
+  turnDisabledByProviderMode?: boolean;
   adminPasscodeConfigured: boolean;
   paymentGatewayMode: "disabled";
   paymentWebhookConfigured: boolean;

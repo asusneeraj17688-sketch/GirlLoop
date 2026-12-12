@@ -233,6 +233,30 @@ function WalletPage() {
                 </div>
               ) : (
                 <form onSubmit={submitRequest} className="space-y-3">
+                  {paymentSummary.quickTopupAmounts.length > 0 && (
+                    <div className="space-y-2">
+                      <p className="text-xs font-medium text-muted-foreground">
+                        Choose a recharge package
+                      </p>
+                      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                        {paymentSummary.quickTopupAmounts.map((packageAmount) => (
+                          <button
+                            key={packageAmount}
+                            type="button"
+                            aria-pressed={amount === String(packageAmount)}
+                            onClick={() => setAmount(String(packageAmount))}
+                            className={`rounded-lg border px-3 py-2 text-sm font-semibold transition-colors ${
+                              amount === String(packageAmount)
+                                ? "border-primary bg-primary/10 text-primary"
+                                : "border-border bg-background hover:bg-accent"
+                            }`}
+                          >
+                            ₹{packageAmount.toLocaleString("en-IN")}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                   <label className="block text-sm font-medium">
                     Amount (₹)
                     <input
