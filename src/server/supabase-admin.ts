@@ -639,6 +639,13 @@ function normalizeEmail(email: string): string {
 }
 
 function throwDatabaseError(error: { code?: string; message?: string }, fallback: string): never {
+  if (error.code === "P0001" && /UTR.*already been submitted/i.test(error.message ?? "")) {
+    throw new AppError(
+      409,
+      "This UTR / transaction reference has already been submitted.",
+      "DUPLICATE_UTR",
+    );
+  }
   if (error.code === "23505") {
     throw new AppError(409, error.message || "This request already exists.", "DUPLICATE_REQUEST");
   }
@@ -753,6 +760,60 @@ export async function getPersistentReferralRecordsForUser(
     .limit(500);
   if (error) throwDatabaseError(error, "Referral history could not be loaded.");
   return ((data ?? []) as DbReferral[]).map(mapPersistentReferral);
+}
+
+export async function listPersistentReferralRecordsForAdmin(
+  client: SupabaseClient = getSupabaseAdminClient(),
+): Promise<ReferralRecord[]> {
+  const { data, error } = await client
+    .from("girlloop_referrals")
+    .select("*")
+    .order("created_at", { ascending: false })
+    .limit(500);
+  if (error) throwDatabaseError(error, "Referral administration records could not be loaded.");
+  return ((data ?? []) as DbReferral[]).map(mapPersistentReferral);
+}
+
+export async function reversePersistentReferralReward(input: {
+  referralId: string;
+  reason: string;
+  adminEmail: string;
+}): Promise<{
+  referral: ReferralRecord;
+  balanceInr: number;
+  amountClawedBackInr: number;
+  deduplicated: boolean;
+}> {
+  if (!UUID_PATTERN.test(input.referralId)) {
+    throw new AppError(400, "The referral ID is invalid.", "INVALID_ID");
+  }
+  const reason = input.reason.trim();
+  if (reason.length < 3 || reason.length > 200) {
+    throw new AppError(
+      400,
+      "Provide a reversal reason between 3 and 200 characters.",
+      "INVALID_REASON",
+    );
+  }
+  const client = getSupabaseAdminClient();
+  const { data, error } = await client.rpc("gl_referral_reverse", {
+    p_referral_id: input.referralId,
+    p_reason: reason,
+    p_admin_email: normalizeEmail(input.adminEmail),
+  });
+  if (error) throwDatabaseError(error, "The referral reward could not be reversed.");
+  const result = data as {
+    referral: DbReferral;
+    balanceInr: number | string;
+    amountClawedBackInr: number | string;
+    deduplicated: boolean;
+  };
+  return {
+    referral: mapPersistentReferral(result.referral),
+    balanceInr: Number(result.balanceInr),
+    amountClawedBackInr: Number(result.amountClawedBackInr),
+    deduplicated: result.deduplicated === true,
+  };
 }
 
 export async function getPersistentWebsiteSettings(
@@ -1116,13 +1177,15 @@ export async function reviewWalletCreditRequest(input: {
   approve: boolean;
   adminNote?: string;
   adminEmail: string;
+  paymentVerified: boolean;
 }) {
   const client = getSupabaseAdminClient();
-  const { data, error } = await client.rpc("gl_wallet_review_credit_request", {
+  const { data, error } = await client.rpc("gl_wallet_review_credit_request_verified", {
     p_request_id: input.requestId,
     p_approve: input.approve,
     p_admin_note: input.adminNote?.trim() ?? "",
     p_admin_email: normalizeEmail(input.adminEmail),
+    p_payment_verified: input.paymentVerified,
   });
 
   if (error) throwDatabaseError(error, "The wallet request could not be reviewed.");
@@ -2491,14 +2554,16 @@ export async function reviewPersistentPremiumPaymentRequest(input: {
   adminNotes?: string;
   extendDays: number;
   adminEmail: string;
+  paymentVerified: boolean;
 }): Promise<{ request: PremiumPaymentRequest; targetUser: UserProfile | null }> {
   const client = getSupabaseAdminClient();
-  const { data, error } = await client.rpc("gl_premium_review_utr", {
+  const { data, error } = await client.rpc("gl_premium_review_utr_verified", {
     p_request_id: input.requestId,
     p_status: input.status,
     p_admin_notes: input.adminNotes ?? "",
     p_extend_days: input.extendDays,
     p_admin_email: normalizeEmail(input.adminEmail),
+    p_payment_verified: input.paymentVerified,
   });
   if (error) throwDatabaseError(error, "The premium payment request could not be reviewed.");
   const result = data as { request: DbPremiumUtrRequest; targetUser: UserProfile | null };

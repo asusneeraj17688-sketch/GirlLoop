@@ -708,11 +708,18 @@ export type PaymentBankSettings = {
   bankInstructions: string;
   minTopupInr: number;
   quickTopupAmounts: number[];
+  premiumEnabled: boolean;
+  premiumPriceInr: number;
+  premiumDurationDays: number;
+  premiumFeatures: PremiumFeatureFlags;
   refundPolicyText: string;
   updatedAt: string;
 };
 
-export type PaymentBankPublicSummary = Omit<PaymentBankSettings, "bankAccountNumber">;
+export type PaymentBankPublicSummary = Omit<
+  PaymentBankSettings,
+  "bankAccountNumber" | "premiumFeatures"
+>;
 
 export type ReferralConfigSettings = {
   enabled: boolean;
@@ -835,6 +842,9 @@ export type CallingEnvStatus = {
   supabaseConfigured: boolean;
   turnEnvConfigured: boolean;
   turnProviderName: string;
+  /** Missing names only; secret values are never returned to the browser. */
+  turnMissingEnvironmentVariables?: string[];
+  turnDisabledByProviderMode?: boolean;
   adminPasscodeConfigured: boolean;
   paymentGatewayMode: "disabled";
   paymentWebhookConfigured: boolean;

@@ -13,14 +13,14 @@ describe("age-appropriate application access", () => {
     expect(requiresIndependentAgeAssurance(profile)).toBe(false);
   });
 
-  it("keeps a self-declared adult profile gated until provider verification", () => {
+  it("allows ordinary account navigation after declaration but keeps adult social eligibility unverified", () => {
     const profile = {
       ageGroup: "adult" as const,
       ageVerified: false,
       ageDeclarationAt: "2026-12-10T12:00:00.000Z",
     };
 
-    expect(requiresAgeGate(profile)).toBe(true);
+    expect(requiresAgeGate(profile)).toBe(false);
     expect(requiresIndependentAgeAssurance(profile)).toBe(true);
   });
 

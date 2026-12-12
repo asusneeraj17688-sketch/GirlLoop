@@ -1,13 +1,35 @@
 import { useEffect, useRef, useState } from "react";
 import { ExternalLink, Megaphone } from "lucide-react";
+import { useAuth } from "@/context/AuthContext";
 import { apiRequest } from "@/lib/api-client";
 import type { AdConfig, AdPlacement, AdSlotLocation } from "@/lib/types";
 
 export function AdSlot({ slot, className = "" }: { slot: AdSlotLocation; className?: string }) {
+  const { user } = useAuth();
   const [placement, setPlacement] = useState<AdPlacement | null>(null);
+  const [premiumClock, setPremiumClock] = useState(() => Date.now());
   const trackedRef = useRef<Set<string>>(new Set());
+  const premiumExpiry = user?.premiumExpiresAt ? Date.parse(user.premiumExpiresAt) : 0;
+  const premiumActive = Boolean(
+    user?.isPremium && Number.isFinite(premiumExpiry) && premiumExpiry > premiumClock,
+  );
 
   useEffect(() => {
+    if (!user?.isPremium || !Number.isFinite(premiumExpiry) || premiumExpiry <= Date.now()) {
+      return;
+    }
+    const timeout = window.setTimeout(
+      () => setPremiumClock(Date.now()),
+      premiumExpiry - Date.now() + 25,
+    );
+    return () => window.clearTimeout(timeout);
+  }, [user?.isPremium, user?.premiumExpiresAt, premiumExpiry]);
+
+  useEffect(() => {
+    if (premiumActive) {
+      setPlacement(null);
+      return;
+    }
     let active = true;
     void apiRequest<AdConfig>("/api/ads")
       .then((cfg) => {
@@ -24,18 +46,18 @@ export function AdSlot({ slot, className = "" }: { slot: AdSlotLocation; classNa
     return () => {
       active = false;
     };
-  }, [slot]);
+  }, [slot, premiumActive]);
 
   useEffect(() => {
-    if (!placement) return;
+    if (!placement || premiumActive) return;
     if (trackedRef.current.has(placement.id)) return;
     trackedRef.current.add(placement.id);
     void apiRequest(`/api/ads/${encodeURIComponent(placement.id)}/impression`, {
       method: "POST",
     }).catch(() => {});
-  }, [placement]);
+  }, [placement, premiumActive]);
 
-  if (!placement) return null;
+  if (premiumActive || !placement) return null;
 
   const safeHref = placement.targetUrl.startsWith("https://") ? placement.targetUrl : "#";
 

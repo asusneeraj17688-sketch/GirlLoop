@@ -93,12 +93,18 @@ describe("allowlisted staging member capabilities", () => {
     });
     expect(created.status).toBe(201);
 
-    const loggedIn = await apiJson<{ user: { id: string } }>("/api/auth/login", {
+    const loggedIn = await apiJson<{ user: { id: string }; token: string }>("/api/auth/login", {
       method: "POST",
       body: { email, password: "StagingTestPassword123!" },
     });
     expect(loggedIn.status).toBe(200);
     expect(loggedIn.data.user.id).toBe(created.data.user.id);
+
+    const restored = await apiJson<{ user: { id: string } | null }>("/api/auth/me", {
+      token: loggedIn.data.token,
+    });
+    expect(restored.status).toBe(200);
+    expect(restored.data.user?.id).toBe(created.data.user.id);
   });
 
   it("exposes a read-only preview only to existing allowlisted Staging testers", async () => {
@@ -367,6 +373,12 @@ describe("allowlisted staging member capabilities", () => {
 
     expect(member.user.ageGroup).toBe("adult");
     expect(member.user.ageVerified).toBe(false);
+
+    const restored = await apiJson<{ user: { id: string } | null }>("/api/auth/me", {
+      token: member.token,
+    });
+    expect(restored.status).toBe(200);
+    expect(restored.data.user?.id).toBe(member.user.id);
 
     for (const path of [
       "/api/friends",

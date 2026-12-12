@@ -10,6 +10,8 @@ vi.mock("@/server/supabase-admin", () => ({
   assertAccountNotBanned: vi.fn(async () => undefined),
   createPersistentReferralClaim: vi.fn(async () => null),
   getPersistentReferralRecordsForUser: vi.fn(async () => []),
+  listPersistentReferralRecordsForAdmin: vi.fn(async () => []),
+  reversePersistentReferralReward: vi.fn(),
   getPersistentWebsiteSettings: vi.fn(async () => ({ settings: [], history: [] })),
   updatePersistentWebsiteSettings: vi.fn(async () => ({
     section: "branding",

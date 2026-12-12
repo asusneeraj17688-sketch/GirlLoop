@@ -1,8 +1,36 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { serverStore, AppError } from "@/server/store";
+import { getSafeCallingEnvStatus } from "@/server/ice-config";
 
 describe("Optional interests & Real-time calling backend", () => {
   afterEach(() => vi.unstubAllEnvs());
+
+  it("reports the exact missing TURN configuration names without exposing secret values", () => {
+    vi.stubEnv("TURN_SERVER_URLS", "");
+    vi.stubEnv("TURN_STATIC_SECRET", "");
+    vi.stubEnv("TURN_USERNAME", "");
+    vi.stubEnv("TURN_CREDENTIAL", "");
+
+    const missing = getSafeCallingEnvStatus();
+    expect(missing.turnEnvConfigured).toBe(false);
+    expect(missing.turnMissingEnvironmentVariables).toEqual([
+      "TURN_SERVER_URLS",
+      "TURN_STATIC_SECRET or both TURN_USERNAME and TURN_CREDENTIAL",
+    ]);
+    expect(JSON.stringify(missing)).not.toContain("test-secret");
+  });
+
+  it("recognizes a complete TURN environment without returning relay credentials", () => {
+    vi.stubEnv("TURN_SERVER_URLS", "turn:relay.example.test:3478");
+    vi.stubEnv("TURN_STATIC_SECRET", "test-secret-not-a-real-credential");
+    vi.stubEnv("TURN_USERNAME", "");
+    vi.stubEnv("TURN_CREDENTIAL", "");
+
+    const configured = getSafeCallingEnvStatus();
+    expect(configured.turnEnvConfigured).toBe(true);
+    expect(configured.turnMissingEnvironmentVariables).toEqual([]);
+    expect(JSON.stringify(configured)).not.toContain("test-secret-not-a-real-credential");
+  });
   it("allows registration and discovery with zero interests, and switches cleanly when interests are added", () => {
     const u1 = serverStore.signup({
       email: "opt1@example.com",

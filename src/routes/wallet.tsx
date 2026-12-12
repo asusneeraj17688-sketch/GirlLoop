@@ -48,6 +48,7 @@ function WalletPage() {
   const [loadingWallet, setLoadingWallet] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
 
   const loadWallet = useCallback(async () => {
     if (!user || user.isGuest) return;
@@ -90,6 +91,7 @@ function WalletPage() {
 
     setSubmitting(true);
     setError("");
+    setNotice("");
     try {
       await apiRequest("/api/wallet/credit-requests", {
         method: "POST",
@@ -101,6 +103,9 @@ function WalletPage() {
       });
       setReason("");
       setUtrNumber("");
+      setNotice(
+        "Your request was submitted and is pending administrator verification. Your wallet has not been credited.",
+      );
       await loadWallet();
     } catch (err) {
       setError(
@@ -228,6 +233,30 @@ function WalletPage() {
                 </div>
               ) : (
                 <form onSubmit={submitRequest} className="space-y-3">
+                  {paymentSummary.quickTopupAmounts.length > 0 && (
+                    <div className="space-y-2">
+                      <p className="text-xs font-medium text-muted-foreground">
+                        Choose a recharge package
+                      </p>
+                      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                        {paymentSummary.quickTopupAmounts.map((packageAmount) => (
+                          <button
+                            key={packageAmount}
+                            type="button"
+                            aria-pressed={amount === String(packageAmount)}
+                            onClick={() => setAmount(String(packageAmount))}
+                            className={`rounded-lg border px-3 py-2 text-sm font-semibold transition-colors ${
+                              amount === String(packageAmount)
+                                ? "border-primary bg-primary/10 text-primary"
+                                : "border-border bg-background hover:bg-accent"
+                            }`}
+                          >
+                            ₹{packageAmount.toLocaleString("en-IN")}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                   <label className="block text-sm font-medium">
                     Amount (₹)
                     <input
@@ -287,6 +316,14 @@ function WalletPage() {
                     {submitting ? "Submitting…" : "Submit for admin approval"}
                   </button>
                 </form>
+              )}
+              {notice && (
+                <p
+                  role="status"
+                  className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm"
+                >
+                  {notice}
+                </p>
               )}
               {error && (
                 <p

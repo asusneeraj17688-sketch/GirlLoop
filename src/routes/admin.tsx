@@ -97,6 +97,7 @@ import type {
   NotificationConfigSettings,
   PaymentBankSettings,
   PremiumFeatureFlags,
+  PremiumPaymentRequest,
   PremiumSettings,
   PremiumStats,
   PremiumSupportTicket,
@@ -402,6 +403,7 @@ function Admin() {
   const [callingSettings, setCallingSettings] = useState<CallingSettings | null>(null);
   const [moderationSettings, setModerationSettings] = useState<ModerationSettings | null>(null);
   const [premiumSettings, setPremiumSettings] = useState<PremiumSettings | null>(null);
+  const [premiumRequests, setPremiumRequests] = useState<PremiumPaymentRequest[]>([]);
   const [premiumTickets, setPremiumTickets] = useState<PremiumSupportTicket[]>([]);
   const [premiumStats, setPremiumStats] = useState<PremiumStats>({
     activePremiumUsers: 0,
@@ -556,6 +558,7 @@ function Admin() {
         callingSettings: CallingSettings;
         moderationSettings: ModerationSettings;
         premiumSettings: PremiumSettings;
+        premiumRequests: PremiumPaymentRequest[];
         premiumSupportTickets: PremiumSupportTicket[];
         premiumStats: PremiumStats;
         walletTransactions: WalletTransaction[];
@@ -581,6 +584,7 @@ function Admin() {
       setCallingSettings(data.callingSettings);
       setModerationSettings(data.moderationSettings);
       setPremiumSettings(data.premiumSettings);
+      setPremiumRequests(data.premiumRequests ?? []);
       setPremiumTickets(data.premiumSupportTickets);
       setPremiumStats(data.premiumStats);
       setWalletTransactions(data.walletTransactions ?? []);
@@ -967,21 +971,48 @@ function Admin() {
     premiumEnabled?: boolean;
     features?: Partial<PremiumFeatureFlags>;
   }) => {
-    try {
-      const res = await apiRequest<{ premiumSettings: PremiumSettings }>(
-        "/api/admin/premium-settings",
-        { method: "PATCH", body: JSON.stringify(patch) },
-      );
-      setPremiumSettings(res.premiumSettings);
-      await Promise.all([loadOverview(), refreshMe()]);
-      toast.success("Premium membership settings updated.");
-    } catch (err) {
-      toast.error(
-        err instanceof ApiRequestError ? err.message : "Could not update Premium config.",
-      );
-    }
+    const nextPaymentDraft: PaymentBankSettings = {
+      ...paymentDraft,
+      ...(patch.priceInr !== undefined ? { premiumPriceInr: patch.priceInr } : {}),
+      ...(patch.durationDays !== undefined ? { premiumDurationDays: patch.durationDays } : {}),
+      ...(patch.upiId !== undefined ? { upiId: patch.upiId } : {}),
+      ...(patch.payeeName !== undefined ? { payeeName: patch.payeeName } : {}),
+      ...(patch.qrImageUrl !== undefined ? { qrImageUrl: patch.qrImageUrl } : {}),
+      ...(patch.premiumEnabled !== undefined ? { premiumEnabled: patch.premiumEnabled } : {}),
+      ...(patch.features
+        ? { premiumFeatures: { ...paymentDraft.premiumFeatures, ...patch.features } }
+        : {}),
+    };
+    setPaymentDraft(nextPaymentDraft);
+    setConfirmSecretInput("");
+    setConfirmDialog({
+      title: "Save Premium settings",
+      description:
+        "This saves the Premium price and feature entitlements in the audited payment settings. Confirm with your account password or ADMIN_PASSCODE. Premium purchases can only be enabled when manual UPI is configured.",
+      actionLabel: "Save Premium settings",
+      onConfirm: async (secret) => {
+        await saveWebsiteSection(
+          "payments_bank",
+          {
+            upiEnabled: nextPaymentDraft.upiEnabled,
+            upiId: nextPaymentDraft.upiId,
+            upiLink: nextPaymentDraft.upiLink,
+            payeeName: nextPaymentDraft.payeeName,
+            qrImageUrl: nextPaymentDraft.qrImageUrl,
+            upiInstructions: nextPaymentDraft.upiInstructions,
+            gatewayEnabled: false,
+            bankTransferEnabled: false,
+            premiumEnabled: nextPaymentDraft.premiumEnabled,
+            premiumPriceInr: nextPaymentDraft.premiumPriceInr,
+            premiumDurationDays: nextPaymentDraft.premiumDurationDays,
+            premiumFeatures: nextPaymentDraft.premiumFeatures,
+          },
+          "Updated Premium membership settings",
+          secret,
+        );
+      },
+    });
   };
-
   const manageUserPremium = async (
     target: UserProfile,
     action: "activate" | "extend" | "revoke",
@@ -1022,20 +1053,67 @@ function Admin() {
   };
 
   const reviewWalletCreditRequest = async (requestId: string, status: "approved" | "rejected") => {
+    if (
+      status === "approved" &&
+      !window.confirm(
+        "Before approval, inspect the receiving UPI/bank account and confirm the exact amount and payee. Do not approve based on the submitted UTR alone. Confirm only after the funds are actually received.",
+      )
+    ) {
+      return;
+    }
     try {
       await apiRequest(
         `/api/admin/wallet/credit-requests/${encodeURIComponent(requestId)}/review`,
         {
           method: "POST",
-          body: JSON.stringify({ status }),
+          body: JSON.stringify({ status, paymentVerified: status === "approved" }),
         },
       );
       toast.success(
-        status === "approved" ? "Wallet balance credited." : "Wallet credit request rejected.",
+        status === "approved"
+          ? "Verified wallet payment approved and credited."
+          : "Wallet credit request rejected.",
       );
       await Promise.all([loadOverview(), refreshMe()]);
     } catch (err) {
       toast.error(err instanceof ApiRequestError ? err.message : "Could not review request.");
+    }
+  };
+
+  const reviewPremiumPaymentRequest = async (
+    requestId: string,
+    status: "approved" | "rejected",
+  ) => {
+    if (
+      status === "approved" &&
+      !window.confirm(
+        "Before approval, inspect the receiving UPI/bank account and confirm the exact amount and payee. Do not approve based on the submitted UTR alone. Confirm only after the funds are actually received.",
+      )
+    ) {
+      return;
+    }
+    try {
+      await apiRequest(`/api/admin/premium-requests/${encodeURIComponent(requestId)}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          status,
+          paymentVerified: status === "approved",
+          adminNotes:
+            status === "approved"
+              ? "Manually verified against the receiving account."
+              : "Rejected by an administrator.",
+        }),
+      });
+      toast.success(
+        status === "approved"
+          ? "Verified Premium payment approved."
+          : "Premium payment request rejected.",
+      );
+      await Promise.all([loadOverview(), refreshMe()]);
+    } catch (err) {
+      toast.error(
+        err instanceof ApiRequestError ? err.message : "Could not review Premium request.",
+      );
     }
   };
 
@@ -2315,6 +2393,7 @@ function Admin() {
                         setPaymentDraft((current) => ({
                           ...current,
                           upiEnabled: event.target.checked,
+                          ...(!event.target.checked ? { premiumEnabled: false } : {}),
                         }))
                       }
                       className="mt-0.5"
@@ -2327,6 +2406,77 @@ function Admin() {
                       </span>
                     </span>
                   </label>
+                  <div className="space-y-3 rounded-xl border border-amber-400/25 bg-amber-500/5 p-4">
+                    <div>
+                      <p className="font-medium">Premium package & manual UPI activation</p>
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        Premium remains paused by default. Enable it only after the receiving UPI
+                        details are correct and authorized. Every submitted UTR remains pending
+                        until an administrator checks the real transaction and approves it.
+                      </p>
+                    </div>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <label className="block text-sm">
+                        Premium price (₹)
+                        <input
+                          type="number"
+                          min={1}
+                          max={99999}
+                          step={1}
+                          value={paymentDraft.premiumPriceInr}
+                          onChange={(event) =>
+                            setPaymentDraft((current) => ({
+                              ...current,
+                              premiumPriceInr: Number(event.target.value),
+                            }))
+                          }
+                          className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2"
+                        />
+                      </label>
+                      <label className="block text-sm">
+                        Premium duration (days)
+                        <input
+                          type="number"
+                          min={1}
+                          max={365}
+                          step={1}
+                          value={paymentDraft.premiumDurationDays}
+                          onChange={(event) =>
+                            setPaymentDraft((current) => ({
+                              ...current,
+                              premiumDurationDays: Number(event.target.value),
+                            }))
+                          }
+                          className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2"
+                        />
+                      </label>
+                    </div>
+                    <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-border p-3 text-sm">
+                      <input
+                        type="checkbox"
+                        checked={paymentDraft.premiumEnabled}
+                        disabled={
+                          !paymentDraft.upiEnabled ||
+                          !paymentDraft.upiId.trim() ||
+                          !paymentDraft.payeeName.trim()
+                        }
+                        onChange={(event) =>
+                          setPaymentDraft((current) => ({
+                            ...current,
+                            premiumEnabled: event.target.checked,
+                          }))
+                        }
+                        className="mt-0.5"
+                      />
+                      <span>
+                        <span className="block font-medium">Enable Premium UTR requests</span>
+                        <span className="mt-1 block text-xs text-muted-foreground">
+                          Requires manual UPI enabled, a valid receiving UPI ID and a payee name.
+                          Disabling or removing the UPI recipient automatically pauses Premium.
+                        </span>
+                      </span>
+                    </label>
+                  </div>{" "}
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <p className="text-xs text-muted-foreground">
                       Gateway checkout and direct bank transfers remain disabled.
@@ -2337,10 +2487,10 @@ function Admin() {
                       onClick={() => {
                         setConfirmSecretInput("");
                         setConfirmDialog({
-                          title: "Save manual UPI settings",
+                          title: "Save payment and Premium settings",
                           description:
                             "Confirm this change with your account password or ADMIN_PASSCODE. Only enable the UPI account that you are authorized to receive payments into.",
-                          actionLabel: "Save UPI settings",
+                          actionLabel: "Save payment settings",
                           onConfirm: async (secret) => {
                             await saveWebsiteSection(
                               "payments_bank",
@@ -2351,10 +2501,14 @@ function Admin() {
                                 payeeName: paymentDraft.payeeName,
                                 qrImageUrl: paymentDraft.qrImageUrl,
                                 upiInstructions: paymentDraft.upiInstructions,
+                                premiumEnabled: paymentDraft.premiumEnabled,
+                                premiumPriceInr: paymentDraft.premiumPriceInr,
+                                premiumDurationDays: paymentDraft.premiumDurationDays,
+                                premiumFeatures: paymentDraft.premiumFeatures,
                                 gatewayEnabled: false,
                                 bankTransferEnabled: false,
                               },
-                              "Updated manual UPI payment settings",
+                              "Updated manual UPI and Premium settings",
                               secret,
                             );
                           },
@@ -2363,7 +2517,7 @@ function Admin() {
                       className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-brand px-5 py-2 text-xs font-semibold text-primary-foreground shadow-glow disabled:opacity-50"
                     >
                       <Save className="h-3.5 w-3.5" />
-                      {savingSection === "payments_bank" ? "Saving…" : "Save UPI settings"}
+                      {savingSection === "payments_bank" ? "Saving…" : "Save payment settings"}
                     </button>
                   </div>
                 </div>
@@ -2819,9 +2973,21 @@ function Admin() {
                         <span className="font-semibold text-foreground">
                           {serverEnvStatus.turnEnvConfigured
                             ? `Configured (${serverEnvStatus.turnProviderName})`
-                            : "Not configured (STUN-only fallback)"}
+                            : serverEnvStatus.turnDisabledByProviderMode
+                              ? "Disabled by STUN-only provider mode"
+                              : "Not configured (STUN-only fallback)"}
                         </span>
                       </li>
+                      {!serverEnvStatus.turnEnvConfigured &&
+                        !serverEnvStatus.turnDisabledByProviderMode &&
+                        (serverEnvStatus.turnMissingEnvironmentVariables ?? []).length > 0 && (
+                          <li className="break-words">
+                            Missing TURN configuration:{" "}
+                            <span className="font-mono text-foreground">
+                              {serverEnvStatus.turnMissingEnvironmentVariables?.join("; ")}
+                            </span>
+                          </li>
+                        )}
                       <li>
                         Payment webhook HMAC:{" "}
                         <span className="font-semibold text-foreground">
@@ -3230,14 +3396,26 @@ function Admin() {
                     </div>
 
                     <div className="grid gap-5 lg:grid-cols-2">
-                      <Panel title="Premium purchases are paused">
+                      <Panel
+                        title={
+                          premiumSettings.premiumEnabled
+                            ? "Manual UPI Premium is enabled"
+                            : "Premium purchases are paused"
+                        }
+                      >
                         <p className="text-sm">
-                          Membership checkout is disabled. Random Loop does not collect UPI, QR,
-                          bank-transfer, or gateway payments.
+                          Current package: ₹{premiumSettings.priceInr} for{" "}
+                          {premiumSettings.durationDays} days.
                         </p>
                         <p className="mt-2 text-xs text-muted-foreground">
-                          Wallet balances are managed separately through administrator-approved
-                          credit requests and the audited balance ledger.
+                          Premium UTR requests remain pending until an administrator verifies the
+                          payment in the receiving account and approves the request. A submitted UTR
+                          never activates Premium by itself.
+                        </p>
+                        <p className="mt-2 text-xs text-muted-foreground">
+                          Configure the package and manual UPI recipient in the Payments tab.
+                          Premium automatically pauses when the receiving UPI method is disabled or
+                          removed.
                         </p>
                       </Panel>
 
@@ -3282,6 +3460,69 @@ function Admin() {
                       </Panel>
                     </div>
                   </>
+                )}
+
+                {isAdmin && (
+                  <Panel title={`Premium Payment Requests (${premiumRequests.length})`}>
+                    {premiumRequests.length === 0 ? (
+                      <p className="text-sm text-muted-foreground">
+                        No Premium UTR requests have been submitted.
+                      </p>
+                    ) : (
+                      <ul className="divide-y divide-border text-sm">
+                        {premiumRequests.slice(0, 100).map((paymentRequest) => (
+                          <li key={paymentRequest.id} className="space-y-2 py-3">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <p className="font-medium">
+                                {paymentRequest.username} · {paymentRequest.kind} · ₹
+                                {paymentRequest.amountInr.toLocaleString("en-IN")}
+                              </p>
+                              <span className="rounded-full border border-border px-2 py-0.5 text-xs capitalize">
+                                {paymentRequest.status}
+                              </span>
+                            </div>
+                            <p className="break-all text-xs text-muted-foreground">
+                              {paymentRequest.email} · {paymentRequest.paymentApp} ·{" "}
+                              {new Date(paymentRequest.createdAt).toLocaleString("en-IN")}
+                            </p>
+                            <p className="text-xs text-muted-foreground">
+                              UTR:{" "}
+                              <span className="break-all font-mono">
+                                {paymentRequest.utrNumber}
+                              </span>
+                            </p>
+                            {paymentRequest.status === "pending" && (
+                              <div className="flex flex-wrap gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void reviewPremiumPaymentRequest(paymentRequest.id, "approved")
+                                  }
+                                  className="rounded-lg bg-gradient-brand px-3 py-1.5 text-xs font-semibold text-primary-foreground"
+                                >
+                                  Approve verified payment
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void reviewPremiumPaymentRequest(paymentRequest.id, "rejected")
+                                  }
+                                  className="rounded-lg border border-destructive/50 px-3 py-1.5 text-xs text-destructive hover:bg-destructive/15"
+                                >
+                                  Reject
+                                </button>
+                              </div>
+                            )}
+                            {paymentRequest.adminNotes && (
+                              <p className="text-xs text-muted-foreground">
+                                Admin note: {paymentRequest.adminNotes}
+                              </p>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </Panel>
                 )}
 
                 <Panel title={`Priority & Membership Support Tickets (${premiumTickets.length})`}>

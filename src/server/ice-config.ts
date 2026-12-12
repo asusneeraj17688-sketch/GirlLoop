@@ -77,21 +77,33 @@ export function buildIceConfigForUser(
   };
 }
 
-export function getSafeCallingEnvStatus(): CallingEnvStatus {
+export function getSafeCallingEnvStatus(settings?: CallingSettings): CallingEnvStatus {
   const supabaseConfigured = Boolean(
     process.env["VITE_SUPABASE_URL"]?.trim() && process.env["VITE_SUPABASE_ANON_KEY"]?.trim(),
   );
   const envTurnUrls = parseCommaUrls(process.env["TURN_SERVER_URLS"]);
-  const hasCreds = Boolean(
-    process.env["TURN_STATIC_SECRET"]?.trim() ||
-    (process.env["TURN_USERNAME"]?.trim() && process.env["TURN_CREDENTIAL"]?.trim()),
+  const turnUrls = settings?.turnUrls.length ? settings.turnUrls : envTurnUrls;
+  const staticTurnSecret = Boolean(process.env["TURN_STATIC_SECRET"]?.trim());
+  const staticTurnPair = Boolean(
+    process.env["TURN_USERNAME"]?.trim() && process.env["TURN_CREDENTIAL"]?.trim(),
   );
+  const hasCreds = staticTurnSecret || staticTurnPair;
+  const turnDisabledByProviderMode = settings?.providerMode === "webrtc-stun-only";
+  const turnMissingEnvironmentVariables: string[] = [];
+  if (turnUrls.length === 0) turnMissingEnvironmentVariables.push("TURN_SERVER_URLS");
+  if (!hasCreds) {
+    turnMissingEnvironmentVariables.push(
+      "TURN_STATIC_SECRET or both TURN_USERNAME and TURN_CREDENTIAL",
+    );
+  }
   const paymentGatewayMode = "disabled" as const;
 
   return {
     supabaseConfigured,
-    turnEnvConfigured: envTurnUrls.length > 0 && hasCreds,
+    turnEnvConfigured: turnMissingEnvironmentVariables.length === 0 && !turnDisabledByProviderMode,
     turnProviderName: process.env["TURN_PROVIDER_NAME"]?.trim() || "unconfigured",
+    turnMissingEnvironmentVariables,
+    turnDisabledByProviderMode,
     adminPasscodeConfigured: Boolean(process.env["ADMIN_PASSCODE"]?.trim()),
     paymentGatewayMode,
     paymentWebhookConfigured: false,
