@@ -576,6 +576,7 @@ describe("persistent website settings", () => {
     expect(paymentHistory?.value).toEqual({});
     expect(JSON.stringify(result.data)).not.toContain(secretAccountNumber);
   });
+  // New paid entitlements require explicit manual UPI configuration; pending UTRs never activate Premium.
   it("persists Premium package settings and only enables purchases with a configured manual UPI recipient", async () => {
     const admin = makeSettingsAdmin();
     vi.mocked(secureAdmin.updatePersistentWebsiteSettings).mockClear();
