@@ -576,4 +576,125 @@ describe("persistent website settings", () => {
     expect(paymentHistory?.value).toEqual({});
     expect(JSON.stringify(result.data)).not.toContain(secretAccountNumber);
   });
+  // New paid entitlements require explicit manual UPI configuration; pending UTRs never activate Premium.
+  it("persists Premium package settings and only enables purchases with a configured manual UPI recipient", async () => {
+    const admin = makeSettingsAdmin();
+    vi.mocked(secureAdmin.updatePersistentWebsiteSettings).mockClear();
+
+    expect(serverStore.getPremiumSettings()).toMatchObject({
+      premiumEnabled: false,
+      priceInr: 99,
+      durationDays: 30,
+    });
+
+    const rejected = await apiJson<{ code: string }>("/api/admin/website-settings/payments_bank", {
+      method: "PATCH",
+      token: admin.token,
+      body: {
+        patch: { premiumEnabled: true },
+        note: "Reject Premium without a receiving account",
+        confirmSecret: "LongAdminPassword123!",
+      },
+    });
+    expect(rejected.status).toBe(400);
+    expect(rejected.data.code).toBe("PREMIUM_UPI_REQUIRED");
+    expect(secureAdmin.updatePersistentWebsiteSettings).not.toHaveBeenCalled();
+
+    const enabled = await apiJson<{
+      websiteConfig: {
+        paymentBank: {
+          upiEnabled: boolean;
+          upiId: string;
+          payeeName: string;
+          premiumEnabled: boolean;
+          premiumPriceInr: number;
+          premiumDurationDays: number;
+          premiumFeatures: { prioritySupport: boolean };
+          gatewayEnabled: boolean;
+          bankTransferEnabled: boolean;
+        };
+      };
+    }>("/api/admin/website-settings/payments_bank", {
+      method: "PATCH",
+      token: admin.token,
+      body: {
+        patch: {
+          upiEnabled: true,
+          upiId: "staging-test@upi",
+          payeeName: "Staging Test Recipient",
+          premiumEnabled: true,
+          premiumPriceInr: 149,
+          premiumDurationDays: 45,
+          premiumFeatures: { prioritySupport: false },
+          gatewayEnabled: true,
+          bankTransferEnabled: true,
+        },
+        note: "Configure manual UPI and Premium test package",
+        confirmSecret: "LongAdminPassword123!",
+      },
+    });
+
+    expect(enabled.status).toBe(200);
+    expect(enabled.data.websiteConfig.paymentBank).toMatchObject({
+      upiEnabled: true,
+      upiId: "staging-test@upi",
+      payeeName: "Staging Test Recipient",
+      premiumEnabled: true,
+      premiumPriceInr: 149,
+      premiumDurationDays: 45,
+      premiumFeatures: { prioritySupport: false },
+      gatewayEnabled: false,
+      bankTransferEnabled: false,
+    });
+    expect(persisted.settings).toEqual([
+      expect.objectContaining({
+        section: "payments_bank",
+        version: 2,
+        value: expect.objectContaining({
+          premiumEnabled: true,
+          premiumPriceInr: 149,
+          premiumDurationDays: 45,
+          premiumFeatures: expect.objectContaining({ prioritySupport: false }),
+          gatewayEnabled: false,
+          bankTransferEnabled: false,
+        }),
+      }),
+    ]);
+    expect(serverStore.getPremiumSettings()).toMatchObject({
+      premiumEnabled: true,
+      priceInr: 149,
+      durationDays: 45,
+      upiId: "staging-test@upi",
+      payeeName: "Staging Test Recipient",
+      features: { prioritySupport: false },
+    });
+
+    // Simulate a cold process restart and reload only the durable settings snapshot.
+    serverStore.hydratePersistentWebsiteSettings(emptySettings());
+    expect(serverStore.getPremiumSettings().premiumEnabled).toBe(false);
+    serverStore.hydratePersistentWebsiteSettings(structuredClone(persisted));
+    expect(serverStore.getPremiumSettings()).toMatchObject({
+      premiumEnabled: true,
+      priceInr: 149,
+      durationDays: 45,
+    });
+
+    const disabled = await apiJson<{
+      websiteConfig: { paymentBank: { upiEnabled: boolean; premiumEnabled: boolean } };
+    }>("/api/admin/website-settings/payments_bank", {
+      method: "PATCH",
+      token: admin.token,
+      body: {
+        patch: { upiEnabled: false },
+        note: "Disable UPI and pause Premium",
+        confirmSecret: "LongAdminPassword123!",
+      },
+    });
+    expect(disabled.status).toBe(200);
+    expect(disabled.data.websiteConfig.paymentBank).toMatchObject({
+      upiEnabled: false,
+      premiumEnabled: false,
+    });
+    expect(serverStore.getPremiumSettings().premiumEnabled).toBe(false);
+  });
 });

@@ -48,6 +48,7 @@ function WalletPage() {
   const [loadingWallet, setLoadingWallet] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
 
   const loadWallet = useCallback(async () => {
     if (!user || user.isGuest) return;
@@ -90,6 +91,7 @@ function WalletPage() {
 
     setSubmitting(true);
     setError("");
+    setNotice("");
     try {
       await apiRequest("/api/wallet/credit-requests", {
         method: "POST",
@@ -101,6 +103,9 @@ function WalletPage() {
       });
       setReason("");
       setUtrNumber("");
+      setNotice(
+        "Your request was submitted and is pending administrator verification. Your wallet has not been credited.",
+      );
       await loadWallet();
     } catch (err) {
       setError(
@@ -287,6 +292,14 @@ function WalletPage() {
                     {submitting ? "Submitting…" : "Submit for admin approval"}
                   </button>
                 </form>
+              )}
+              {notice && (
+                <p
+                  role="status"
+                  className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm"
+                >
+                  {notice}
+                </p>
               )}
               {error && (
                 <p
