@@ -93,7 +93,7 @@ describe("persistent app accounts and hashed sessions", () => {
     expect(snapshot).not.toBeNull();
     expect(snapshot?.profileData).not.toHaveProperty("passwordHash");
     expect(snapshot?.passwordHash).toBeTruthy();
-    expect(expiry).toBeGreaterThan(Date.now());
+    expect(Number(expiry)).toBeGreaterThan(Date.now());
 
     removeInMemoryAccount({
       id: created.user.id,
@@ -424,4 +424,129 @@ describe("persistent app accounts and hashed sessions", () => {
       signup.data.user.id,
     );
   });
+
+  it("persists a Guest session across a cold restore and converts it in place", async () => {
+    const guestResponse = await handleApiRequest(
+      new Request("https://girlloop.example/api/age/verify", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          age: 16,
+          name: "PersistentGuestRoundTrip",
+          gender: "female",
+          termsAccepted: true,
+        }),
+      }),
+    );
+
+    expect(guestResponse?.status).toBe(200);
+    const guestPayload = (await guestResponse?.json()) as {
+      user: { id: string; username: string; isGuest: boolean; ageVerified: boolean };
+    };
+    const cookie = guestResponse?.headers.get("set-cookie") ?? "";
+    const rawToken = cookie.match(/gl_session=([^;]+)/)?.[1];
+    expect(rawToken).toBeTruthy();
+    const token = decodeURIComponent(rawToken!);
+    const guestId = guestPayload.user.id;
+    const expiry = serverStore.getSessionExpiry(token);
+    const guestSnapshot = serverStore.getPersistentAccountSnapshot(guestId);
+
+    expect(guestPayload.user).toMatchObject({ isGuest: true, ageVerified: false });
+    expect(guestSnapshot).not.toBeNull();
+    expect(guestSnapshot?.passwordHash).toBeNull();
+    expect(guestSnapshot?.profileData).toMatchObject({
+      id: guestId,
+      email: "",
+      isGuest: true,
+      ageGroup: "teen",
+      ageVerified: false,
+    });
+    expect(Number(expiry)).toBeGreaterThan(Date.now());
+    expect(secureAdmin.persistPersistentAppSession).toHaveBeenCalledWith(
+      token,
+      guestId,
+      expect.any(String),
+    );
+
+    const savedGuestAccount = {
+      app_user_id: guestId,
+      email: "",
+      username: guestPayload.user.username,
+      password_hash: null,
+      is_guest: true,
+      profile_data: guestSnapshot!.profileData,
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    };
+    removeInMemoryAccount({
+      id: guestId,
+      email: "",
+      username: guestPayload.user.username,
+      token,
+    });
+    vi.mocked(secureAdmin.findPersistentAppSession).mockResolvedValue({
+      app_user_id: guestId,
+      expires_at: new Date(expiry!).toISOString(),
+      account: savedGuestAccount,
+    });
+
+    const restored = await apiJson<{
+      user: { id: string; isGuest: boolean; ageVerified: boolean } | null;
+    }>("/api/auth/me", { token });
+    expect(restored.status).toBe(200);
+    expect(restored.data.user).toMatchObject({
+      id: guestId,
+      isGuest: true,
+      ageVerified: false,
+    });
+
+    const converted = await apiJson<{
+      user: {
+        id: string;
+        email: string;
+        isGuest: boolean;
+        ageGroup: string;
+        ageVerified: boolean;
+      };
+      token: string;
+    }>("/api/auth/signup", {
+      method: "POST",
+      token,
+      body: {
+        email: "persistent-guest-conversion@example.test",
+        password: "LongTestPassword123!",
+        username: guestPayload.user.username,
+        termsAccepted: true,
+      },
+    });
+
+    expect(converted.status).toBe(201);
+    expect(converted.data.user).toMatchObject({
+      id: guestId,
+      email: "persistent-guest-conversion@example.test",
+      isGuest: false,
+      ageGroup: "teen",
+      ageVerified: false,
+    });
+    expect(converted.data.token).toBe(token);
+    expect(secureAdmin.persistPersistentAppAccount).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        passwordHash: expect.any(String),
+        profileData: expect.objectContaining({
+          id: guestId,
+          email: "persistent-guest-conversion@example.test",
+          isGuest: false,
+          ageGroup: "teen",
+          ageVerified: false,
+        }),
+      }),
+    );
+    expect(secureAdmin.persistPersistentAppSession).toHaveBeenLastCalledWith(
+      token,
+      guestId,
+      expect.any(String),
+    );
+  });
 });
+
+[executed on device: Neeraj-PC (219657e7-5196-4486-98c9-ee60c1241523)]
