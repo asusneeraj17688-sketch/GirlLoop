@@ -2978,6 +2978,14 @@ function Admin() {
                               : "Not configured (STUN-only fallback)"}
                         </span>
                       </li>
+                      {(serverEnvStatus.turnInvalidUrlCount ?? 0) > 0 && (
+                        <li>
+                          Invalid TURN URL entries:{" "}
+                          <span className="font-semibold text-foreground">
+                            {serverEnvStatus.turnInvalidUrlCount}
+                          </span>
+                        </li>
+                      )}
                       {!serverEnvStatus.turnEnvConfigured &&
                         !serverEnvStatus.turnDisabledByProviderMode &&
                         (serverEnvStatus.turnMissingEnvironmentVariables ?? []).length > 0 && (
@@ -3896,11 +3904,13 @@ function Admin() {
                             {isAdmin && (
                               <>
                                 <label className="inline-flex items-center gap-1 text-xs">
-                                  Fee ₹
+                                  Adult-group fee ₹
                                   <input
                                     type="number"
                                     min={0}
-                                    max={1000}
+                                    max={50000}
+                                    step={1}
+                                    disabled={g.ageSpace !== "adult"}
                                     value={groupFees[g.id] ?? String(g.entryFeeInr)}
                                     onChange={(e) =>
                                       setGroupFees((prev) => ({
@@ -3913,14 +3923,15 @@ function Admin() {
                                 </label>
                                 <button
                                   type="button"
+                                  disabled={g.ageSpace !== "adult"}
                                   onClick={() =>
                                     void updateGroupAdmin(g.id, {
                                       entryFeeInr: Number(groupFees[g.id] ?? g.entryFeeInr),
                                     })
                                   }
-                                  className="rounded-lg border border-border px-2.5 py-1 text-xs hover:bg-accent"
+                                  className="rounded-lg border border-border px-2.5 py-1 text-xs hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50"
                                 >
-                                  Save fee
+                                  {g.ageSpace === "adult" ? "Save fee" : "Teen Groups stay free"}
                                 </button>
                                 <button
                                   type="button"

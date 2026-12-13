@@ -31,6 +31,33 @@ describe("Optional interests & Real-time calling backend", () => {
     expect(configured.turnMissingEnvironmentVariables).toEqual([]);
     expect(JSON.stringify(configured)).not.toContain("test-secret-not-a-real-credential");
   });
+  it("rejects malformed TURN URL entries even when another relay URL is valid", () => {
+    vi.stubEnv("TURN_SERVER_URLS", "turn:relay.example.test:70000,https://not-a-turn-server.test");
+    vi.stubEnv("TURN_STATIC_SECRET", "not-a-real-secret");
+    vi.stubEnv("TURN_USERNAME", "");
+    vi.stubEnv("TURN_CREDENTIAL", "");
+
+    const status = getSafeCallingEnvStatus();
+    expect(status.turnEnvConfigured).toBe(false);
+    expect(status.turnInvalidUrlCount).toBe(2);
+    expect(status.turnMissingEnvironmentVariables).toContain("TURN_SERVER_URLS");
+    expect(JSON.stringify(status)).not.toContain("not-a-real-secret");
+  });
+
+  it("requires both static TURN username and credential when no shared secret is configured", () => {
+    vi.stubEnv("TURN_SERVER_URLS", "turn:relay.example.test:3478?transport=udp");
+    vi.stubEnv("TURN_STATIC_SECRET", "");
+    vi.stubEnv("TURN_USERNAME", "relay-user");
+    vi.stubEnv("TURN_CREDENTIAL", "");
+
+    const status = getSafeCallingEnvStatus();
+    expect(status.turnEnvConfigured).toBe(false);
+    expect(status.turnInvalidUrlCount).toBe(0);
+    expect(status.turnMissingEnvironmentVariables).toEqual([
+      "TURN_STATIC_SECRET or both TURN_USERNAME and TURN_CREDENTIAL",
+    ]);
+  });
+
   it("allows registration and discovery with zero interests, and switches cleanly when interests are added", () => {
     const u1 = serverStore.signup({
       email: "opt1@example.com",

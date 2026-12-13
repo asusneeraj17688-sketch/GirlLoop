@@ -498,6 +498,8 @@ export type CommunityGroup = {
   rules: string[];
   isOfficial: boolean;
   visibility: GroupVisibility;
+  /** The age-separated audience this Group belongs to. */
+  ageSpace?: AgeGroup;
   entryFeeInr: number;
   creationFeeInr: number;
   ownerUserId: string | null;
@@ -844,6 +846,8 @@ export type CallingEnvStatus = {
   turnProviderName: string;
   /** Missing names only; secret values are never returned to the browser. */
   turnMissingEnvironmentVariables?: string[];
+  /** Number of invalid TURN URL entries; raw server values are never returned. */
+  turnInvalidUrlCount?: number;
   turnDisabledByProviderMode?: boolean;
   adminPasscodeConfigured: boolean;
   paymentGatewayMode: "disabled";

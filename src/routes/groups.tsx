@@ -779,7 +779,9 @@ function GroupsPage() {
                           className="w-full rounded-lg bg-gradient-brand px-3 py-2 text-xs font-semibold text-primary-foreground shadow-glow"
                         >
                           {g.entryFeeInr > 0
-                            ? `Join Group · Pay ₹${g.entryFeeInr}`
+                            ? g.visibility === "private"
+                              ? `Request to Join · ₹${g.entryFeeInr} if approved`
+                              : `Join Group · Pay ₹${g.entryFeeInr}`
                             : "Join Group Free"}
                         </button>
                       )}
