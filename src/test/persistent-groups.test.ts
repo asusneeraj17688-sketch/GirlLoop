@@ -113,6 +113,9 @@ describe("persistent, age-separated community groups", () => {
       new Error("Unexpected reportPersistentGroup call"),
     );
     vi.mocked(secureAdmin.moderatePersistentGroup).mockResolvedValue(undefined);
+    vi.mocked(secureAdmin.adminUpdatePersistentGroup).mockRejectedValue(
+      new Error("Unexpected adminUpdatePersistentGroup call"),
+    );
   });
 
   afterEach(() => {
@@ -172,7 +175,7 @@ describe("persistent, age-separated community groups", () => {
     );
   });
 
-  it("rejects non-zero group fees instead of using the in-memory wallet", async () => {
+  it("does not allow Group creators to set fees reserved for Admin configuration", async () => {
     const owner = createAccount("PaidGroup");
     enableStoredSession(owner);
 
@@ -187,8 +190,38 @@ describe("persistent, age-separated community groups", () => {
     });
 
     expect(response.status).toBe(400);
-    expect(response.data.code).toBe("GROUP_FEES_DISABLED");
+    expect(response.data.code).toBe("ADMIN_CONFIGURED_FEE_REQUIRED");
     expect(secureAdmin.createPersistentGroup).not.toHaveBeenCalled();
+  });
+
+  it("allows an allowlisted Admin to configure a persistent adult Group INR fee", async () => {
+    const admin = createAccount("GroupFeeAdmin");
+    vi.stubEnv("ADMIN_EMAILS", admin.user.email);
+    serverStore.claimAdmin(serverStore.requireUser(admin.token));
+    enableStoredSession(admin);
+
+    const group = { ...groupFixture(admin.user.id), ageSpace: "adult" as const, entryFeeInr: 75 };
+    vi.mocked(secureAdmin.adminUpdatePersistentGroup).mockResolvedValue(group);
+
+    try {
+      const response = await apiJson<{ group: CommunityGroup }>("/api/admin/groups/" + group.id, {
+        method: "PATCH",
+        token: admin.token,
+        body: { entryFeeInr: 75 },
+      });
+
+      expect(response.status).toBe(200);
+      expect(response.data.group.entryFeeInr).toBe(75);
+      expect(secureAdmin.adminUpdatePersistentGroup).toHaveBeenCalledWith(
+        expect.objectContaining({
+          admin: expect.objectContaining({ id: admin.user.id, role: "admin" }),
+          groupId: group.id,
+          entryFeeInr: 75,
+        }),
+      );
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("keeps private group join requests pending in persistent storage", async () => {

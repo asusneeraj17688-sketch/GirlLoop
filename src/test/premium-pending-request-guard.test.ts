@@ -46,9 +46,9 @@ describe("persistent Premium pending-request guard", () => {
       /create unique index if not exists girlloop_premium_utr_one_pending_per_user_idx[\s\S]*?on public\.girlloop_premium_utr_requests\s*\(app_user_id\)[\s\S]*?where status = 'pending'/i,
     );
 
-    const accountLock = migrationSql.indexOf("where app_user_id = p_user_id\n  for update;");
-    const pendingCheck = migrationSql.indexOf("and r.status = 'pending'");
-    const insertRequest = migrationSql.indexOf("insert into public.girlloop_premium_utr_requests");
+    const accountLock = migrationSql.search(/where app_user_id = p_user_id\s+for update;/i);
+    const pendingCheck = migrationSql.search(/and r.status = 'pending'/i);
+    const insertRequest = migrationSql.search(/insert into public\.girlloop_premium_utr_requests/i);
 
     expect(accountLock).toBeGreaterThanOrEqual(0);
     expect(pendingCheck).toBeGreaterThan(accountLock);

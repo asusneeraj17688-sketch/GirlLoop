@@ -61,7 +61,13 @@ type DbWalletLedger = {
   app_user_id: string;
   username: string;
   kind: "credit" | "debit";
-  source: "admin_approved_request" | "admin_adjustment";
+  source:
+    | "admin_approved_request"
+    | "admin_adjustment"
+    | "premium_purchase"
+    | "referral_reward"
+    | "referral_reversal"
+    | "group_entry_fee";
   amount_inr: number | string;
   balance_after_inr: number | string;
   reason: string;
@@ -668,6 +674,16 @@ function throwDatabaseError(
       "DUPLICATE_UTR",
     );
   }
+  if (
+    error.code === "P0001" &&
+    /Insufficient Wallet balance for this Group entry fee/i.test(error.message ?? "")
+  ) {
+    throw new AppError(
+      402,
+      "Your Wallet balance is too low for this Group entry fee. Add funds or choose a free Group.",
+      "INSUFFICIENT_WALLET_BALANCE",
+    );
+  }
   if (error.code === "23505") {
     throw new AppError(409, error.message || "This request already exists.", "DUPLICATE_REQUEST");
   }
@@ -719,7 +735,16 @@ function mapLedger(row: DbWalletLedger): WalletTransaction {
     userId: row.app_user_id,
     username: row.username,
     kind: row.kind,
-    purpose: "admin_adjustment",
+    purpose:
+      row.source === "group_entry_fee"
+        ? "group_entry"
+        : row.source === "premium_purchase"
+          ? "premium_purchase"
+          : row.source === "referral_reward"
+            ? "referral_reward"
+            : row.source === "referral_reversal"
+              ? "refund"
+              : "admin_adjustment",
     amountInr: Number(row.amount_inr),
     status: "succeeded",
     referenceId: row.id,
@@ -1950,8 +1975,9 @@ function mapPersistentGroup(
     rules: Array.isArray(row.rules) ? row.rules : [],
     isOfficial: row.is_official,
     visibility: row.visibility,
-    entryFeeInr: 0,
-    creationFeeInr: 0,
+    ageSpace: row.age_space,
+    entryFeeInr: Number(row.entry_fee_inr ?? 0),
+    creationFeeInr: Number(row.creation_fee_inr ?? 0),
     ownerUserId: row.owner_user_id,
     ownerUsername: row.owner_user_id ? (ownerUsername ?? "Member") : "Random Loop Official",
     status: row.status,
@@ -2218,8 +2244,9 @@ export async function createPersistentGroup(input: {
     rules: created.rules ?? [],
     isOfficial: created.is_official,
     visibility: created.visibility,
-    entryFeeInr: 0,
-    creationFeeInr: 0,
+    ageSpace: created.age_space,
+    entryFeeInr: Number(created.entry_fee_inr ?? 0),
+    creationFeeInr: Number(created.creation_fee_inr ?? 0),
     ownerUserId: created.owner_user_id,
     ownerUsername: input.user.username,
     status: created.status,
@@ -2249,10 +2276,11 @@ export async function joinPersistentGroup(
   const groups = await listPersistentGroups(user);
   const group = groups.find((item) => item.id === groupId);
   if (!group) throw new AppError(404, "Group not found.", "GROUP_NOT_FOUND");
+  const wallet = user.email ? await getWalletOverviewData(user.email) : null;
   return {
     group,
     status: result.status,
-    walletBalanceInr: user.walletBalanceInr,
+    walletBalanceInr: wallet?.balanceInr ?? user.walletBalanceInr,
   };
 }
 
@@ -2361,13 +2389,21 @@ export async function adminUpdatePersistentGroup(input: {
     throw new AppError(403, "Administrator access is required.", "FORBIDDEN");
   }
   assertValidGroupId(input.groupId);
-  if (input.entryFeeInr !== undefined && Number(input.entryFeeInr) !== 0) {
-    throw new AppError(400, "Group fees are disabled. All groups are free.", "GROUP_FEES_DISABLED");
+  if (
+    input.entryFeeInr !== undefined &&
+    (!Number.isSafeInteger(input.entryFeeInr) || input.entryFeeInr < 0 || input.entryFeeInr > 50000)
+  ) {
+    throw new AppError(
+      400,
+      "Group entry fee must be a whole INR amount between ₹0 and ₹50,000.",
+      "INVALID_GROUP_ENTRY_FEE",
+    );
   }
   const client = getSupabaseAdminClient();
   const { error } = await client.rpc("gl_group_admin_update", {
     p_actor_user_id: input.admin.id,
     p_group_id: input.groupId,
+    p_entry_fee_inr: input.entryFeeInr ?? null,
     p_is_enabled: input.isEnabled ?? null,
     p_status: input.status ?? null,
   });

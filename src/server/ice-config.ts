@@ -8,12 +8,50 @@ import type {
 
 const DEFAULT_STUN_URLS = ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"];
 
-function parseCommaUrls(raw: string | undefined): string[] {
-  if (!raw) return [];
-  return raw
-    .split(",")
-    .map((item) => item.trim())
-    .filter((item) => /^(stun|stuns|turn|turns):/i.test(item));
+type ParsedIceUrlList = {
+  urls: string[];
+  invalidCount: number;
+};
+
+function isValidIceUrl(value: string): boolean {
+  const schemeMatch = value.match(/^(stun|stuns|turn|turns):(.+)$/i);
+  if (!schemeMatch?.[2]) return false;
+
+  const [authority, ...queryParts] = schemeMatch[2].split("?");
+  if (!authority || authority.includes("/") || /\s/.test(authority)) return false;
+
+  const authorityMatch = authority.match(
+    /^(?:[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?|\[[0-9a-f:]+\])(?::([0-9]{1,5}))?$/i,
+  );
+  if (!authorityMatch) return false;
+
+  const port = authorityMatch[1] ? Number(authorityMatch[1]) : null;
+  if (port !== null && (!Number.isInteger(port) || port < 1 || port > 65535)) {
+    return false;
+  }
+
+  if (queryParts.length > 1) return false;
+  if (queryParts.length === 1 && !/^transport=(udp|tcp)$/i.test(queryParts[0] ?? "")) {
+    return false;
+  }
+
+  return true;
+}
+
+function parseIceUrlList(raw: string | undefined): ParsedIceUrlList {
+  if (!raw?.trim()) return { urls: [], invalidCount: 0 };
+
+  const urls: string[] = [];
+  let invalidCount = 0;
+
+  for (const item of raw.split(",")) {
+    const value = item.trim();
+    if (!value) continue;
+    if (isValidIceUrl(value)) urls.push(value);
+    else invalidCount += 1;
+  }
+
+  return { urls, invalidCount };
 }
 
 function buildEphemeralTurnCredentials(userId: string, secret: string) {
@@ -29,18 +67,20 @@ export function buildIceConfigForUser(
   userId: string,
   settings: CallingSettings,
 ): IceConfigResponse {
-  const envStun = parseCommaUrls(process.env["ICE_STUN_URLS"]);
+  const settingsStun = parseIceUrlList(settings.stunUrls.join(","));
+  const envStun = parseIceUrlList(process.env["ICE_STUN_URLS"]);
   const stunUrls =
-    settings.stunUrls.length > 0
-      ? settings.stunUrls
-      : envStun.length > 0
-        ? envStun
+    settingsStun.urls.length > 0
+      ? settingsStun.urls
+      : envStun.urls.length > 0
+        ? envStun.urls
         : DEFAULT_STUN_URLS;
 
   const iceServers: IceServerEntry[] = stunUrls.map((url) => ({ urls: url }));
 
-  const envTurnUrls = parseCommaUrls(process.env["TURN_SERVER_URLS"]);
-  const turnUrls = settings.turnUrls.length > 0 ? settings.turnUrls : envTurnUrls;
+  const turnRaw =
+    settings.turnUrls.length > 0 ? settings.turnUrls.join(",") : process.env["TURN_SERVER_URLS"];
+  const turnUrls = parseIceUrlList(turnRaw).urls;
 
   const staticTurnSecret = process.env["TURN_STATIC_SECRET"]?.trim();
   const staticTurnUser = process.env["TURN_USERNAME"]?.trim();
@@ -81,8 +121,10 @@ export function getSafeCallingEnvStatus(settings?: CallingSettings): CallingEnvS
   const supabaseConfigured = Boolean(
     process.env["VITE_SUPABASE_URL"]?.trim() && process.env["VITE_SUPABASE_ANON_KEY"]?.trim(),
   );
-  const envTurnUrls = parseCommaUrls(process.env["TURN_SERVER_URLS"]);
-  const turnUrls = settings?.turnUrls.length ? settings.turnUrls : envTurnUrls;
+  const turnRaw = settings?.turnUrls.length
+    ? settings.turnUrls.join(",")
+    : process.env["TURN_SERVER_URLS"];
+  const parsedTurn = parseIceUrlList(turnRaw);
   const staticTurnSecret = Boolean(process.env["TURN_STATIC_SECRET"]?.trim());
   const staticTurnPair = Boolean(
     process.env["TURN_USERNAME"]?.trim() && process.env["TURN_CREDENTIAL"]?.trim(),
@@ -90,22 +132,25 @@ export function getSafeCallingEnvStatus(settings?: CallingSettings): CallingEnvS
   const hasCreds = staticTurnSecret || staticTurnPair;
   const turnDisabledByProviderMode = settings?.providerMode === "webrtc-stun-only";
   const turnMissingEnvironmentVariables: string[] = [];
-  if (turnUrls.length === 0) turnMissingEnvironmentVariables.push("TURN_SERVER_URLS");
+
+  if (parsedTurn.urls.length === 0 || parsedTurn.invalidCount > 0) {
+    turnMissingEnvironmentVariables.push("TURN_SERVER_URLS");
+  }
   if (!hasCreds) {
     turnMissingEnvironmentVariables.push(
       "TURN_STATIC_SECRET or both TURN_USERNAME and TURN_CREDENTIAL",
     );
   }
-  const paymentGatewayMode = "disabled" as const;
 
   return {
     supabaseConfigured,
     turnEnvConfigured: turnMissingEnvironmentVariables.length === 0 && !turnDisabledByProviderMode,
     turnProviderName: process.env["TURN_PROVIDER_NAME"]?.trim() || "unconfigured",
     turnMissingEnvironmentVariables,
+    turnInvalidUrlCount: parsedTurn.invalidCount,
     turnDisabledByProviderMode,
     adminPasscodeConfigured: Boolean(process.env["ADMIN_PASSCODE"]?.trim()),
-    paymentGatewayMode,
+    paymentGatewayMode: "disabled",
     paymentWebhookConfigured: false,
     adProviderConfigured: Boolean(process.env["AD_PROVIDER_CLIENT_ID"]?.trim()),
   };

@@ -2562,11 +2562,11 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
         idempotencyKey?: string;
       }>(request);
       if (isPersistentAuthConfigured()) {
-        if (Number(body.entryFeeInr ?? 0) !== 0) {
+        if (body.entryFeeInr !== undefined && Number(body.entryFeeInr) !== 0) {
           throw new AppError(
             400,
-            "Group fees are disabled. All groups are free.",
-            "GROUP_FEES_DISABLED",
+            "Only an administrator can set a Group entry fee after the Group is created.",
+            "ADMIN_CONFIGURED_FEE_REQUIRED",
           );
         }
         const result = await createPersistentGroup({
