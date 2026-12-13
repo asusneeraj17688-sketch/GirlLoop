@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 const migrationPath = resolve(
   process.cwd(),
-  "supabase/migrations/20261213075441_paid_group_inr_accounting.sql",
+  "supabase/migrations/20261213081251_paid_group_inr_accounting.sql",
 );
 const migrationSql = readFileSync(migrationPath, "utf8");
 
