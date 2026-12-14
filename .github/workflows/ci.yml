@@ -1,0 +1,39 @@
+name: GirlLoop CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main, safe-production-hardening]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: girlloop-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install locked dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Lint
+        run: bun run lint
+
+      # Generate TanStack's route tree before route-matching tests run.
+      - name: Production build
+        run: bun run build
+
+      - name: Unit tests
+        run: bun run test
