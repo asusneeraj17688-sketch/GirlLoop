@@ -9,26 +9,27 @@ const migrationSql = readFileSync(
   ),
   "utf8",
 );
+const executableSql = migrationSql.replace(/^--.*$/gm, "");
 
 describe("stranger-chat database access remains disabled", () => {
   it("revokes backend and browser-role privileges from every stranger-chat table", () => {
-    expect(migrationSql).toMatch(/c\.relname like 'girlloop_random_chat_%'/i);
-    expect(migrationSql).toMatch(
+    expect(executableSql).toMatch(/c\.relname like 'girlloop_random_chat_%'/i);
+    expect(executableSql).toMatch(
       /revoke all privileges on table %s from public, anon, authenticated, service_role/i,
     );
   });
 
   it("revokes direct execution of every stranger-chat RPC and helper", () => {
-    expect(migrationSql).toMatch(/p\.proname like 'gl_random_chat_%'/i);
-    expect(migrationSql).toMatch(
+    expect(executableSql).toMatch(/p\.proname like 'gl_random_chat_%'/i);
+    expect(executableSql).toMatch(
       /revoke execute on function %s from public, anon, authenticated, service_role/i,
     );
   });
 
   it("preserves the database objects and existing Friends-only calling path", () => {
-    expect(migrationSql).not.toMatch(/drop\s+(table|function)/i);
-    expect(migrationSql).not.toContain("girlloop_call_sessions");
-    expect(migrationSql).not.toContain("girlloop_call_signals");
-    expect(migrationSql).not.toContain("gl_call_start");
+    expect(executableSql).not.toMatch(/drop\s+(table|function)/i);
+    expect(executableSql).not.toContain("girlloop_call_sessions");
+    expect(executableSql).not.toContain("girlloop_call_signals");
+    expect(executableSql).not.toContain("gl_call_start");
   });
 });
