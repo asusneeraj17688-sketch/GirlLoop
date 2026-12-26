@@ -273,7 +273,14 @@ function parseCookies(cookieHeader: string | null): Record<string, string> {
     if (idx === -1) continue;
     const k = part.slice(0, idx).trim();
     const v = part.slice(idx + 1).trim();
-    if (k) out[k] = decodeURIComponent(v);
+    if (k) {
+      try {
+        out[k] = decodeURIComponent(v);
+      } catch {
+        // Ignore malformed cookie values; a bad session cookie must not turn
+        // an unauthenticated request into an internal server error.
+      }
+    }
   }
   return out;
 }
