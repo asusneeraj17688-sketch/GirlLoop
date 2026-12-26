@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { verifyMutationCsrf } from "@/server/api-router";
+import { handleApiRequest, verifyMutationCsrf } from "@/server/api-router";
 
 function cookieMutation(headers: Record<string, string> = {}) {
   return new Request("https://girlloop.example/api/test/mutation", {
@@ -13,6 +13,17 @@ function cookieMutation(headers: Record<string, string> = {}) {
 }
 
 describe("cookie-session CSRF protection", () => {
+  it("treats malformed percent-encoded cookies as absent instead of returning a 500", async () => {
+    const response = await handleApiRequest(
+      new Request("https://girlloop.example/api/ready", {
+        headers: { cookie: "gl_session=%E0%A4%A" },
+      }),
+    );
+
+    expect(response).toBeInstanceOf(Response);
+    expect(response?.status).not.toBe(500);
+  });
+
   it("rejects cookie-authenticated mutations without an Origin header", () => {
     expect(() => verifyMutationCsrf(cookieMutation(), true)).toThrow(
       expect.objectContaining({ status: 403, code: "CSRF_FORBIDDEN" }),
