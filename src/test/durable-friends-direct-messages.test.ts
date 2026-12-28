@@ -193,6 +193,24 @@ describe("durable friend, block and direct-message routes", () => {
     expect(secureAdmin.listPersistentFriendshipsForUser).not.toHaveBeenCalled();
   });
 
+  it("keeps adult friend search behind independent age assurance during the production launch hold", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("RENDER_SERVICE_ID", "srv-dca1vh6k1f9s738gec9g");
+    vi.stubEnv("STAGING_LOGIN_ENABLED", "true");
+    vi.stubEnv("STAGING_TESTER_FEATURES_ENABLED", "true");
+
+    const adult = createAccount("AgeSearch", 24);
+    vi.stubEnv("STAGING_LOGIN_EMAILS", adult.user.email);
+    enableStoredSession(adult);
+
+    const response = await apiJson<{ code: string }>("/api/friends/search?q=maya", {
+      token: adult.token,
+    });
+
+    expect(response.status).toBe(403);
+    expect(response.data.code).toBe("AGE_ASSURANCE_REQUIRED");
+    expect(secureAdmin.searchPersistentFriendAccounts).not.toHaveBeenCalled();
+  });
   it("builds friends and pending requests from saved relationships", async () => {
     const viewer = createAccount("Viewer");
     const friend = createAccount("Friend");

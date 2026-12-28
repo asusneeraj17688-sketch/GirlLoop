@@ -24,6 +24,7 @@ const SAFE_DURING_LAUNCH_HOLD = new Set([
   // Existing friend-only social features. Their database RPCs enforce
   // same-age relationships, accepted requests, account status, and blocks.
   "GET /api/friends",
+  "GET /api/friends/search",
   "POST /api/friends/request",
   "POST /api/friends/respond",
   "POST /api/friends/cancel",

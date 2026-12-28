@@ -6,6 +6,7 @@ describe("friend messaging routes during the production launch hold", () => {
   it.each([
     ["GET", "/api/auth/me"],
     ["GET", "/api/friends"],
+    ["GET", "/api/friends/search"],
     ["POST", "/api/friends/request"],
     ["POST", "/api/friends/respond"],
     ["POST", "/api/friends/cancel"],

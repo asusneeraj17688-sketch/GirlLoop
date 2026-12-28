@@ -143,7 +143,9 @@ function Friends() {
         .catch((error: unknown) => {
           if (controller.signal.aborted) return;
           setSearchError(
-            error instanceof ApiRequestError ? error.message : "Search is temporarily unavailable.",
+            error instanceof ApiRequestError
+              ? `${error.message} (HTTP ${error.status}, ${error.code})`
+              : "Search is temporarily unavailable.",
           );
         })
         .finally(() => {
