@@ -360,7 +360,10 @@ function Friends() {
             className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-xs text-destructive"
           >
             <div className="min-w-0">
-              <p>Friends and requests could not be refreshed. Showing the last successfully loaded data.</p>
+              <p>
+                Friends and requests could not be refreshed. Showing the last successfully loaded
+                data.
+              </p>
               <p className="mt-1 break-words">{friendLoadError}</p>
             </div>
             <button
@@ -458,7 +461,8 @@ function Friends() {
                   {friendLoadError}
                 </p>
                 <p className="text-sm text-muted-foreground">
-                  The saved Friends and Requests could not be confirmed. This is not an empty-list result, and no relationship records have been changed by this failed read.
+                  The saved Friends and Requests could not be confirmed. This is not an empty-list
+                  result, and no relationship records have been changed by this failed read.
                 </p>
                 <button
                   type="button"
