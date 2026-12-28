@@ -168,7 +168,29 @@ describe("durable friend, block and direct-message routes", () => {
   });
 
   afterEach(() => {
+    vi.unstubAllEnvs();
     vi.mocked(secureAdmin.isPersistentAuthConfigured).mockReturnValue(false);
+  });
+
+  it("keeps adult friend APIs behind independent age assurance during the production launch hold", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("RENDER_SERVICE_ID", "srv-dca1vh6k1f9s738gec9g");
+    vi.stubEnv("STAGING_LOGIN_ENABLED", "true");
+    vi.stubEnv("STAGING_TESTER_FEATURES_ENABLED", "true");
+
+    const adult = createAccount("AgeHoldAdult", 24);
+    vi.stubEnv("STAGING_LOGIN_EMAILS", adult.user.email);
+    enableStoredSession(adult);
+
+    expect(adult.user.ageVerified).toBe(false);
+
+    const response = await apiJson<{ code: string }>("/api/friends", {
+      token: adult.token,
+    });
+
+    expect(response.status).toBe(403);
+    expect(response.data.code).toBe("AGE_ASSURANCE_REQUIRED");
+    expect(secureAdmin.listPersistentFriendshipsForUser).not.toHaveBeenCalled();
   });
 
   it("builds friends and pending requests from saved relationships", async () => {
