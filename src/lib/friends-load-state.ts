@@ -12,3 +12,10 @@ export function hasConfirmedEmptyFriendList(
 ): boolean {
   return hasLoadedSuccessfully && count === 0;
 }
+
+export function hasLoadedFriendDataForUser(
+  loadedUserId: string | null,
+  currentUserId: string | null,
+): boolean {
+  return Boolean(loadedUserId && currentUserId && loadedUserId === currentUserId);
+}
