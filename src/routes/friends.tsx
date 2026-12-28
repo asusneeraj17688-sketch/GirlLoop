@@ -18,6 +18,11 @@ import { AppShell, EmptyState, Panel } from "@/components/gl/AppShell";
 import { useAuth } from "@/context/AuthContext";
 import { useCall } from "@/context/CallContext";
 import { ApiRequestError, apiRequest } from "@/lib/api-client";
+import {
+  formatFriendCount,
+  hasConfirmedEmptyFriendList,
+  hasLoadedFriendDataForUser,
+} from "@/lib/friends-load-state";
 import { formatProfileIdentityBadge } from "@/lib/demo-data";
 import type { FriendRequestItem, PublicUserSummary } from "@/lib/types";
 import { pageHead } from "@/lib/seo";
@@ -56,6 +61,9 @@ function Friends() {
   const [searchLoading, setSearchLoading] = useState(false);
   const [searchError, setSearchError] = useState("");
   const [friendLoadError, setFriendLoadError] = useState("");
+  const [friendDataLoadedForUser, setFriendDataLoadedForUser] = useState<string | null>(null);
+  const [friendLoading, setFriendLoading] = useState(false);
+  const friendDataLoaded = hasLoadedFriendDataForUser(friendDataLoadedForUser, user?.id ?? null);
   const [busy, setBusy] = useState(false);
 
   const [reportTarget, setReportTarget] = useState<PublicUserSummary | null>(null);
@@ -64,23 +72,40 @@ function Friends() {
 
   const loadData = useCallback(async () => {
     if (!user) return;
+    setFriendLoading(true);
     try {
-      // Friend state must not depend on discovery/search availability. During the
-      // production launch hold, only the allowlisted friend routes are enabled.
+      // Only a successful server response establishes the displayed counts. If a
+      // refresh fails later, keep the last successful Friends/Requests data visible.
       const fr = await apiRequest<{
         friends: PublicUserSummary[];
         requests: FriendRequestItem[];
       }>("/api/friends");
       setFriends(fr.friends);
       setRequests(fr.requests);
+      setFriendDataLoadedForUser(user.id);
       setFriendLoadError("");
       setSelectedFriend((prev) =>
         prev ? (fr.friends.find((f) => f.id === prev.id) ?? null) : null,
       );
-    } catch {
-      setFriendLoadError("Friends and requests could not be refreshed. Please retry.");
+    } catch (error) {
+      setFriendLoadError(
+        error instanceof ApiRequestError
+          ? `${error.message} (HTTP ${error.status}, ${error.code})`
+          : "Friends and requests could not be refreshed. Please retry.",
+      );
+    } finally {
+      setFriendLoading(false);
     }
   }, [user]);
+
+  useEffect(() => {
+    setSearchQuery("");
+    setSearchResults([]);
+    setSearchOffset(0);
+    setSearchHasMore(false);
+    setSearchError("");
+    setFriendLoadError("");
+  }, [user?.id]);
 
   useEffect(() => {
     const query = searchQuery.trim();
@@ -130,7 +155,7 @@ function Friends() {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [searchQuery, searchOffset]);
+  }, [searchQuery, searchOffset, user?.id]);
 
   useEffect(() => {
     void loadData();
@@ -318,7 +343,9 @@ function Friends() {
                 className={`rounded-lg px-4 py-1.5 text-sm capitalize ${tab === t ? "bg-accent text-foreground" : "text-muted-foreground"}`}
               >
                 {t}
-                {t === "friends" ? ` (${friends.length})` : ` (${requests.length})`}
+                {t === "friends"
+                  ? ` (${formatFriendCount(friendDataLoaded, friends.length)})`
+                  : ` (${formatFriendCount(friendDataLoaded, requests.length)})`}
               </button>
             ))}
           </div>
@@ -341,13 +368,27 @@ function Friends() {
           </div>
         </div>
 
-        {friendLoadError && (
-          <p
+        {friendLoadError && friendDataLoaded && (
+          <div
             role="status"
-            className="rounded-xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-xs text-destructive"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-xs text-destructive"
           >
-            {friendLoadError}
-          </p>
+            <div className="min-w-0">
+              <p>
+                Friends and requests could not be refreshed. Showing the last successfully loaded
+                data.
+              </p>
+              <p className="mt-1 break-words">{friendLoadError}</p>
+            </div>
+            <button
+              type="button"
+              disabled={friendLoading}
+              onClick={() => void loadData()}
+              className="min-h-9 shrink-0 rounded-lg border border-destructive/40 px-3 py-1.5 font-medium disabled:opacity-50"
+            >
+              {friendLoading ? "Retrying…" : "Retry"}
+            </button>
+          </div>
         )}
 
         {user.callRestricted && (
@@ -426,10 +467,36 @@ function Friends() {
           </Panel>
         )}
 
-        {tab === "friends" ? (
+        {!friendDataLoaded ? (
+          <Panel title={friendLoadError ? "Friends unavailable" : "Loading Friends"}>
+            {friendLoadError ? (
+              <div className="space-y-3">
+                <p role="alert" className="text-sm text-destructive">
+                  {friendLoadError}
+                </p>
+                <p className="text-sm text-muted-foreground">
+                  The saved Friends and Requests could not be confirmed. This is not an empty-list
+                  result, and no relationship records have been changed by this failed read.
+                </p>
+                <button
+                  type="button"
+                  disabled={friendLoading}
+                  onClick={() => void loadData()}
+                  className="min-h-10 rounded-lg border border-border px-4 py-2 text-sm font-medium hover:bg-accent disabled:opacity-50"
+                >
+                  {friendLoading ? "Retrying…" : "Retry"}
+                </button>
+              </div>
+            ) : (
+              <p role="status" className="py-2 text-sm text-muted-foreground">
+                Loading saved Friends and Requests…
+              </p>
+            )}
+          </Panel>
+        ) : tab === "friends" ? (
           <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
             <div>
-              {friends.length === 0 ? (
+              {hasConfirmedEmptyFriendList(friendDataLoaded, friends.length) ? (
                 <EmptyState
                   icon={Users}
                   title="No friends yet"
@@ -690,7 +757,7 @@ function Friends() {
           </div>
         ) : (
           <div className="space-y-5">
-            {requests.length === 0 ? (
+            {hasConfirmedEmptyFriendList(friendDataLoaded, requests.length) ? (
               <EmptyState
                 icon={UserPlus}
                 title="No pending requests"
