@@ -252,33 +252,94 @@ describe("durable friend, block and direct-message routes", () => {
     ]);
   });
 
-  it("searches persisted usernames by prefix with bounded pagination and safe public summaries", async () => {
+  it("returns display names in safe public summaries without exposing contact data", async () => {
     const viewer = createAccount("SearchViewer");
     const match = createAccount("SearchTarget");
     enableStoredSession(viewer);
-    vi.mocked(secureAdmin.searchPersistentFriendAccounts).mockResolvedValue([
-      savedAccount(match.user.id),
-    ]);
+    const matchAccount = savedAccount(match.user.id);
+    matchAccount.profile_data["displayName"] = "Maya Rao";
+    vi.mocked(secureAdmin.searchPersistentFriendAccounts).mockResolvedValue([matchAccount]);
 
     const response = await apiJson<{
-      users: Array<{ id: string; username: string; email?: string; passwordHash?: string }>;
+      users: Array<{
+        id: string;
+        username: string;
+        displayName?: string;
+        email?: string;
+        phone?: string;
+        passwordHash?: string;
+      }>;
       hasMore: boolean;
       nextOffset: number | null;
-    }>("/api/friends/search?q=  searchta&limit=20&offset=0", { token: viewer.token });
+    }>("/api/friends/search?q=  MAYA&limit=20&offset=0", { token: viewer.token });
 
     expect(response.status).toBe(200);
     expect(response.data.users).toEqual([
-      expect.objectContaining({ id: match.user.id, username: match.user.username }),
+      expect.objectContaining({
+        id: match.user.id,
+        username: match.user.username,
+        displayName: "Maya Rao",
+      }),
     ]);
     expect(response.data.users[0]).not.toHaveProperty("email");
+    expect(response.data.users[0]).not.toHaveProperty("phone");
     expect(response.data.users[0]).not.toHaveProperty("passwordHash");
     expect(response.data.hasMore).toBe(false);
     expect(response.data.nextOffset).toBeNull();
     expect(secureAdmin.searchPersistentFriendAccounts).toHaveBeenCalledWith(
       viewer.user.id,
-      "searchta",
+      "MAYA",
       21,
       0,
+    );
+  });
+
+  it("saves a public display name without replacing the unique username", async () => {
+    const account = createAccount("DisplayName");
+    enableStoredSession(account);
+
+    const response = await apiJson<{ user: { username: string; displayName?: string } }>(
+      "/api/profile",
+      {
+        method: "PATCH",
+        token: account.token,
+        body: { displayName: "  Maya   Rao  " },
+      },
+    );
+
+    expect(response.status).toBe(200);
+    expect(response.data.user.username).toBe(account.user.username);
+    expect(response.data.user.displayName).toBe("Maya Rao");
+    const publicSummary = serverStore.getPublicUserSummary(
+      serverStore.requireUser(account.token),
+      account.user.id,
+    );
+    expect(publicSummary.displayName).toBe("Maya Rao");
+    expect(publicSummary).not.toHaveProperty("email");
+    expect(secureAdmin.persistPersistentAppAccount).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        profileData: expect.objectContaining({
+          username: account.user.username,
+          displayName: "Maya Rao",
+        }),
+      }),
+    );
+  });
+
+  it("rejects invalid display names without changing the saved profile", async () => {
+    const account = createAccount("BadDisplayName");
+    enableStoredSession(account);
+
+    const response = await apiJson<{ code: string }>("/api/profile", {
+      method: "PATCH",
+      token: account.token,
+      body: { displayName: `Name${String.fromCharCode(0)}Injected` },
+    });
+
+    expect(response.status).toBe(400);
+    expect(response.data.code).toBe("INVALID_DISPLAY_NAME");
+    expect(serverStore.getProfile(serverStore.requireUser(account.token)).username).toBe(
+      account.user.username,
     );
   });
 

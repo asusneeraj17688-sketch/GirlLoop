@@ -49,6 +49,7 @@ import { toast } from "sonner";
 import { AppShell, EmptyState, Panel } from "@/components/gl/AppShell";
 import { useAuth } from "@/context/AuthContext";
 import { ApiRequestError, apiRequest } from "@/lib/api-client";
+import { parseQuickTopupAmounts } from "@/lib/payment-settings";
 import {
   createDefaultBrandingSettings,
   createDefaultChatExperienceSettings,
@@ -478,6 +479,7 @@ function Admin() {
     createDefaultPaymentBankSettings,
   );
   const [quickAmountsInput, setQuickAmountsInput] = useState("100, 200, 500, 1000");
+  const [paymentPackageError, setPaymentPackageError] = useState("");
   const [referralDraft, setReferralDraft] = useState<ReferralConfigSettings>(
     createDefaultReferralConfigSettings,
   );
@@ -536,6 +538,7 @@ function Admin() {
     setChatDraft(cfg.chatExperience);
     setPaymentDraft(cfg.paymentBank);
     setQuickAmountsInput(cfg.paymentBank.quickTopupAmounts.join(", "));
+    setPaymentPackageError("");
     setReferralDraft(cfg.referralConfig);
     setGroupCfgDraft(cfg.groupConfig);
     setMaintDraft(cfg.downloadMaintenance);
@@ -2406,6 +2409,30 @@ function Admin() {
                       </span>
                     </span>
                   </label>
+                  <label className="block text-sm font-medium">
+                    Quick recharge amounts (INR)
+                    <input
+                      type="text"
+                      value={quickAmountsInput}
+                      onChange={(event) => {
+                        setQuickAmountsInput(event.target.value);
+                        setPaymentPackageError("");
+                      }}
+                      maxLength={80}
+                      placeholder="100, 200, 500, 1000"
+                      inputMode="numeric"
+                      className="mt-1.5 w-full rounded-lg border border-input bg-background px-3 py-2.5"
+                    />
+                    <span className="mt-1 block text-xs font-normal text-muted-foreground">
+                      Enter up to six unique whole-number amounts from INR 100 to INR 50,000,
+                      separated by commas. Leave blank to hide preset buttons.
+                    </span>
+                  </label>
+                  {paymentPackageError && (
+                    <p role="alert" className="text-xs text-destructive">
+                      {paymentPackageError}
+                    </p>
+                  )}
                   <div className="space-y-3 rounded-xl border border-amber-400/25 bg-amber-500/5 p-4">
                     <div>
                       <p className="font-medium">Premium package & manual UPI activation</p>
@@ -2485,6 +2512,17 @@ function Admin() {
                       type="button"
                       disabled={savingSection === "payments_bank"}
                       onClick={() => {
+                        const quickTopupAmounts = parseQuickTopupAmounts(
+                          quickAmountsInput,
+                          paymentDraft.minTopupInr,
+                        );
+                        if (quickTopupAmounts === null) {
+                          setPaymentPackageError(
+                            "Enter up to six unique whole-number amounts from INR 100 to INR 50,000, separated by commas.",
+                          );
+                          return;
+                        }
+                        setPaymentPackageError("");
                         setConfirmSecretInput("");
                         setConfirmDialog({
                           title: "Save payment and Premium settings",
@@ -2501,6 +2539,7 @@ function Admin() {
                                 payeeName: paymentDraft.payeeName,
                                 qrImageUrl: paymentDraft.qrImageUrl,
                                 upiInstructions: paymentDraft.upiInstructions,
+                                quickTopupAmounts,
                                 premiumEnabled: paymentDraft.premiumEnabled,
                                 premiumPriceInr: paymentDraft.premiumPriceInr,
                                 premiumDurationDays: paymentDraft.premiumDurationDays,

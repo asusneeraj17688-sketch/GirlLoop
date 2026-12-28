@@ -473,7 +473,6 @@ function safePaymentBankDraft(value: Record<string, unknown>): Record<string, un
     bankBranchName: "",
     bankInstructions: "",
     minTopupInr: 0,
-    quickTopupAmounts: [],
   };
 }
 
@@ -1402,6 +1401,7 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
     if (method === "PATCH" && path === "/api/profile") {
       const body = await readJson<{
         username?: string;
+        displayName?: string;
         bio?: string;
         avatarUrl?: string | null;
         ageGroup?: AgeGroup;
@@ -1565,7 +1565,7 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       if (query.length < 2 || query.length > 40) {
         throw new AppError(
           400,
-          "Enter a username prefix between 2 and 40 characters.",
+          "Enter a username or display-name prefix between 2 and 40 characters.",
           "INVALID_SEARCH_QUERY",
         );
       }
@@ -1588,7 +1588,11 @@ export async function handleApiRequest(request: Request): Promise<Response | nul
       if (!isPersistentAuthConfigured()) {
         const eligible = serverStore
           .getDiscovery(currentUser)
-          .users.filter((person) => person.username.toLowerCase().startsWith(query.toLowerCase()))
+          .users.filter(
+            (person) =>
+              person.username.toLowerCase().startsWith(query.toLowerCase()) ||
+              (person.displayName ?? "").toLowerCase().startsWith(query.toLowerCase()),
+          )
           .sort((left, right) => left.username.localeCompare(right.username));
         const page = eligible.slice(offset, offset + limit);
         return jsonResponse({

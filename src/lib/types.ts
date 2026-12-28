@@ -49,6 +49,7 @@ export type UserProfile = {
   id: string;
   email: string;
   username: string;
+  displayName?: string;
   bio: string;
   avatarUrl: string | null;
   ageGroup: AgeGroup;
@@ -106,6 +107,7 @@ export type UserProfile = {
 export type PublicUserSummary = {
   id: string;
   username: string;
+  displayName?: string;
   bio: string;
   avatarUrl: string | null;
   ageGroup: AgeGroup;

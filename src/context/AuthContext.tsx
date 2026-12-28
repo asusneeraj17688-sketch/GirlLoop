@@ -149,6 +149,7 @@ type AuthContextValue = {
   logoutAllSessions: () => Promise<void>;
   updateProfile: (patch: {
     username?: string;
+    displayName?: string;
     bio?: string;
     avatarUrl?: string | null;
     ageGroup?: AgeGroup;
@@ -767,6 +768,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const updateProfile = useCallback(
     async (patch: {
       username?: string;
+      displayName?: string;
       bio?: string;
       avatarUrl?: string | null;
       ageGroup?: AgeGroup;
