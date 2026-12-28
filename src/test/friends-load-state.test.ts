@@ -2,9 +2,16 @@ import { describe, expect, it } from "vitest";
 import {
   formatFriendCount,
   hasConfirmedEmptyFriendList,
+  hasLoadedFriendDataForUser,
 } from "@/lib/friends-load-state";
 
 describe("Friends load state", () => {
+  it("does not reuse one account's loaded data for a different signed-in account", () => {
+    expect(hasLoadedFriendDataForUser("account-a", "account-a")).toBe(true);
+    expect(hasLoadedFriendDataForUser("account-a", "account-b")).toBe(false);
+    expect(hasLoadedFriendDataForUser("account-a", null)).toBe(false);
+  });
+
   it("does not display a zero count before the server has returned a successful result", () => {
     expect(formatFriendCount(false, 0)).toBe("—");
     expect(hasConfirmedEmptyFriendList(false, 0)).toBe(false);
