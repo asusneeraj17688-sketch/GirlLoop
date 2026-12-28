@@ -24,6 +24,7 @@ const SAFE_DURING_LAUNCH_HOLD = new Set([
   // Existing friend-only social features. Their database RPCs enforce
   // same-age relationships, accepted requests, account status, and blocks.
   "GET /api/friends",
+  "GET /api/friends/search",
   "POST /api/friends/request",
   "POST /api/friends/respond",
   "POST /api/friends/cancel",
@@ -66,3 +67,5 @@ export function isSafeDuringProductionLaunchHold(method: string, path: string): 
     path !== "/api/admin/claim-super-admin"
   );
 }
+
+[executed on device: Neeraj-PC (219657e7-5196-4486-98c9-ee60c1241523)]

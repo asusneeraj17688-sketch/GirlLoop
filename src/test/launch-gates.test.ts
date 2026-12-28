@@ -6,6 +6,7 @@ describe("friend messaging routes during the production launch hold", () => {
   it.each([
     ["GET", "/api/auth/me"],
     ["GET", "/api/friends"],
+    ["GET", "/api/friends/search"],
     ["POST", "/api/friends/request"],
     ["POST", "/api/friends/respond"],
     ["POST", "/api/friends/cancel"],
@@ -34,3 +35,5 @@ describe("friend messaging routes during the production launch hold", () => {
     expect(isSafeDuringProductionLaunchHold(method, path)).toBe(false);
   });
 });
+
+[executed on device: Neeraj-PC (219657e7-5196-4486-98c9-ee60c1241523)]
