@@ -18,7 +18,11 @@ import { AppShell, EmptyState, Panel } from "@/components/gl/AppShell";
 import { useAuth } from "@/context/AuthContext";
 import { useCall } from "@/context/CallContext";
 import { ApiRequestError, apiRequest } from "@/lib/api-client";
-import { formatFriendCount, hasConfirmedEmptyFriendList } from "@/lib/friends-load-state";
+import {
+  formatFriendCount,
+  hasConfirmedEmptyFriendList,
+  hasLoadedFriendDataForUser,
+} from "@/lib/friends-load-state";
 import { formatProfileIdentityBadge } from "@/lib/demo-data";
 import type { FriendRequestItem, PublicUserSummary } from "@/lib/types";
 import { pageHead } from "@/lib/seo";
@@ -57,8 +61,9 @@ function Friends() {
   const [searchLoading, setSearchLoading] = useState(false);
   const [searchError, setSearchError] = useState("");
   const [friendLoadError, setFriendLoadError] = useState("");
-  const [friendDataLoaded, setFriendDataLoaded] = useState(false);
+  const [friendDataLoadedForUser, setFriendDataLoadedForUser] = useState<string | null>(null);
   const [friendLoading, setFriendLoading] = useState(false);
+  const friendDataLoaded = hasLoadedFriendDataForUser(friendDataLoadedForUser, user?.id ?? null);
   const [busy, setBusy] = useState(false);
 
   const [reportTarget, setReportTarget] = useState<PublicUserSummary | null>(null);
@@ -77,7 +82,7 @@ function Friends() {
       }>("/api/friends");
       setFriends(fr.friends);
       setRequests(fr.requests);
-      setFriendDataLoaded(true);
+      setFriendDataLoadedForUser(user.id);
       setFriendLoadError("");
       setSelectedFriend((prev) =>
         prev ? (fr.friends.find((f) => f.id === prev.id) ?? null) : null,
@@ -92,6 +97,15 @@ function Friends() {
       setFriendLoading(false);
     }
   }, [user]);
+
+  useEffect(() => {
+    setSearchQuery("");
+    setSearchResults([]);
+    setSearchOffset(0);
+    setSearchHasMore(false);
+    setSearchError("");
+    setFriendLoadError("");
+  }, [user?.id]);
 
   useEffect(() => {
     const query = searchQuery.trim();
@@ -141,7 +155,7 @@ function Friends() {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [searchQuery, searchOffset]);
+  }, [searchQuery, searchOffset, user?.id]);
 
   useEffect(() => {
     void loadData();
