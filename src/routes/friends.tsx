@@ -56,6 +56,7 @@ function Friends() {
   const [selectedFriend, setSelectedFriend] = useState<PublicUserSummary | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState<PublicUserSummary[]>([]);
+  const [viewingProfile, setViewingProfile] = useState<PublicUserSummary | null>(null);
   const [searchOffset, setSearchOffset] = useState(0);
   const [searchHasMore, setSearchHasMore] = useState(false);
   const [searchLoading, setSearchLoading] = useState(false);
@@ -101,6 +102,7 @@ function Friends() {
   useEffect(() => {
     setSearchQuery("");
     setSearchResults([]);
+    setViewingProfile(null);
     setSearchOffset(0);
     setSearchHasMore(false);
     setSearchError("");
@@ -362,8 +364,8 @@ function Friends() {
                 setSearchHasMore(false);
                 setSearchError("");
               }}
-              placeholder="Search users by username"
-              aria-label="Search users by username"
+              placeholder="Search by username or display name"
+              aria-label="Search by username or display name"
               autoComplete="off"
               className="w-full min-w-0 rounded-lg border border-input bg-card px-3 py-2 text-sm outline-hidden focus:border-primary"
             />
@@ -421,34 +423,46 @@ function Friends() {
                       className="flex min-w-0 flex-wrap items-center justify-between gap-3 py-3"
                     >
                       <div className="min-w-0">
-                        <p className="truncate text-sm font-medium">{person.username}</p>
+                        <p className="truncate text-sm font-medium">
+                          {person.displayName || person.username}
+                        </p>
                         <p className="truncate text-xs text-muted-foreground">
-                          {person.ageGroup === "teen" ? "13–17" : "18+"}
-                          {person.bio ? ` · ${person.bio}` : ""}
+                          @{person.username} · {person.ageGroup === "teen" ? "13–17" : "18+"}
                         </p>
                       </div>
-                      {isFriend ? (
-                        <span className="shrink-0 text-xs text-muted-foreground">Friends</span>
-                      ) : request?.direction === "incoming" ? (
+                      <div className="flex shrink-0 flex-wrap items-center gap-2">
                         <button
                           type="button"
-                          onClick={() => void respondRequest(request.id, "accept")}
-                          className="min-h-10 shrink-0 rounded-lg bg-success px-3 py-2 text-xs font-medium text-background"
+                          onClick={() => setViewingProfile(person)}
+                          className="min-h-10 rounded-lg border border-border px-3 py-2 text-xs font-medium hover:bg-accent"
                         >
-                          Accept request
+                          View profile
                         </button>
-                      ) : request?.direction === "outgoing" ? (
-                        <span className="shrink-0 text-xs text-muted-foreground">Request sent</span>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => void sendRequest(person.id)}
-                          className="inline-flex min-h-10 shrink-0 items-center gap-1 rounded-lg bg-gradient-brand px-3 py-2 text-xs font-medium text-primary-foreground disabled:opacity-50"
-                        >
-                          <UserPlus className="h-3.5 w-3.5" /> Add friend
-                        </button>
-                      )}
+                        {isFriend ? (
+                          <span className="shrink-0 text-xs text-muted-foreground">Friends</span>
+                        ) : request?.direction === "incoming" ? (
+                          <button
+                            type="button"
+                            onClick={() => void respondRequest(request.id, "accept")}
+                            className="min-h-10 shrink-0 rounded-lg bg-success px-3 py-2 text-xs font-medium text-background"
+                          >
+                            Accept request
+                          </button>
+                        ) : request?.direction === "outgoing" ? (
+                          <span className="shrink-0 text-xs text-muted-foreground">
+                            Request sent
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void sendRequest(person.id)}
+                            className="inline-flex min-h-10 shrink-0 items-center gap-1 rounded-lg bg-gradient-brand px-3 py-2 text-xs font-medium text-primary-foreground disabled:opacity-50"
+                          >
+                            <UserPlus className="h-3.5 w-3.5" /> Add friend
+                          </button>
+                        )}
+                      </div>
                     </li>
                   );
                 })}
@@ -466,6 +480,58 @@ function Friends() {
                 </button>
               </div>
             )}
+          </Panel>
+        )}
+
+        {viewingProfile && (
+          <Panel title="Profile preview">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex min-w-0 items-center gap-3">
+                <span className="grid h-14 w-14 shrink-0 place-items-center overflow-hidden rounded-full bg-accent text-lg font-semibold">
+                  {viewingProfile.avatarUrl ? (
+                    <img
+                      src={viewingProfile.avatarUrl}
+                      alt=""
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    (viewingProfile.displayName || viewingProfile.username)
+                      .slice(0, 1)
+                      .toUpperCase()
+                  )}
+                </span>
+                <div className="min-w-0">
+                  <p className="break-words font-semibold">
+                    {viewingProfile.displayName || viewingProfile.username}
+                  </p>
+                  <p className="break-all text-xs text-muted-foreground">
+                    @{viewingProfile.username}
+                  </p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {viewingProfile.ageGroup === "teen" ? "13–17 space" : "18+ space"}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setViewingProfile(null)}
+                className="min-h-9 shrink-0 rounded-lg border border-border px-3 py-1.5 text-xs"
+              >
+                Close
+              </button>
+            </div>
+            {viewingProfile.bio && (
+              <p className="mt-4 whitespace-pre-wrap break-words text-sm">{viewingProfile.bio}</p>
+            )}
+            {viewingProfile.interests.length > 0 && (
+              <div className="mt-3">
+                <p className="text-xs font-medium text-muted-foreground">Interests</p>
+                <p className="mt-1 text-sm">{viewingProfile.interests.join(" · ")}</p>
+              </div>
+            )}
+            <p className="mt-3 text-xs text-muted-foreground">
+              Contact details are private and are not shown in profile search.
+            </p>
           </Panel>
         )}
 

@@ -48,6 +48,7 @@ function Profile() {
   const { user, premiumSettings, updateProfile, logoutAllSessions } = useAuth();
 
   const [username, setUsername] = useState(user?.username ?? "");
+  const [displayName, setDisplayName] = useState(user?.displayName ?? user?.username ?? "");
   const [bio, setBio] = useState(user?.bio ?? "");
   const [avatarUrl, setAvatarUrl] = useState<string | null>(user?.avatarUrl ?? null);
   const [age, setAge] = useState<AgeGroup | "">(user?.ageGroup ?? "");
@@ -76,6 +77,7 @@ function Profile() {
   useEffect(() => {
     if (!user) return;
     setUsername(user.username);
+    setDisplayName(user.displayName ?? user.username);
     setBio(user.bio);
     setAvatarUrl(user.avatarUrl);
     setAge(user.ageGroup);
@@ -165,6 +167,7 @@ function Profile() {
         const wasLocked = user.ageLocked;
         await updateProfile({
           username,
+          displayName,
           bio,
           avatarUrl,
           ageGroup: age,
@@ -298,12 +301,26 @@ function Profile() {
             </div>
           </div>
           <label className="block text-sm">
-            Name
+            Display name <span className="text-xs text-muted-foreground">(Optional, public)</span>
+            <input
+              maxLength={40}
+              placeholder="How people see you"
+              value={displayName}
+              onChange={(e) => setDisplayName(e.target.value)}
+              className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2.5 outline-hidden focus:border-primary"
+            />
+            <span className="mt-1 block text-xs text-muted-foreground">
+              Shown on your profile and in same-age friend search. Your username remains your unique
+              account handle.
+            </span>
+          </label>
+          <label className="block text-sm">
+            Username <span className="text-xs text-muted-foreground">(Unique account handle)</span>
             <input
               required
               minLength={2}
               maxLength={24}
-              placeholder="Maya"
+              placeholder="maya_rao"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
               className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2.5 outline-hidden focus:border-primary"

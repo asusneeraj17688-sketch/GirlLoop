@@ -576,6 +576,69 @@ describe("persistent website settings", () => {
     expect(paymentHistory?.value).toEqual({});
     expect(JSON.stringify(result.data)).not.toContain(secretAccountNumber);
   });
+  it("validates, persists and clears quick recharge presets without creating payment records", async () => {
+    const admin = makeSettingsAdmin();
+    vi.mocked(secureAdmin.updatePersistentWebsiteSettings).mockClear();
+    const initialPresets = serverStore.getPublicWebsiteConfig().paymentSummary.quickTopupAmounts;
+    const invalid = await apiJson<{ code: string }>("/api/admin/website-settings/payments_bank", {
+      method: "PATCH",
+      token: admin.token,
+      body: {
+        patch: { quickTopupAmounts: [100, 100] },
+        note: "Reject duplicate recharge presets",
+        confirmSecret: "LongAdminPassword123!",
+      },
+    });
+
+    expect(invalid.status).toBe(400);
+    expect(invalid.data.code).toBe("INVALID_RECHARGE_AMOUNTS");
+    expect(secureAdmin.updatePersistentWebsiteSettings).not.toHaveBeenCalled();
+    expect(serverStore.getPublicWebsiteConfig().paymentSummary.quickTopupAmounts).toEqual(
+      initialPresets,
+    );
+
+    const saved = await apiJson<{
+      websiteConfig: { paymentBank: { quickTopupAmounts: number[] } };
+    }>("/api/admin/website-settings/payments_bank", {
+      method: "PATCH",
+      token: admin.token,
+      body: {
+        patch: { quickTopupAmounts: [100, 200, 500, 1000] },
+        note: "Save quick recharge presets",
+        confirmSecret: "LongAdminPassword123!",
+      },
+    });
+
+    expect(saved.status).toBe(200);
+    expect(saved.data.websiteConfig.paymentBank.quickTopupAmounts).toEqual([100, 200, 500, 1000]);
+    expect(serverStore.getPublicWebsiteConfig().paymentSummary.quickTopupAmounts).toEqual([
+      100, 200, 500, 1000,
+    ]);
+    expect(persisted.settings).toEqual([
+      expect.objectContaining({
+        section: "payments_bank",
+        value: expect.objectContaining({ quickTopupAmounts: [100, 200, 500, 1000] }),
+      }),
+    ]);
+
+    const cleared = await apiJson<{
+      websiteConfig: { paymentBank: { quickTopupAmounts: number[] } };
+    }>("/api/admin/website-settings/payments_bank", {
+      method: "PATCH",
+      token: admin.token,
+      body: {
+        patch: { quickTopupAmounts: [] },
+        note: "Clear quick recharge presets",
+        confirmSecret: "LongAdminPassword123!",
+      },
+    });
+
+    expect(cleared.status).toBe(200);
+    expect(cleared.data.websiteConfig.paymentBank.quickTopupAmounts).toEqual([]);
+    expect(serverStore.getPublicWebsiteConfig().paymentSummary.quickTopupAmounts).toEqual([]);
+    expect(persisted.settings[0]?.value).toMatchObject({ quickTopupAmounts: [] });
+  });
+
   // New paid entitlements require explicit manual UPI configuration; pending UTRs never activate Premium.
   it("persists Premium package settings and only enables purchases with a configured manual UPI recipient", async () => {
     const admin = makeSettingsAdmin();

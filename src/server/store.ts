@@ -757,6 +757,7 @@ class GirlLoopStore {
     return {
       id: target.id,
       username: target.username,
+      displayName: target.displayName?.trim() || target.username,
       bio: target.bio,
       avatarUrl: target.avatarUrl,
       ageGroup: target.ageGroup,
@@ -1603,6 +1604,10 @@ class GirlLoopStore {
       ...profileData,
       email,
       username,
+      displayName:
+        typeof profileData["displayName"] === "string"
+          ? profileData["displayName"].trim().replace(/\s+/g, " ").slice(0, 40)
+          : username,
       passwordHash: passwordHash ?? "",
       moderationNotes:
         typeof profileData["moderationNotes"] === "string" ? profileData["moderationNotes"] : "",
@@ -1679,6 +1684,7 @@ class GirlLoopStore {
     user: StoredUser,
     patch: {
       username?: string;
+      displayName?: string;
       bio?: string;
       avatarUrl?: string | null;
       ageGroup?: AgeGroup;
@@ -1728,6 +1734,7 @@ class GirlLoopStore {
     user: StoredUser,
     patch: {
       username?: string;
+      displayName?: string;
       bio?: string;
       avatarUrl?: string | null;
       ageGroup?: AgeGroup;
@@ -1749,6 +1756,25 @@ class GirlLoopStore {
       }
       const clean = this.validateDisplayName(patch.username);
       user.username = clean;
+    }
+
+    if (patch.displayName !== undefined) {
+      if (typeof patch.displayName !== "string") {
+        throw new AppError(400, "Display name must be text.", "INVALID_DISPLAY_NAME");
+      }
+      const clean = patch.displayName.trim().replace(/\s+/g, " ");
+      const containsControlCharacter = Array.from(clean).some((character) => {
+        const codePoint = character.charCodeAt(0);
+        return codePoint <= 31 || codePoint === 127;
+      });
+      if (clean.length > 40 || containsControlCharacter) {
+        throw new AppError(
+          400,
+          "Display name must be 40 characters or fewer and contain no control characters.",
+          "INVALID_DISPLAY_NAME",
+        );
+      }
+      user.displayName = clean;
     }
 
     if (patch.gender !== undefined) {
@@ -6856,7 +6882,7 @@ class GirlLoopStore {
         bankBranchName: "",
         bankInstructions: "",
         minTopupInr: 0,
-        quickTopupAmounts: [],
+        // Quick top-up presets are public numeric choices, not payment secrets.
         refundPolicyText: "Wallet balance credits require administrator approval.",
       },
       referralConfig: {
@@ -7098,7 +7124,7 @@ class GirlLoopStore {
         bankBranchName: "",
         bankInstructions: "",
         minTopupInr: 0,
-        quickTopupAmounts: [],
+        // Quick top-up presets are public numeric choices, not payment secrets.
       },
       referralConfig: {
         ...this.referralConfigSettings,
@@ -7277,6 +7303,31 @@ class GirlLoopStore {
               "INVALID_PREMIUM_FEATURES",
             );
           }
+        }
+      }
+      if (p.quickTopupAmounts !== undefined) {
+        const requestedMinimum =
+          p.minTopupInr !== undefined
+            ? Math.round(Number(p.minTopupInr))
+            : this.paymentBankSettings.minTopupInr;
+        const minimumAmount = Math.max(100, Math.min(5000, requestedMinimum || 100));
+        if (
+          !Array.isArray(p.quickTopupAmounts) ||
+          p.quickTopupAmounts.length > 6 ||
+          p.quickTopupAmounts.some(
+            (amount) =>
+              typeof amount !== "number" ||
+              !Number.isSafeInteger(amount) ||
+              amount < minimumAmount ||
+              amount > 50000,
+          ) ||
+          new Set(p.quickTopupAmounts).size !== p.quickTopupAmounts.length
+        ) {
+          throw new AppError(
+            400,
+            "Recharge presets must be up to six unique whole-number amounts within the configured range.",
+            "INVALID_RECHARGE_AMOUNTS",
+          );
         }
       }
       const nextUpiEnabled = p.upiEnabled ?? this.paymentBankSettings.upiEnabled;
@@ -7591,14 +7642,8 @@ class GirlLoopStore {
         const min = Math.round(Number(p.minTopupInr));
         this.paymentBankSettings.minTopupInr = Math.max(100, Math.min(5000, min || 100));
       }
-      if (p.quickTopupAmounts !== undefined && Array.isArray(p.quickTopupAmounts)) {
-        const valid = p.quickTopupAmounts
-          .map((n) => Math.round(Number(n)))
-          .filter(
-            (n) => Number.isFinite(n) && n >= this.paymentBankSettings.minTopupInr && n <= 50000,
-          )
-          .slice(0, 6);
-        if (valid.length > 0) this.paymentBankSettings.quickTopupAmounts = valid;
+      if (p.quickTopupAmounts !== undefined) {
+        this.paymentBankSettings.quickTopupAmounts = [...p.quickTopupAmounts];
       }
       if (p.premiumPriceInr !== undefined) {
         const price = Number(p.premiumPriceInr);
